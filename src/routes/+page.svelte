@@ -1,156 +1,636 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
+    import { invoke } from "@tauri-apps/api/core";
+    import { open } from "@tauri-apps/plugin-dialog";
+    import { listen } from "@tauri-apps/api/event";
+    import { onMount } from "svelte";
 
-  let name = $state("");
-  let greetMsg = $state("");
+    let apiKey = $state("");
+    let model = $state("z-ai/glm-4.5v");
+    let selectedImagePath = $state("");
+    let selectedImagePreview = $state("");
+    let customPrompt = $state("What is in this image?");
+    let analysisResult = $state("");
+    let isAnalyzing = $state(false);
+    let error = $state("");
+    let shortcutsEnabled = $state(false);
+    let screenshotMode = $state("manual"); // "manual", "auto-analyze"
 
-  async function greet(event: Event) {
-    event.preventDefault();
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    greetMsg = await invoke("greet", { name });
-  }
+    onMount(async () => {
+        // Set up global shortcuts
+        try {
+            await invoke("setup_shortcuts");
+            shortcutsEnabled = true;
+
+            // Listen for screenshot events
+            await listen("screenshot-triggered", async (event) => {
+                const screenshotType = event.payload as string;
+                await takeScreenshot(screenshotType);
+            });
+        } catch (err) {
+            console.error("Failed to setup shortcuts:", err);
+            error = "Failed to setup keyboard shortcuts";
+        }
+    });
+
+    async function selectImage() {
+        try {
+            const selected = await open({
+                filters: [
+                    {
+                        name: "Image",
+                        extensions: ["png", "jpg", "jpeg", "gif", "webp"],
+                    },
+                ],
+            });
+
+            if (selected && typeof selected === "string") {
+                selectedImagePath = selected;
+
+                // For preview, we'll use the file path directly
+                // Note: In a real app, you might want to read the file and create a data URL
+                selectedImagePreview = `file://${selected}`;
+            }
+        } catch (err) {
+            error = "Failed to select image: " + err;
+        }
+    }
+
+    async function analyzeImage() {
+        if (!selectedImagePath || !apiKey.trim()) {
+            error = "Please select an image and enter your API key";
+            return;
+        }
+
+        isAnalyzing = true;
+        error = "";
+        analysisResult = "";
+
+        try {
+            const result = await invoke<string>("analyze_image", {
+                imagePath: selectedImagePath,
+                apiKey: apiKey.trim(),
+                model: model.trim(),
+                prompt: customPrompt.trim() || "What is in this image?",
+            });
+
+            analysisResult = result;
+        } catch (err) {
+            error = "Analysis failed: " + err;
+        } finally {
+            isAnalyzing = false;
+        }
+    }
+
+    async function takeScreenshot(type: string) {
+        try {
+            error = "";
+            const screenshotData = await invoke<string>("take_screenshot", {
+                screenType: type,
+            });
+
+            selectedImagePreview = screenshotData;
+            selectedImagePath = `Screenshot (${type})`;
+
+            // If auto-analyze mode is enabled and we have an API key, analyze immediately
+            if (screenshotMode === "auto-analyze" && apiKey.trim()) {
+                await analyzeScreenshot(screenshotData);
+            }
+        } catch (err) {
+            error = `Failed to take ${type} screenshot: ${err}`;
+        }
+    }
+
+    async function analyzeScreenshot(screenshotData: string) {
+        if (!apiKey.trim()) {
+            error = "Please enter your API key";
+            return;
+        }
+
+        isAnalyzing = true;
+        error = "";
+        analysisResult = "";
+
+        try {
+            const result = await invoke<string>("analyze_screenshot", {
+                screenshotData,
+                apiKey: apiKey.trim(),
+                model: model.trim(),
+                prompt: customPrompt.trim() || "What is in this screenshot?",
+            });
+
+            analysisResult = result;
+        } catch (err) {
+            error = "Screenshot analysis failed: " + err;
+        } finally {
+            isAnalyzing = false;
+        }
+    }
+
+    function clearResults() {
+        selectedImagePath = "";
+        selectedImagePreview = "";
+        analysisResult = "";
+        error = "";
+    }
 </script>
 
 <main class="container">
-  <h1>Welcome to Tauri + Svelte</h1>
+    <h1>AI Image Analyzer</h1>
+    <p>Upload an image and get AI-powered descriptions using multimodal LLM</p>
 
-  <div class="row">
-    <a href="https://vite.dev" target="_blank">
-      <img src="/vite.svg" class="logo vite" alt="Vite Logo" />
-    </a>
-    <a href="https://tauri.app" target="_blank">
-      <img src="/tauri.svg" class="logo tauri" alt="Tauri Logo" />
-    </a>
-    <a href="https://svelte.dev" target="_blank">
-      <img src="/svelte.svg" class="logo svelte-kit" alt="SvelteKit Logo" />
-    </a>
-  </div>
-  <p>Click on the Tauri, Vite, and SvelteKit logos to learn more.</p>
+    <div class="form-section">
+        <div class="input-group">
+            <label for="api-key">OpenRouter API Key:</label>
+            <input
+                id="api-key"
+                type="password"
+                placeholder="Enter your OpenRouter API key..."
+                bind:value={apiKey}
+            />
+            <small
+                >Get your API key from <a
+                    href="https://openrouter.ai"
+                    target="_blank">OpenRouter.ai</a
+                ></small
+            >
+        </div>
 
-  <form class="row" onsubmit={greet}>
-    <input id="greet-input" placeholder="Enter a name..." bind:value={name} />
-    <button type="submit">Greet</button>
-  </form>
-  <p>{greetMsg}</p>
+        <div class="input-group">
+            <label for="model">Model:</label>
+            <input
+                id="model"
+                type="text"
+                placeholder="Enter your OpenRouter model..."
+                bind:value={model}
+            />
+            <small
+                >Get your model from <a
+                    href="https://openrouter.ai"
+                    target="_blank">OpenRouter.ai</a
+                ></small
+            >
+        </div>
+
+        <div class="input-group">
+            <label for="prompt">Custom Prompt (optional):</label>
+            <input
+                id="prompt"
+                type="text"
+                placeholder="What is in this image?"
+                bind:value={customPrompt}
+            />
+        </div>
+
+        <div class="shortcuts-section">
+            <h3>Screenshot Shortcuts</h3>
+            <div class="shortcuts-status">
+                {#if shortcutsEnabled}
+                    <span class="status-enabled">✅ Shortcuts Active</span>
+                {:else}
+                    <span class="status-disabled">❌ Shortcuts Disabled</span>
+                {/if}
+            </div>
+
+            <div class="shortcuts-info">
+                <div class="shortcut-item">
+                    <kbd>Ctrl+Shift+F</kbd> <span>Full Screen Screenshot</span>
+                </div>
+                <div class="shortcut-item">
+                    <kbd>Ctrl+Shift+W</kbd> <span>Window Screenshot</span>
+                </div>
+            </div>
+
+            <div class="screenshot-mode">
+                <label for="screenshot-mode">Screenshot Mode:</label>
+                <select id="screenshot-mode" bind:value={screenshotMode}>
+                    <option value="manual">Manual Analysis</option>
+                    <option value="auto-analyze">Auto-Analyze</option>
+                </select>
+                <small
+                    >Auto-analyze will immediately send screenshots to AI for
+                    analysis</small
+                >
+            </div>
+        </div>
+
+        <div class="image-section">
+            <div class="action-buttons">
+                <button class="select-btn" onclick={selectImage}>
+                    📁 Select Image
+                </button>
+                <button
+                    class="screenshot-btn"
+                    onclick={() => takeScreenshot("fullscreen")}
+                >
+                    🖥️ Full Screen
+                </button>
+                <button
+                    class="screenshot-btn"
+                    onclick={() => takeScreenshot("window")}
+                >
+                    🪟 Window
+                </button>
+            </div>
+
+            {#if selectedImagePreview}
+                <div class="image-preview">
+                    <img src={selectedImagePreview} alt="" />
+                    <p class="image-path">{selectedImagePath}</p>
+                </div>
+            {/if}
+        </div>
+
+        <div class="action-section">
+            <button
+                class="analyze-btn"
+                onclick={analyzeImage}
+                disabled={!selectedImagePath || !apiKey.trim() || isAnalyzing}
+            >
+                {isAnalyzing ? "🔄 Analyzing..." : "🔍 Analyze Image"}
+            </button>
+
+            {#if selectedImagePath || analysisResult || error}
+                <button class="clear-btn" onclick={clearResults}>
+                    🗑️ Clear
+                </button>
+            {/if}
+        </div>
+    </div>
+
+    {#if error}
+        <div class="error">
+            ❌ {error}
+        </div>
+    {/if}
+
+    {#if analysisResult}
+        <div class="result">
+            <h3>AI Analysis Result:</h3>
+            <div class="result-content">
+                {analysisResult}
+            </div>
+        </div>
+    {/if}
 </main>
 
 <style>
-.logo.vite:hover {
-  filter: drop-shadow(0 0 2em #747bff);
-}
+    :root {
+        font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
+        font-size: 16px;
+        line-height: 24px;
+        font-weight: 400;
+        color: #0f0f0f;
+        background-color: #f6f6f6;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        -webkit-font-smoothing: antialiased;
+        -moz-osx-font-smoothing: grayscale;
+        -webkit-text-size-adjust: 100%;
+    }
 
-.logo.svelte-kit:hover {
-  filter: drop-shadow(0 0 2em #ff3e00);
-}
+    .container {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 2rem;
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+    }
 
-:root {
-  font-family: Inter, Avenir, Helvetica, Arial, sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  font-weight: 400;
+    h1 {
+        text-align: center;
+        color: #2563eb;
+        margin-bottom: 0.5rem;
+    }
 
-  color: #0f0f0f;
-  background-color: #f6f6f6;
+    .container > p {
+        text-align: center;
+        color: #6b7280;
+        margin-bottom: 2rem;
+    }
 
-  font-synthesis: none;
-  text-rendering: optimizeLegibility;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-}
+    .form-section {
+        background: white;
+        padding: 2rem;
+        border-radius: 12px;
+        box-shadow: 0 4px 6px rgba(0, 0, 0, 0.05);
+        display: flex;
+        flex-direction: column;
+        gap: 1.5rem;
+    }
 
-.container {
-  margin: 0;
-  padding-top: 10vh;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  text-align: center;
-}
+    .input-group {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
 
-.logo {
-  height: 6em;
-  padding: 1.5em;
-  will-change: filter;
-  transition: 0.75s;
-}
+    label {
+        font-weight: 600;
+        color: #374151;
+    }
 
-.logo.tauri:hover {
-  filter: drop-shadow(0 0 2em #24c8db);
-}
+    input {
+        padding: 0.75rem;
+        border: 2px solid #e5e7eb;
+        border-radius: 8px;
+        font-size: 1rem;
+        transition: border-color 0.2s;
+    }
 
-.row {
-  display: flex;
-  justify-content: center;
-}
+    input:focus {
+        outline: none;
+        border-color: #2563eb;
+    }
 
-a {
-  font-weight: 500;
-  color: #646cff;
-  text-decoration: inherit;
-}
+    small {
+        color: #6b7280;
+        font-size: 0.875rem;
+    }
 
-a:hover {
-  color: #535bf2;
-}
+    small a {
+        color: #2563eb;
+        text-decoration: none;
+    }
 
-h1 {
-  text-align: center;
-}
+    small a:hover {
+        text-decoration: underline;
+    }
 
-input,
-button {
-  border-radius: 8px;
-  border: 1px solid transparent;
-  padding: 0.6em 1.2em;
-  font-size: 1em;
-  font-weight: 500;
-  font-family: inherit;
-  color: #0f0f0f;
-  background-color: #ffffff;
-  transition: border-color 0.25s;
-  box-shadow: 0 2px 2px rgba(0, 0, 0, 0.2);
-}
+    .image-section {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+        align-items: center;
+    }
 
-button {
-  cursor: pointer;
-}
+    .action-buttons {
+        display: flex;
+        gap: 1rem;
+        justify-content: center;
+        flex-wrap: wrap;
+    }
 
-button:hover {
-  border-color: #396cd8;
-}
-button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
-}
+    .select-btn {
+        padding: 0.75rem 1.5rem;
+        background: #f3f4f6;
+        border: 2px dashed #d1d5db;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 1rem;
+        transition: all 0.2s;
+    }
 
-input,
-button {
-  outline: none;
-}
+    .select-btn:hover {
+        background: #e5e7eb;
+        border-color: #9ca3af;
+    }
 
-#greet-input {
-  margin-right: 5px;
-}
+    .screenshot-btn {
+        padding: 0.75rem 1.5rem;
+        background: #3b82f6;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 1rem;
+        transition: all 0.2s;
+    }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
+    .screenshot-btn:hover {
+        background: #2563eb;
+    }
 
-  a:hover {
-    color: #24c8db;
-  }
+    .shortcuts-section {
+        background: #f8fafc;
+        padding: 1.5rem;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+    }
 
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
-}
+    .shortcuts-section h3 {
+        margin: 0 0 1rem 0;
+        color: #1e293b;
+        font-size: 1.1rem;
+    }
 
+    .shortcuts-status {
+        margin-bottom: 1rem;
+    }
+
+    .status-enabled {
+        color: #059669;
+        font-weight: 600;
+    }
+
+    .status-disabled {
+        color: #dc2626;
+        font-weight: 600;
+    }
+
+    .shortcuts-info {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+    }
+
+    .shortcut-item {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+    }
+
+    kbd {
+        background: #374151;
+        color: white;
+        padding: 0.25rem 0.5rem;
+        border-radius: 4px;
+        font-family: monospace;
+        font-size: 0.875rem;
+        min-width: 120px;
+        text-align: center;
+    }
+
+    .screenshot-mode {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+    }
+
+    .screenshot-mode select {
+        padding: 0.5rem;
+        border: 1px solid #d1d5db;
+        border-radius: 6px;
+        font-size: 0.875rem;
+    }
+
+    .image-preview {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 0.5rem;
+        max-width: 100%;
+    }
+
+    .image-preview img {
+        max-width: 400px;
+        max-height: 300px;
+        border-radius: 8px;
+        object-fit: contain;
+        box-shadow: 0 4px 8px rgba(0, 0, 0, 0.1);
+    }
+
+    .image-path {
+        font-size: 0.875rem;
+        color: #6b7280;
+        word-break: break-all;
+        text-align: center;
+    }
+
+    .action-section {
+        display: flex;
+        gap: 1rem;
+        justify-content: center;
+    }
+
+    .analyze-btn {
+        padding: 0.75rem 2rem;
+        background: #2563eb;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        font-size: 1rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+
+    .analyze-btn:hover:not(:disabled) {
+        background: #1d4ed8;
+    }
+
+    .analyze-btn:disabled {
+        background: #9ca3af;
+        cursor: not-allowed;
+    }
+
+    .clear-btn {
+        padding: 0.75rem 1.5rem;
+        background: #ef4444;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        font-size: 1rem;
+        cursor: pointer;
+        transition: background 0.2s;
+    }
+
+    .clear-btn:hover {
+        background: #dc2626;
+    }
+
+    .error {
+        background: #fef2f2;
+        color: #dc2626;
+        padding: 1rem;
+        border-radius: 8px;
+        border: 1px solid #fecaca;
+    }
+
+    .result {
+        background: #f0fdf4;
+        padding: 1.5rem;
+        border-radius: 8px;
+        border: 1px solid #bbf7d0;
+    }
+
+    .result h3 {
+        margin: 0 0 1rem 0;
+        color: #166534;
+    }
+
+    .result-content {
+        color: #166534;
+        line-height: 1.6;
+        white-space: pre-wrap;
+    }
+
+    @media (prefers-color-scheme: dark) {
+        :root {
+            color: #f6f6f6;
+            background-color: #1f2937;
+        }
+
+        .form-section {
+            background: #374151;
+        }
+
+        input {
+            background: #4b5563;
+            border-color: #6b7280;
+            color: #f6f6f6;
+        }
+
+        input:focus {
+            border-color: #3b82f6;
+        }
+
+        .select-btn {
+            background: #4b5563;
+            border-color: #6b7280;
+            color: #f6f6f6;
+        }
+
+        .select-btn:hover {
+            background: #6b7280;
+        }
+
+        .screenshot-btn {
+            background: #1e40af;
+        }
+
+        .screenshot-btn:hover {
+            background: #1e3a8a;
+        }
+
+        .shortcuts-section {
+            background: #1e293b;
+            border-color: #334155;
+        }
+
+        .shortcuts-section h3 {
+            color: #f1f5f9;
+        }
+
+        kbd {
+            background: #0f172a;
+            color: #e2e8f0;
+        }
+
+        .screenshot-mode select {
+            background: #374151;
+            border-color: #4b5563;
+            color: #f6f6f6;
+        }
+
+        .error {
+            background: #450a0a;
+            color: #fca5a5;
+            border-color: #991b1b;
+        }
+
+        .result {
+            background: #064e3b;
+            border-color: #065f46;
+        }
+
+        .result h3 {
+            color: #6ee7b7;
+        }
+
+        .result-content {
+            color: #a7f3d0;
+        }
+    }
 </style>
