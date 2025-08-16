@@ -1,12 +1,12 @@
-use std::fs;
-use std::path::Path;
-use base64::{Engine as _, engine::general_purpose};
-use reqwest;
-use serde::{Deserialize, Serialize};
-use screenshots::Screen;
+use base64::{engine::general_purpose, Engine as _};
 use image::ImageFormat;
+use reqwest;
+use screenshots::Screen;
+use serde::{Deserialize, Serialize};
+use std::fs;
 use std::io::Cursor;
-use tauri::AppHandle;
+use std::path::Path;
+use tauri::{AppHandle, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 #[derive(Serialize, Deserialize)]
@@ -68,12 +68,16 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
     let screen = &screens[0]; // Use primary screen for now
 
     let image = match screen_type.as_str() {
-        "fullscreen" => screen.capture().map_err(|e| format!("Failed to capture screen: {}", e))?,
+        "fullscreen" => screen
+            .capture()
+            .map_err(|e| format!("Failed to capture screen: {}", e))?,
         "window" => {
             // For now, capture fullscreen as well - window-specific capture would need additional libraries
             // In a future enhancement, we could use platform-specific APIs to get the focused window
-            screen.capture().map_err(|e| format!("Failed to capture screen: {}", e))?
-        },
+            screen
+                .capture()
+                .map_err(|e| format!("Failed to capture screen: {}", e))?
+        }
         _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
     };
 
@@ -86,8 +90,9 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
     let width = image.width();
     let height = image.height();
     let raw_data = image.into_raw();
-    let image_buffer = image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(width, height, raw_data)
-        .ok_or_else(|| "Failed to create image buffer".to_string())?;
+    let image_buffer =
+        image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(width, height, raw_data)
+            .ok_or_else(|| "Failed to create image buffer".to_string())?;
     let dynamic_image = image::DynamicImage::ImageRgba8(image_buffer);
 
     dynamic_image
@@ -101,7 +106,12 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn analyze_screenshot(screenshot_data: String, api_key: String, model: Option<String>, prompt: Option<String>) -> Result<String, String> {
+async fn analyze_screenshot(
+    screenshot_data: String,
+    api_key: String,
+    model: Option<String>,
+    prompt: Option<String>,
+) -> Result<String, String> {
     // Prepare the request with the screenshot data URL
     let request_body = ImageAnalysisRequest {
         model: Some(model.unwrap_or("baidu/ernie-4.5-vl-28b-a3b".to_string())),
@@ -138,7 +148,10 @@ async fn analyze_screenshot(screenshot_data: String, api_key: String, model: Opt
     if !response.status().is_success() {
         let status = response.status();
         let error_text = response.text().await.unwrap_or_default();
-        return Err(format!("API request failed with status {}: {}", status, error_text));
+        return Err(format!(
+            "API request failed with status {}: {}",
+            status, error_text
+        ));
     }
 
     let api_response: ApiResponse = response
@@ -170,10 +183,35 @@ async fn setup_shortcuts(app_handle: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn analyze_image(image_path: String, api_key: String,  model: Option<String>, prompt: Option<String>) -> Result<String, String> {
+async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
+    let avatar_window =
+        WebviewWindowBuilder::new(&app_handle, "avatar", WebviewUrl::App("avatar.html".into()))
+            .title("Avatar")
+            .inner_size(80.0, 80.0)
+            .min_inner_size(80.0, 80.0)
+            .max_inner_size(80.0, 80.0)
+            .resizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .transparent(true)
+            .position(100.0, 100.0)
+            .build()
+            .map_err(|e| format!("Failed to create avatar window: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
+async fn analyze_image(
+    image_path: String,
+    api_key: String,
+    model: Option<String>,
+    prompt: Option<String>,
+) -> Result<String, String> {
     // Read the image file
-    let image_data = fs::read(&image_path)
-        .map_err(|e| format!("Failed to read image file: {}", e))?;
+    let image_data =
+        fs::read(&image_path).map_err(|e| format!("Failed to read image file: {}", e))?;
 
     // Convert to base64
     let base64_image = general_purpose::STANDARD.encode(&image_data);
@@ -210,9 +248,7 @@ async fn analyze_image(image_path: String, api_key: String,  model: Option<Strin
                 Content {
                     content_type: "image_url".to_string(),
                     text: None,
-                    image_url: Some(ImageUrl {
-                        url: data_url,
-                    }),
+                    image_url: Some(ImageUrl { url: data_url }),
                 },
             ],
         }],
@@ -232,7 +268,10 @@ async fn analyze_image(image_path: String, api_key: String,  model: Option<Strin
     if !response.status().is_success() {
         let status = response.status();
         let error_text = response.text().await.unwrap_or_default();
-        return Err(format!("API request failed with status {}: {}", status, error_text));
+        return Err(format!(
+            "API request failed with status {}: {}",
+            status, error_text
+        ));
     }
 
     let api_response: ApiResponse = response
@@ -258,7 +297,8 @@ pub fn run() {
             analyze_image,
             take_screenshot,
             analyze_screenshot,
-            setup_shortcuts
+            setup_shortcuts,
+            create_avatar_window
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

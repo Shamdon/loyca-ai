@@ -14,12 +14,16 @@
     let error = $state("");
     let shortcutsEnabled = $state(false);
     let screenshotMode = $state("manual"); // "manual", "auto-analyze"
+    let avatarWindowCreated = $state(false);
 
     onMount(async () => {
         // Set up global shortcuts
         try {
             await invoke("setup_shortcuts");
             shortcutsEnabled = true;
+
+            await invoke("create_avatar_window");
+            avatarWindowCreated = true;
 
             // Listen for screenshot events
             await listen("screenshot-triggered", async (event) => {
