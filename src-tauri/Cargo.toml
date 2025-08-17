@@ -29,3 +29,4 @@ tokio = { version = "1", features = ["full"] }
 base64 = "0.21"
 screenshots = "0.8"
 image = "0.25"
+chrono = { version = "0.4", features = ["serde"] }

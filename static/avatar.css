@@ -1,0 +1,170 @@
+:root {
+    --primary-color: #6366f1;
+    --primary-color-light: rgba(99, 102, 241, 0.1);
+    --text-dark: #1a202c;
+    --text-medium: #2d3748;
+    --text-light: #a0aec0;
+    --bg-light: #f7fafc;
+    --border-color: #e2e8f0;
+    --white-alpha-95: rgba(255, 255, 255, 0.95);
+    /* NEW: Define positioning variables for easy adjustment */
+    --avatar-bottom-spacing: 20px;
+    --avatar-height: 70px;
+    --cloud-gap: 15px;
+}
+
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    width: 100vw;
+    height: 100vh;
+    background: transparent;
+    overflow: hidden;
+    cursor: grab;
+    user-select: none;
+    /* REMOVED: Flexbox properties are no longer needed */
+    position: relative;
+    font-family:
+        -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue",
+        Arial, sans-serif;
+}
+
+body:active {
+    cursor: grabbing;
+}
+
+.avatar-container {
+    width: var(--avatar-height);
+    height: var(--avatar-height);
+    border-radius: 50%;
+    overflow: hidden;
+    transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    position: absolute;
+    bottom: var(--avatar-bottom-spacing);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 10;
+}
+
+.avatar-container:hover {
+    transform: translateX(-50%) translateY(-2px); /* Keep horizontal centering */
+}
+
+.avatar-container:active {
+    transform: translateX(-50%) translateY(0); /* Keep horizontal centering */
+}
+
+.avatar-image {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    pointer-events: none;
+    border-radius: 50%;
+}
+
+.chat-cloud {
+    position: fixed; /* Using fixed to ensure it's relative to the viewport */
+    background: var(--white-alpha-95);
+    backdrop-filter: blur(20px);
+    border-radius: 4px;
+    padding: 20px 24px;
+    overflow-y: auto;
+    min-width: 280px;
+    max-width: 450px;
+    max-height: 320px;
+    visibility: hidden;
+    opacity: 0;
+    z-index: 1000;
+    border: 1px solid rgba(0, 0, 0, 0.1);
+    bottom: calc(
+        var(--avatar-bottom-spacing) + var(--avatar-height) + var(--cloud-gap)
+    );
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 14px;
+    color: var(--text-medium);
+    line-height: 1.6;
+}
+
+.chat-cloud.show {
+    visibility: visible;
+    opacity: 1;
+    animation: slideInUp 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+.chat-cloud.hide {
+    animation: slideOutUp 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+}
+
+/* Typography and other styles remain the same... */
+.message-content h1,
+.message-content h2,
+.message-content h3 {
+    margin: 0 0 12px 0;
+    color: var(--text-dark);
+    font-weight: 600;
+}
+.message-content code {
+    background: var(--primary-color-light);
+    color: var(--primary-color);
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-family: "SF Mono", Monaco, "Courier New", monospace;
+    font-size: 0.9em;
+}
+.message-content pre {
+    background: var(--bg-light);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    padding: 16px;
+    margin: 12px 0;
+    overflow-x: auto;
+}
+.message-timestamp {
+    font-size: 11px;
+    color: var(--text-light);
+    margin-top: 12px;
+    text-align: right;
+}
+.chat-cloud::-webkit-scrollbar {
+    width: 6px;
+}
+.chat-cloud::-webkit-scrollbar-track {
+    background: transparent;
+}
+.chat-cloud::-webkit-scrollbar-thumb {
+    background: var(--primary-color-light);
+    border-radius: 3px;
+}
+.chat-cloud::-webkit-scrollbar-thumb:hover {
+    background: rgba(99, 102, 241, 0.3);
+}
+
+/* UPDATED: Animations now use a simpler transform */
+@keyframes slideInUp {
+    from {
+        opacity: 0;
+        transform: translateX(-50%) translateY(20px) scale(0.95);
+    }
+    to {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+    }
+}
+
+@keyframes slideOutUp {
+    from {
+        opacity: 1;
+        transform: translateX(-50%) translateY(0) scale(1);
+    }
+    to {
+        opacity: 0;
+        visibility: hidden;
+        transform: translateX(-50%) translateY(20px) scale(0.95);
+    }
+}

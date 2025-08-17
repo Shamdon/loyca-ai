@@ -15,6 +15,8 @@
     let shortcutsEnabled = $state(false);
     let screenshotMode = $state("manual"); // "manual", "auto-analyze"
     let avatarWindowCreated = $state(false);
+    let messageToAvatar = $state("");
+    let isSendingMessage = $state(false);
 
     onMount(async () => {
         // Set up global shortcuts
@@ -136,6 +138,28 @@
         analysisResult = "";
         error = "";
     }
+
+    async function sendMessageToAvatar() {
+        if (!messageToAvatar.trim() || !avatarWindowCreated) {
+            error =
+                "Please enter a message and ensure avatar window is created";
+            return;
+        }
+
+        isSendingMessage = true;
+        error = "";
+
+        try {
+            await invoke("send_message_to_avatar", {
+                message: messageToAvatar.trim(),
+            });
+            messageToAvatar = "";
+        } catch (err) {
+            error = "Failed to send message: " + err;
+        } finally {
+            isSendingMessage = false;
+        }
+    }
 </script>
 
 <main class="container">
@@ -242,6 +266,38 @@
                     <p class="image-path">{selectedImagePath}</p>
                 </div>
             {/if}
+        </div>
+
+        <div class="message-section">
+            <h3>Send Message to Avatar</h3>
+            <div class="message-input-group">
+                <input
+                    type="text"
+                    placeholder="Type a message to send to avatar..."
+                    bind:value={messageToAvatar}
+                    disabled={!avatarWindowCreated || isSendingMessage}
+                    onkeydown={(e) =>
+                        e.key === "Enter" && sendMessageToAvatar()}
+                />
+                <button
+                    class="send-message-btn"
+                    onclick={sendMessageToAvatar}
+                    disabled={!messageToAvatar.trim() ||
+                        !avatarWindowCreated ||
+                        isSendingMessage}
+                >
+                    {isSendingMessage ? "📤 Sending..." : "💬 Send"}
+                </button>
+            </div>
+            <div class="avatar-status">
+                {#if avatarWindowCreated}
+                    <span class="status-enabled">✅ Avatar Window Active</span>
+                {:else}
+                    <span class="status-disabled"
+                        >❌ Avatar Window Not Created</span
+                    >
+                {/if}
+            </div>
         </div>
 
         <div class="action-section">
@@ -635,6 +691,103 @@
 
         .result-content {
             color: #a7f3d0;
+        }
+    }
+
+    .message-section {
+        background: #f8fafc;
+        padding: 1.5rem;
+        border-radius: 8px;
+        border: 1px solid #e2e8f0;
+    }
+
+    .message-section h3 {
+        margin: 0 0 1rem 0;
+        color: #1e293b;
+        font-size: 1.1rem;
+    }
+
+    .message-input-group {
+        display: flex;
+        gap: 0.75rem;
+        margin-bottom: 0.75rem;
+        align-items: stretch;
+    }
+
+    .message-input-group input {
+        flex: 1;
+        padding: 0.75rem;
+        border: 2px solid #e5e7eb;
+        border-radius: 8px;
+        font-size: 1rem;
+    }
+
+    .message-input-group input:focus {
+        outline: none;
+        border-color: #2563eb;
+    }
+
+    .message-input-group input:disabled {
+        background: #f3f4f6;
+        cursor: not-allowed;
+    }
+
+    .send-message-btn {
+        padding: 0.75rem 1.5rem;
+        background: #10b981;
+        color: white;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-size: 1rem;
+        font-weight: 600;
+        transition: background 0.2s;
+        white-space: nowrap;
+    }
+
+    .send-message-btn:hover:not(:disabled) {
+        background: #059669;
+    }
+
+    .send-message-btn:disabled {
+        background: #9ca3af;
+        cursor: not-allowed;
+    }
+
+    .avatar-status {
+        font-size: 0.875rem;
+    }
+
+    @media (prefers-color-scheme: dark) {
+        .message-section {
+            background: #1e293b;
+            border-color: #334155;
+        }
+
+        .message-section h3 {
+            color: #f1f5f9;
+        }
+
+        .message-input-group input {
+            background: #374151;
+            border-color: #4b5563;
+            color: #f6f6f6;
+        }
+
+        .message-input-group input:focus {
+            border-color: #3b82f6;
+        }
+
+        .message-input-group input:disabled {
+            background: #4b5563;
+        }
+
+        .send-message-btn {
+            background: #059669;
+        }
+
+        .send-message-btn:hover:not(:disabled) {
+            background: #047857;
         }
     }
 </style>

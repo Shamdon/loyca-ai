@@ -14,9 +14,11 @@
       {
         "title": "loyca-ai",
         "width": 800,
-        "height": 600
+        "height": 600,
+        "center": true
       }
     ],
+    "withGlobalTauri": true,
     "security": {
       "csp": null,
       "capabilities": [
@@ -24,6 +26,28 @@
           "identifier": "draggable-window",
           "windows": ["*"],
           "permissions": ["core:window:allow-start-dragging"]
+        },
+        {
+          "identifier": "listen-emit",
+          "windows": ["*"],
+          "permissions": [
+            "core:event:default",
+            "core:event:allow-listen",
+            "core:event:allow-emit-to",
+            {
+              "identifier": "opener:allow-open-url",
+              "allow": [
+                {
+                  "url": "https://*"
+                },
+                {
+                  "url": "custom:*"
+                }
+              ]
+            },
+            "opener:allow-open-path",
+            "opener:default"
+          ]
         }
       ]
     }
