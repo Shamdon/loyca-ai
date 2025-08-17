@@ -1,0 +1,1179 @@
+use crate::WindowInfo;
+use screenshots::{image::RgbaImage, Screen};
+use std::ffi::CString;
+
+#[cfg(target_os = "windows")]
+mod windows {
+    use super::*;
+    use std::ffi::OsString;
+    use std::mem;
+    use std::os::windows::ffi::OsStringExt;
+    use std::ptr;
+    use winapi::ctypes::c_void;
+    use winapi::shared::minwindef::{BOOL, DWORD, FALSE, LPARAM, TRUE};
+    use winapi::shared::windef::{HDC, HGDIOBJ, HWND, RECT};
+    use winapi::um::processthreadsapi::OpenProcess;
+    use winapi::um::psapi::GetModuleBaseNameW;
+    use winapi::um::wingdi::{
+        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits,
+        SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
+    };
+    use winapi::um::winuser::{
+        GetDC, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+        ReleaseDC,
+    };
+
+    pub fn get_active_window_info() -> Result<WindowInfo, String> {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return Err("No active window found".to_string());
+            }
+
+            let mut rect: RECT = mem::zeroed();
+            if GetWindowRect(hwnd, &mut rect) == 0 {
+                return Err("Failed to get window rect".to_string());
+            }
+
+            let mut title_buf = [0u16; 512];
+            let title_len = GetWindowTextW(hwnd, title_buf.as_mut_ptr(), title_buf.len() as i32);
+            let title = if title_len > 0 {
+                OsString::from_wide(&title_buf[..title_len as usize])
+                    .to_string_lossy()
+                    .to_string()
+            } else {
+                "Unknown".to_string()
+            };
+
+            let mut process_id: DWORD = 0;
+            GetWindowThreadProcessId(hwnd, &mut process_id);
+
+            let process_handle = OpenProcess(0x0400 | 0x0010, FALSE, process_id); // PROCESS_QUERY_INFORMATION | PROCESS_VM_READ
+            let process_name = if !process_handle.is_null() {
+                let mut name_buf = [0u16; 256];
+                let name_len = GetModuleBaseNameW(
+                    process_handle,
+                    ptr::null_mut(),
+                    name_buf.as_mut_ptr(),
+                    name_buf.len() as DWORD,
+                );
+                if name_len > 0 {
+                    OsString::from_wide(&name_buf[..name_len as usize])
+                        .to_string_lossy()
+                        .to_string()
+                } else {
+                    "Unknown".to_string()
+                }
+            } else {
+                "Unknown".to_string()
+            };
+
+            Ok(WindowInfo {
+                title,
+                process_name,
+                pid: process_id,
+                x: rect.left,
+                y: rect.top,
+                width: (rect.right - rect.left) as u32,
+                height: (rect.bottom - rect.top) as u32,
+            })
+        }
+    }
+
+    pub fn capture_active_window() -> Result<RgbaImage, String> {
+        unsafe {
+            let hwnd = GetForegroundWindow();
+            if hwnd.is_null() {
+                return Err("No active window found".to_string());
+            }
+
+            let mut rect: RECT = mem::zeroed();
+            if GetWindowRect(hwnd, &mut rect) == 0 {
+                return Err("Failed to get window rect".to_string());
+            }
+
+            let width = (rect.right - rect.left) as u32;
+            let height = (rect.bottom - rect.top) as u32;
+
+            if width == 0 || height == 0 {
+                return Err("Window has zero dimensions".to_string());
+            }
+
+            let hdc_screen = GetDC(ptr::null_mut());
+            if hdc_screen.is_null() {
+                return Err("Failed to get screen DC".to_string());
+            }
+
+            let hdc_mem = CreateCompatibleDC(hdc_screen);
+            if hdc_mem.is_null() {
+                ReleaseDC(ptr::null_mut(), hdc_screen);
+                return Err("Failed to create compatible DC".to_string());
+            }
+
+            let hbmp = CreateCompatibleBitmap(hdc_screen, width as i32, height as i32);
+            if hbmp.is_null() {
+                DeleteDC(hdc_mem);
+                ReleaseDC(ptr::null_mut(), hdc_screen);
+                return Err("Failed to create compatible bitmap".to_string());
+            }
+
+            let old_bmp = SelectObject(hdc_mem, hbmp as HGDIOBJ);
+
+            // Copy the window content
+            if BitBlt(
+                hdc_mem,
+                0,
+                0,
+                width as i32,
+                height as i32,
+                hdc_screen,
+                rect.left,
+                rect.top,
+                SRCCOPY,
+            ) == 0
+            {
+                SelectObject(hdc_mem, old_bmp);
+                DeleteObject(hbmp as HGDIOBJ);
+                DeleteDC(hdc_mem);
+                ReleaseDC(ptr::null_mut(), hdc_screen);
+                return Err("Failed to copy window content".to_string());
+            }
+
+            // Get bitmap data
+            let mut bmp_info: BITMAPINFO = mem::zeroed();
+            bmp_info.bmiHeader.biSize = mem::size_of::<BITMAPINFOHEADER>() as DWORD;
+            bmp_info.bmiHeader.biWidth = width as i32;
+            bmp_info.bmiHeader.biHeight = -(height as i32); // Negative for top-down DIB
+            bmp_info.bmiHeader.biPlanes = 1;
+            bmp_info.bmiHeader.biBitCount = 32;
+            bmp_info.bmiHeader.biCompression = BI_RGB;
+
+            let mut buffer = vec![0u8; (width * height * 4) as usize];
+
+            if GetDIBits(
+                hdc_mem,
+                hbmp,
+                0,
+                height,
+                buffer.as_mut_ptr() as *mut c_void,
+                &mut bmp_info,
+                DIB_RGB_COLORS,
+            ) == 0
+            {
+                SelectObject(hdc_mem, old_bmp);
+                DeleteObject(hbmp as HGDIOBJ);
+                DeleteDC(hdc_mem);
+                ReleaseDC(ptr::null_mut(), hdc_screen);
+                return Err("Failed to get bitmap data".to_string());
+            }
+
+            // Cleanup
+            SelectObject(hdc_mem, old_bmp);
+            DeleteObject(hbmp as HGDIOBJ);
+            DeleteDC(hdc_mem);
+            ReleaseDC(ptr::null_mut(), hdc_screen);
+
+            // Convert BGRA to RGBA
+            for chunk in buffer.chunks_mut(4) {
+                chunk.swap(0, 2); // Swap B and R
+            }
+
+            // Create image
+            ImageBuffer::from_raw(width, height, buffer)
+                .ok_or_else(|| "Failed to create image buffer".to_string())
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use super::*;
+    use core_foundation::array::CFArrayRef;
+    use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
+    use core_foundation::dictionary::{CFDictionaryGetValue, CFDictionaryRef};
+    use core_foundation::number::{CFNumberGetValue, CFNumberRef, CFNumberType};
+    use core_foundation::string::{kCFStringEncodingUTF8, CFStringGetCString, CFStringRef};
+    use core_graphics::display::{CGDirectDisplayID, CGDisplayCreateImage, CGMainDisplayID};
+    use core_graphics::geometry::{CGPoint, CGRect, CGSize};
+    use core_graphics::image::{CGImageAlphaInfo, CGImageRef};
+    use core_graphics::window::{
+        kCGWindowImageDefault, kCGWindowListExcludeDesktopElements,
+        kCGWindowListOptionOnScreenOnly, CGWindowID, CGWindowListCopyWindowInfo,
+        CGWindowListCreateImage,
+    };
+    use std::ffi::CStr;
+    use std::mem;
+    use std::ptr;
+
+    extern "C" {
+        static kCGWindowNumber: CFStringRef;
+        static kCGWindowOwnerPID: CFStringRef;
+        static kCGWindowOwnerName: CFStringRef;
+        static kCGWindowName: CFStringRef;
+        static kCGWindowBounds: CFStringRef;
+        static kCGWindowLayer: CFStringRef;
+    }
+
+    pub fn get_active_window_info() -> Result<WindowInfo, String> {
+        unsafe {
+            let window_list = CGWindowListCopyWindowInfo(
+                kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
+                0,
+            );
+
+            if window_list.is_null() {
+                return Err("Failed to get window list".to_string());
+            }
+
+            // Find the frontmost window (layer 0)
+            let count = core_foundation::array::CFArrayGetCount(window_list);
+            for i in 0..count {
+                let window_info = core_foundation::array::CFArrayGetValueAtIndex(window_list, i);
+                let window_dict = window_info as CFDictionaryRef;
+
+                // Check if this is a foreground window (layer 0)
+                let layer_ref = CFDictionaryGetValue(window_dict, kCGWindowLayer as *const _);
+                if !layer_ref.is_null() {
+                    let mut layer: i32 = 0;
+                    if CFNumberGetValue(
+                        layer_ref as CFNumberRef,
+                        CFNumberType::kCFNumberIntType,
+                        &mut layer as *mut i32 as *mut _,
+                    ) && layer == 0
+                    {
+                        // Get window info
+                        let title = get_cf_string_value(window_dict, kCGWindowName)
+                            .unwrap_or_else(|| "Unknown".to_string());
+                        let process_name = get_cf_string_value(window_dict, kCGWindowOwnerName)
+                            .unwrap_or_else(|| "Unknown".to_string());
+
+                        let pid_ref =
+                            CFDictionaryGetValue(window_dict, kCGWindowOwnerPID as *const _);
+                        let mut pid: u32 = 0;
+                        if !pid_ref.is_null() {
+                            CFNumberGetValue(
+                                pid_ref as CFNumberRef,
+                                CFNumberType::kCFNumberIntType,
+                                &mut pid as *mut u32 as *mut _,
+                            );
+                        }
+
+                        // Get bounds
+                        let bounds_ref =
+                            CFDictionaryGetValue(window_dict, kCGWindowBounds as *const _);
+                        let (x, y, width, height) = if !bounds_ref.is_null() {
+                            // Parse CGRect from dictionary
+                            // This is simplified - in practice, you'd need to properly parse the CGRect
+                            (0, 0, 800, 600) // Fallback values
+                        } else {
+                            (0, 0, 800, 600)
+                        };
+
+                        CFRelease(window_list as CFTypeRef);
+                        return Ok(WindowInfo {
+                            title,
+                            process_name,
+                            pid,
+                            x,
+                            y,
+                            width,
+                            height,
+                        });
+                    }
+                }
+            }
+
+            CFRelease(window_list as CFTypeRef);
+            Err("No active window found".to_string())
+        }
+    }
+
+    unsafe fn get_cf_string_value(dict: CFDictionaryRef, key: CFStringRef) -> Option<String> {
+        let value_ref = CFDictionaryGetValue(dict, key as *const _);
+        if value_ref.is_null() {
+            return None;
+        }
+
+        let mut buffer = [0i8; 256];
+        if CFStringGetCString(
+            value_ref as CFStringRef,
+            buffer.as_mut_ptr(),
+            buffer.len() as _,
+            kCFStringEncodingUTF8,
+        ) {
+            let c_str = CStr::from_ptr(buffer.as_ptr());
+            c_str.to_string_lossy().to_string().into()
+        } else {
+            None
+        }
+    }
+
+    pub fn capture_active_window() -> Result<RgbaImage, String> {
+        // This is a simplified implementation
+        // For a full implementation, you'd need to:
+        // 1. Get the active window ID
+        // 2. Use CGWindowListCreateImage to capture just that window
+        Err("macOS window capture not fully implemented yet".to_string())
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod linux {
+    use super::*;
+    use std::env;
+    use std::ffi::CStr;
+    use std::mem;
+    use std::process::Command;
+    use std::ptr;
+    use x11::xlib::*;
+
+    pub fn detect_display_server() -> DisplayServer {
+        if env::var("WAYLAND_DISPLAY").is_ok() {
+            DisplayServer::Wayland
+        } else if env::var("DISPLAY").is_ok() {
+            DisplayServer::X11
+        } else {
+            DisplayServer::Unknown
+        }
+    }
+
+    #[derive(Debug)]
+    pub enum DisplayServer {
+        X11,
+        Wayland,
+        Unknown,
+    }
+
+    pub fn get_active_window_info() -> Result<WindowInfo, String> {
+        match detect_display_server() {
+            DisplayServer::X11 => get_active_window_info_x11(),
+            DisplayServer::Wayland => get_active_window_info_wayland(),
+            DisplayServer::Unknown => Err("Cannot detect display server".to_string()),
+        }
+    }
+
+    fn get_active_window_info_x11() -> Result<WindowInfo, String> {
+        unsafe {
+            let display = XOpenDisplay(ptr::null());
+            if display.is_null() {
+                return Err("Cannot open X display".to_string());
+            }
+
+            let root = XDefaultRootWindow(display);
+            let active_window: Window;
+            let mut actual_type = 0;
+            let mut actual_format = 0;
+            let mut nitems = 0;
+            let mut bytes_after = 0;
+            let mut prop_return: *mut u8 = ptr::null_mut();
+
+            // Get the active window property
+            let atom_active_window = XInternAtom(
+                display,
+                CString::new("_NET_ACTIVE_WINDOW").unwrap().as_ptr(),
+                0,
+            );
+
+            let result = XGetWindowProperty(
+                display,
+                root,
+                atom_active_window,
+                0,
+                1,
+                0,
+                XA_WINDOW,
+                &mut actual_type,
+                &mut actual_format,
+                &mut nitems,
+                &mut bytes_after,
+                &mut prop_return,
+            );
+
+            if result == Success as i32 && !prop_return.is_null() && nitems > 0 {
+                active_window = *(prop_return as *mut Window);
+                XFree(prop_return as *mut _);
+            } else {
+                XCloseDisplay(display);
+                return Err("Cannot get active window".to_string());
+            }
+
+            // Get window attributes
+            let mut attrs: XWindowAttributes = mem::zeroed();
+            if XGetWindowAttributes(display, active_window, &mut attrs) == 0 {
+                XCloseDisplay(display);
+                return Err("Cannot get window attributes".to_string());
+            }
+
+            // Get window title
+            let mut window_name: *mut i8 = ptr::null_mut();
+            let title = if XFetchName(display, active_window, &mut window_name) != 0
+                && !window_name.is_null()
+            {
+                let c_str = CStr::from_ptr(window_name);
+                let title = c_str.to_string_lossy().to_string();
+                XFree(window_name as *mut _);
+                title
+            } else {
+                "Unknown".to_string()
+            };
+
+            // Get window position relative to root
+            let mut root_return = 0;
+            let mut parent_return = 0;
+            let mut children_return: *mut Window = ptr::null_mut();
+            let mut nchildren_return = 0;
+            let mut x = 0;
+            let mut y = 0;
+            let mut child = 0;
+
+            XQueryTree(
+                display,
+                active_window,
+                &mut root_return,
+                &mut parent_return,
+                &mut children_return,
+                &mut nchildren_return,
+            );
+
+            if !children_return.is_null() {
+                XFree(children_return as *mut _);
+            }
+
+            XTranslateCoordinates(
+                display,
+                active_window,
+                root_return,
+                0,
+                0,
+                &mut x,
+                &mut y,
+                &mut child,
+            );
+
+            XCloseDisplay(display);
+
+            Ok(WindowInfo {
+                title,
+                process_name: "Unknown".to_string(),
+                pid: 0,
+                x,
+                y,
+                width: attrs.width as u32,
+                height: attrs.height as u32,
+            })
+        }
+    }
+
+    fn get_active_window_info_wayland() -> Result<WindowInfo, String> {
+        // For Wayland, we need to use different approaches
+        // Try to get window info from compositor-specific commands
+
+        let mut window_info = WindowInfo {
+            title: "Active Window".to_string(),
+            process_name: "Unknown".to_string(),
+            pid: 0,
+            x: 0,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+
+        // Detect desktop environment to prioritize the right tools
+        let desktop_env = detect_desktop_environment();
+
+        // Optional debug logging (can be enabled for troubleshooting)
+        #[cfg(debug_assertions)]
+        eprintln!("Debug: Detected desktop environment: {}", desktop_env);
+
+        // Try to get detailed info from various sources based on desktop environment
+        if desktop_env == "gnome" {
+            // For GNOME, try WindowsExt first as it's most reliable
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: Trying GNOME WindowsExt extension...");
+            if let Some(window_info_result) = get_gnome_windowsext_info() {
+                #[cfg(debug_assertions)]
+                eprintln!(
+                    "Debug: WindowsExt success - title: '{}', class: '{}', pid: {}",
+                    window_info_result.title,
+                    window_info_result.process_name,
+                    window_info_result.pid
+                );
+                return Ok(window_info_result);
+            } else {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: WindowsExt failed, trying fallback GNOME methods...");
+                if let Some((title, class)) = get_gnome_window_info() {
+                    window_info.title = title;
+                    window_info.process_name = class;
+                    return Ok(window_info);
+                }
+            }
+        } else if desktop_env == "kde" {
+            // For KDE, try KDE-specific tools first
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: Trying KDE-specific tools...");
+            if let Some((title, class)) = get_kde_window_info() {
+                window_info.title = title;
+                window_info.process_name = class;
+                return Ok(window_info);
+            }
+        }
+
+        // Try compositor-specific tools
+        #[cfg(debug_assertions)]
+        eprintln!("Debug: Trying compositor-specific detection...");
+        if let Some((title, app_id, geometry)) = get_sway_window_info() {
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: Sway detection successful");
+            window_info.title = title;
+            window_info.process_name = app_id;
+            if let Some((x, y, w, h)) = geometry {
+                window_info.x = x;
+                window_info.y = y;
+                window_info.width = w;
+                window_info.height = h;
+            }
+        } else if let Some((title, class)) = get_hyprland_window_info() {
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: Hyprland detection successful");
+            window_info.title = title;
+            window_info.process_name = class;
+        } else if let Some(fallback_window_info) = get_gnome_windowsext_info() {
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: GNOME WindowsExt fallback successful");
+            window_info = fallback_window_info;
+            // Try to get better process name from PID if class is generic
+            if window_info.process_name == "Unknown" || window_info.process_name.is_empty() {
+                if let Some(proc_name) = get_process_name_from_pid(window_info.pid) {
+                    window_info.process_name = proc_name;
+                }
+            }
+        } else if let Some((title, class)) = get_kde_window_info() {
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: KDE fallback successful");
+            window_info.title = title;
+            window_info.process_name = class;
+        } else if let Some((title, class)) = get_gnome_window_info() {
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: GNOME fallback successful");
+            window_info.title = title;
+            window_info.process_name = class;
+        } else {
+            // Fallback to basic detection
+            #[cfg(debug_assertions)]
+            eprintln!("Debug: Using generic fallback methods...");
+            window_info.title =
+                get_wayland_window_title().unwrap_or_else(|| "Active Window".to_string());
+            window_info.process_name =
+                get_wayland_process_name().unwrap_or_else(|| "Unknown".to_string());
+        }
+
+        Ok(window_info)
+    }
+
+    fn detect_desktop_environment() -> String {
+        // Check various environment variables to detect desktop environment
+        if let Ok(desktop) = env::var("XDG_CURRENT_DESKTOP") {
+            let desktop_lower = desktop.to_lowercase();
+            if desktop_lower.contains("gnome") {
+                return "gnome".to_string();
+            } else if desktop_lower.contains("kde") || desktop_lower.contains("plasma") {
+                return "kde".to_string();
+            } else if desktop_lower.contains("sway") {
+                return "sway".to_string();
+            } else if desktop_lower.contains("hyprland") {
+                return "hyprland".to_string();
+            }
+        }
+
+        if let Ok(session) = env::var("DESKTOP_SESSION") {
+            let session_lower = session.to_lowercase();
+            if session_lower.contains("gnome") {
+                return "gnome".to_string();
+            } else if session_lower.contains("kde") || session_lower.contains("plasma") {
+                return "kde".to_string();
+            }
+        }
+
+        if let Ok(wayland_compositor) = env::var("WAYLAND_COMPOSITOR") {
+            let compositor_lower = wayland_compositor.to_lowercase();
+            if compositor_lower.contains("sway") {
+                return "sway".to_string();
+            } else if compositor_lower.contains("hyprland") {
+                return "hyprland".to_string();
+            }
+        }
+
+        "unknown".to_string()
+    }
+
+    fn get_sway_window_info() -> Option<(String, String, Option<(i32, i32, u32, u32)>)> {
+        let output = Command::new("swaymsg")
+            .args(["-t", "get_tree"])
+            .output()
+            .ok()?;
+        let tree_str = String::from_utf8(output.stdout).ok()?;
+
+        // Find the focused window in the JSON
+        let focused_start = tree_str.find("\"focused\":true")?;
+        let window_start = tree_str[..focused_start].rfind("{")?;
+        let window_end = tree_str[focused_start..]
+            .find("}")
+            .map(|pos| focused_start + pos)?;
+        let window_json = &tree_str[window_start..=window_end];
+
+        let mut title = "Unknown".to_string();
+        let mut app_id = "Unknown".to_string();
+        let mut geometry: Option<(i32, i32, u32, u32)> = None;
+
+        // Parse title
+        if let Some(name_start) = window_json.find("\"name\":\"") {
+            let name_start = name_start + 8;
+            if let Some(name_end) = window_json[name_start..].find("\"") {
+                title = window_json[name_start..name_start + name_end].to_string();
+            }
+        }
+
+        // Parse app_id
+        if let Some(app_start) = window_json.find("\"app_id\":\"") {
+            let app_start = app_start + 10;
+            if let Some(app_end) = window_json[app_start..].find("\"") {
+                app_id = window_json[app_start..app_start + app_end].to_string();
+            }
+        }
+
+        // Parse geometry (simplified)
+        if let Some(rect_start) = window_json.find("\"rect\":{") {
+            let rect_section = &window_json[rect_start..];
+            if let Some(x_start) = rect_section.find("\"x\":") {
+                let x_val = parse_json_number(&rect_section[x_start + 4..]).unwrap_or(0);
+                if let Some(y_start) = rect_section.find("\"y\":") {
+                    let y_val = parse_json_number(&rect_section[y_start + 4..]).unwrap_or(0);
+                    if let Some(w_start) = rect_section.find("\"width\":") {
+                        let w_val =
+                            parse_json_number(&rect_section[w_start + 8..]).unwrap_or(1920) as u32;
+                        if let Some(h_start) = rect_section.find("\"height\":") {
+                            let h_val = parse_json_number(&rect_section[h_start + 9..])
+                                .unwrap_or(1080) as u32;
+                            geometry = Some((x_val, y_val, w_val, h_val));
+                        }
+                    }
+                }
+            }
+        }
+
+        Some((title, app_id, geometry))
+    }
+
+    fn get_hyprland_window_info() -> Option<(String, String)> {
+        let output = Command::new("hyprctl")
+            .args(["activewindow"])
+            .output()
+            .ok()?;
+        let info = String::from_utf8(output.stdout).ok()?;
+
+        let mut title = "Unknown".to_string();
+        let mut class = "Unknown".to_string();
+
+        for line in info.lines() {
+            if line.starts_with("title: ") {
+                title = line[7..].to_string();
+            } else if line.starts_with("class: ") {
+                class = line[7..].to_string();
+            }
+        }
+
+        Some((title, class))
+    }
+
+    fn get_gnome_window_info() -> Option<(String, String)> {
+        // Try WindowsExt extension first (requires installation)
+        if let Some(window_info) = get_gnome_windowsext_info() {
+            return Some((window_info.title, window_info.process_name));
+        }
+
+        // Fallback: try wmctrl if available
+        if let Ok(wmctrl_output) = Command::new("wmctrl").args(["-l"]).output() {
+            if let Ok(wmctrl_str) = String::from_utf8(wmctrl_output.stdout) {
+                // wmctrl output format: window_id desktop pid machine_name window_title
+                for line in wmctrl_str.lines() {
+                    if line.contains("*") {
+                        // Active window marker in some versions
+                        let parts: Vec<&str> = line.split_whitespace().collect();
+                        if parts.len() >= 5 {
+                            let title = parts[4..].join(" ");
+                            return Some((title, "Unknown".to_string()));
+                        }
+                    }
+                }
+            }
+        }
+
+        None
+    }
+
+    fn get_gnome_windowsext_info() -> Option<WindowInfo> {
+        // Get windows list using Windows extension
+        let output = Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.gnome.Shell",
+                "--object-path",
+                "/org/gnome/Shell/Extensions/Windows",
+                "--method",
+                "org.gnome.Shell.Extensions.Windows.List",
+            ])
+            .output()
+            .ok()?;
+
+        let output_str = String::from_utf8(output.stdout).ok()?;
+
+        // Parse the gdbus response format: ([...],)
+        let json_start = output_str.find('[')?;
+        let json_end = output_str.rfind(']')? + 1;
+        let json_str = &output_str[json_start..json_end];
+
+        // Parse JSON array
+        let windows: Vec<serde_json::Value> = match serde_json::from_str(json_str) {
+            Ok(w) => w,
+            Err(e) => {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: Failed to parse JSON: {}", e);
+                return None;
+            }
+        };
+
+        let window_count = windows.len();
+
+        // Find the focused window
+        for window in windows {
+            if let Some(focus) = window.get("focus") {
+                if focus.as_bool() == Some(true) {
+                    // Get the window ID for detailed info
+                    let window_id = window.get("id").and_then(|v| v.as_u64())?;
+
+                    // Get detailed window information using the Details method
+                    let details_output = Command::new("gdbus")
+                        .args([
+                            "call",
+                            "--session",
+                            "--dest",
+                            "org.gnome.Shell",
+                            "--object-path",
+                            "/org/gnome/Shell/Extensions/Windows",
+                            "--method",
+                            "org.gnome.Shell.Extensions.Windows.Details",
+                            &window_id.to_string(),
+                        ])
+                        .output()
+                        .ok()?;
+
+                    let details_str = String::from_utf8(details_output.stdout).ok()?;
+
+                    // Parse the gdbus response format: ('JSON',)
+                    let json_start = details_str.find('{')?;
+                    let json_end = details_str.rfind('}')? + 1;
+                    let details_json_str = &details_str[json_start..json_end];
+
+                    // Parse detailed window info
+                    let detailed_window: serde_json::Value =
+                        match serde_json::from_str(details_json_str) {
+                            Ok(w) => w,
+                            Err(e) => {
+                                #[cfg(debug_assertions)]
+                                eprintln!("Debug: Failed to parse detailed window JSON: {}", e);
+                                // Fall back to basic window info if detailed parsing fails
+                                window.clone()
+                            }
+                        };
+
+                    let title = detailed_window
+                        .get("title")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Unknown")
+                        .to_string();
+
+                    let process_name = detailed_window
+                        .get("wm_class")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Unknown")
+                        .to_string();
+
+                    let pid = detailed_window
+                        .get("pid")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as u32;
+
+                    let x = detailed_window
+                        .get("x")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let y = detailed_window
+                        .get("y")
+                        .and_then(|v| v.as_i64())
+                        .unwrap_or(0) as i32;
+                    let width = detailed_window
+                        .get("width")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1920) as u32;
+                    let height = detailed_window
+                        .get("height")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(1080) as u32;
+
+                    #[cfg(debug_assertions)]
+                    {
+                        eprintln!(
+                            "Debug: Found focused window with detailed info - title: '{}', class: '{}', pid: {}, geometry: {}x{} at ({}, {})",
+                            title, process_name, pid, width, height, x, y
+                        );
+
+                        // Log all available detailed properties
+                        eprintln!("Debug: Additional window properties:");
+                        eprintln!("  - ID: {:?}", detailed_window.get("id"));
+                        eprintln!("  - Maximized: {:?}", detailed_window.get("maximized"));
+                        eprintln!(
+                            "  - In current workspace: {:?}",
+                            detailed_window.get("in_current_workspace")
+                        );
+                        eprintln!("  - Window type: {:?}", detailed_window.get("window_type"));
+                        eprintln!("  - Frame type: {:?}", detailed_window.get("frame_type"));
+                        eprintln!("  - Layer: {:?}", detailed_window.get("layer"));
+                        eprintln!("  - Monitor: {:?}", detailed_window.get("monitor"));
+                        eprintln!("  - Role: {:?}", detailed_window.get("role"));
+                        eprintln!("  - Can close: {:?}", detailed_window.get("canclose"));
+                        eprintln!("  - Can maximize: {:?}", detailed_window.get("canmaximize"));
+                        eprintln!("  - Can minimize: {:?}", detailed_window.get("canminimize"));
+                        eprintln!("  - Moveable: {:?}", detailed_window.get("moveable"));
+                        eprintln!("  - Resizeable: {:?}", detailed_window.get("resizeable"));
+                        eprintln!(
+                            "  - WM class instance: {:?}",
+                            detailed_window.get("wm_class_instance")
+                        );
+                        eprintln!("  - Focus: {:?}", detailed_window.get("focus"));
+                    }
+
+                    return Some(WindowInfo {
+                        title,
+                        process_name,
+                        pid,
+                        x,
+                        y,
+                        width,
+                        height,
+                    });
+                }
+            }
+        }
+
+        #[cfg(debug_assertions)]
+        eprintln!("Debug: No focused window found in {} windows", window_count);
+        None
+    }
+
+    fn get_process_name_from_pid(pid: u32) -> Option<String> {
+        // Try to get process name from /proc/pid/comm
+        if let Ok(comm) = std::fs::read_to_string(format!("/proc/{}/comm", pid)) {
+            let comm = comm.trim();
+            if !comm.is_empty() {
+                return Some(comm.to_string());
+            }
+        }
+
+        // Fallback: try to get from /proc/pid/cmdline
+        if let Ok(cmdline) = std::fs::read_to_string(format!("/proc/{}/cmdline", pid)) {
+            let parts: Vec<&str> = cmdline.split('\0').collect();
+            if let Some(first_part) = parts.first() {
+                if let Some(filename) = first_part.split('/').last() {
+                    if !filename.is_empty() {
+                        return Some(filename.to_string());
+                    }
+                }
+            }
+        }
+
+        None
+    }
+
+    fn get_kde_window_info() -> Option<(String, String)> {
+        // Try qdbus to get window info from KDE Plasma
+        let output = Command::new("qdbus")
+            .args(["org.kde.KWin", "/KWin", "org.kde.KWin.activeWindow"])
+            .output()
+            .ok()?;
+
+        let window_id = String::from_utf8(output.stdout).ok()?.trim().to_string();
+        if window_id.is_empty() || window_id == "0" {
+            return None;
+        }
+
+        // Get window title
+        let title_output = Command::new("qdbus")
+            .args([
+                "org.kde.KWin",
+                &format!("/KWin/Window_{}", window_id),
+                "org.kde.KWin.Window.caption",
+            ])
+            .output()
+            .ok()?;
+
+        let title = String::from_utf8(title_output.stdout)
+            .ok()?
+            .trim()
+            .to_string();
+
+        // Get window class
+        let class_output = Command::new("qdbus")
+            .args([
+                "org.kde.KWin",
+                &format!("/KWin/Window_{}", window_id),
+                "org.kde.KWin.Window.resourceClass",
+            ])
+            .output()
+            .ok()?;
+
+        let class = String::from_utf8(class_output.stdout)
+            .ok()?
+            .trim()
+            .to_string();
+
+        // Fallback: try kwinctl if available (newer KDE versions)
+        if title.is_empty() || class.is_empty() {
+            if let Ok(kwinctl_output) = Command::new("kwinctl").args(["window", "--list"]).output()
+            {
+                if let Ok(kwinctl_str) = String::from_utf8(kwinctl_output.stdout) {
+                    for line in kwinctl_str.lines() {
+                        if line.contains("ACTIVE") {
+                            // Parse kwinctl output for active window
+                            let parts: Vec<&str> = line.split('\t').collect();
+                            if parts.len() >= 3 {
+                                return Some((parts[1].to_string(), parts[2].to_string()));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if !title.is_empty() || !class.is_empty() {
+            Some((
+                if title.is_empty() {
+                    "Unknown".to_string()
+                } else {
+                    title
+                },
+                if class.is_empty() {
+                    "Unknown".to_string()
+                } else {
+                    class
+                },
+            ))
+        } else {
+            None
+        }
+    }
+
+    fn parse_json_number(s: &str) -> Option<i32> {
+        let end = s.find(|c: char| !c.is_ascii_digit() && c != '-')?;
+        s[..end].parse().ok()
+    }
+
+    fn get_wayland_window_title() -> Option<String> {
+        // Check environment variables first
+        if let Ok(title) = env::var("WAYLAND_WINDOW_TITLE") {
+            return Some(title);
+        }
+
+        // Try generic tools that might work across compositors
+        if let Ok(output) = Command::new("xdotool")
+            .args(["getactivewindow", "getwindowname"])
+            .output()
+        {
+            if output.status.success() {
+                if let Ok(title) = String::from_utf8(output.stdout) {
+                    let title = title.trim();
+                    if !title.is_empty() {
+                        return Some(title.to_string());
+                    }
+                }
+            }
+        }
+
+        // Try wlrctl for wlroots-based compositors
+        if let Ok(output) = Command::new("wlrctl").args(["window", "focus"]).output() {
+            if output.status.success() {
+                if let Ok(info) = String::from_utf8(output.stdout) {
+                    for line in info.lines() {
+                        if line.starts_with("title: ") {
+                            return Some(line[7..].to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        None
+    }
+
+    fn get_wayland_process_name() -> Option<String> {
+        // Try to get the focused application name
+        // This is simplified - a full implementation would use D-Bus or other IPC
+
+        // Try common environment variables
+        if let Ok(app) = env::var("WAYLAND_APP_ID") {
+            return Some(app);
+        }
+
+        // Try generic tools
+        if let Ok(output) = Command::new("xdotool")
+            .args(["getactivewindow", "getwindowpid"])
+            .output()
+        {
+            if output.status.success() {
+                if let Ok(pid_str) = String::from_utf8(output.stdout) {
+                    if let Ok(pid) = pid_str.trim().parse::<u32>() {
+                        // Try to get process name from /proc/pid/comm
+                        if let Ok(comm) = std::fs::read_to_string(format!("/proc/{}/comm", pid)) {
+                            return Some(comm.trim().to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        // Try wlrctl for wlroots-based compositors
+        if let Ok(output) = Command::new("wlrctl").args(["window", "focus"]).output() {
+            if output.status.success() {
+                if let Ok(info) = String::from_utf8(output.stdout) {
+                    for line in info.lines() {
+                        if line.starts_with("app_id: ") {
+                            return Some(line[8..].to_string());
+                        }
+                    }
+                }
+            }
+        }
+
+        // Try riverctl for River compositor
+        if let Ok(output) = Command::new("riverctl").args(["focused-view"]).output() {
+            if output.status.success() {
+                if let Ok(info) = String::from_utf8(output.stdout) {
+                    // River outputs app_id directly
+                    let app_id = info.trim();
+                    if !app_id.is_empty() {
+                        return Some(app_id.to_string());
+                    }
+                }
+            }
+        }
+
+        None
+    }
+}
+
+// Public API
+pub fn get_active_window_info() -> Result<WindowInfo, String> {
+    #[cfg(target_os = "windows")]
+    return windows::get_active_window_info();
+
+    #[cfg(target_os = "macos")]
+    return macos::get_active_window_info();
+
+    #[cfg(target_os = "linux")]
+    return linux::get_active_window_info();
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos", target_os = "linux")))]
+    return Err("Platform not supported".to_string());
+}
+
+pub fn capture_active_window() -> Result<RgbaImage, String> {
+    // Get active window information
+    let window_info =
+        get_active_window_info().map_err(|e| format!("Failed to get window info: {}", e))?;
+
+    #[cfg(debug_assertions)]
+    eprintln!(
+        "Debug: Capturing window area - title: '{}', geometry: {}x{} at ({}, {})",
+        window_info.title, window_info.width, window_info.height, window_info.x, window_info.y
+    );
+
+    // Validate coordinates and dimensions
+    if window_info.width == 0 || window_info.height == 0 {
+        return Err(format!(
+            "Invalid window dimensions: {}x{}",
+            window_info.width, window_info.height
+        ));
+    }
+
+    // Get all screens
+    let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
+
+    if screens.is_empty() {
+        return Err("No screens found".to_string());
+    }
+
+    // Use the primary screen (first screen)
+    let screen = &screens[0];
+
+    #[cfg(debug_assertions)]
+    eprintln!(
+        "Debug: Using screen with dimensions: {}x{}",
+        screen.display_info.width, screen.display_info.height
+    );
+
+    // Ensure coordinates are non-negative and within reasonable bounds
+    let x = window_info.x.max(0) as i32;
+    let y = window_info.y.max(0) as i32;
+    let width = window_info.width as u32;
+    let height = window_info.height as u32;
+
+    // Capture the window area using the coordinates from WindowInfo
+    let image = screen.capture_area(x, y, width, height).map_err(|e| {
+        format!(
+            "Failed to capture window area at ({}, {}) with size {}x{}: {}",
+            x, y, width, height, e
+        )
+    })?;
+
+    #[cfg(debug_assertions)]
+    eprintln!(
+        "Debug: Successfully captured window area, image dimensions: {}x{}",
+        image.width(),
+        image.height()
+    );
+
+    Ok(image)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_get_active_window_info() {
+        // This test will verify that the function doesn't panic
+        // The actual result depends on the platform and current state
+        match get_active_window_info() {
+            Ok(info) => {
+                println!("Window info: {:?}", info);
+                assert!(!info.title.is_empty() || info.title == "Unknown");
+                assert!(!info.process_name.is_empty() || info.process_name == "Unknown");
+            }
+            Err(e) => {
+                println!("Error getting window info: {}", e);
+                // This is acceptable in test environments
+            }
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn test_display_server_detection() {
+        use linux::detect_display_server;
+        let server = detect_display_server();
+        println!("Detected display server: {:?}", server);
+        // Just verify it doesn't panic
+    }
+}

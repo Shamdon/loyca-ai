@@ -1,14 +1,18 @@
 use base64::{engine::general_purpose, Engine as _};
 use chrono;
-use image::ImageFormat;
 use reqwest;
-use screenshots::Screen;
+use screenshots::{
+    image::{DynamicImage, ImageFormat},
+    Screen,
+};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_global_shortcut::GlobalShortcutExt;
+
+mod window_manager;
 
 #[derive(Serialize, Deserialize)]
 struct ImageAnalysisRequest {
@@ -58,6 +62,17 @@ struct ChatMessage {
     timestamp: String,
 }
 
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct WindowInfo {
+    title: String,
+    process_name: String,
+    pid: u32,
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+}
+
 // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -72,18 +87,17 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
         return Err("No screens found".to_string());
     }
 
-    let screen = &screens[0]; // Use primary screen for now
-
     let image = match screen_type.as_str() {
-        "fullscreen" => screen
-            .capture()
-            .map_err(|e| format!("Failed to capture screen: {}", e))?,
-        "window" => {
-            // For now, capture fullscreen as well - window-specific capture would need additional libraries
-            // In a future enhancement, we could use platform-specific APIs to get the focused window
+        "fullscreen" => {
+            let screen = &screens[0]; // Use primary screen
             screen
                 .capture()
                 .map_err(|e| format!("Failed to capture screen: {}", e))?
+        }
+        "window" => {
+            // Capture the active window
+            window_manager::capture_active_window()
+                .map_err(|e| format!("Failed to capture active window: {}", e))?
         }
         _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
     };
@@ -92,15 +106,8 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
     let mut buffer = Vec::new();
     let mut cursor = Cursor::new(&mut buffer);
 
-    // The capture() method already returns an RgbaImage
-    // Convert the screenshots image to the image crate format
-    let width = image.width();
-    let height = image.height();
-    let raw_data = image.into_raw();
-    let image_buffer =
-        image::ImageBuffer::<image::Rgba<u8>, Vec<u8>>::from_raw(width, height, raw_data)
-            .ok_or_else(|| "Failed to create image buffer".to_string())?;
-    let dynamic_image = image::DynamicImage::ImageRgba8(image_buffer);
+    // Convert RgbaImage to DynamicImage for encoding
+    let dynamic_image = DynamicImage::ImageRgba8(image);
 
     dynamic_image
         .write_to(&mut cursor, ImageFormat::Png)
@@ -254,6 +261,12 @@ async fn send_message_to_avatar(app_handle: AppHandle, message: String) -> Resul
 }
 
 #[tauri::command]
+async fn get_active_window_info() -> Result<WindowInfo, String> {
+    window_manager::get_active_window_info()
+        .map_err(|e| format!("Failed to get active window info: {}", e))
+}
+
+#[tauri::command]
 async fn analyze_image(
     image_path: String,
     api_key: String,
@@ -352,6 +365,7 @@ pub fn run() {
             create_avatar_window,
             send_message_to_avatar,
             resize_avatar_window,
+            get_active_window_info,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

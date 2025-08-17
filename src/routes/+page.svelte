@@ -90,6 +90,10 @@
     async function takeScreenshot(type: string) {
         try {
             error = "";
+            if (type == "window") {
+                const activeWindowInfo = await invoke("get_active_window_info");
+                console.log(activeWindowInfo);
+            }
             const screenshotData = await invoke<string>("take_screenshot", {
                 screenType: type,
             });
