@@ -50,3 +50,6 @@ wayland-protocols = { version = "0.31", features = ["client", "unstable"] }
 wayland-scanner = "0.31"
 ashpd = "0.6"
 zbus = "3.14"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"

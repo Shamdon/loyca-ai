@@ -10,7 +10,6 @@ use std::fs;
 use std::io::Cursor;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
-use tauri_plugin_global_shortcut::GlobalShortcutExt;
 
 mod window_manager;
 
@@ -181,22 +180,6 @@ async fn analyze_screenshot(
 }
 
 #[tauri::command]
-async fn setup_shortcuts(app_handle: AppHandle) -> Result<(), String> {
-    let global_shortcut = app_handle.global_shortcut();
-
-    // Register shortcuts (without callbacks - events will be handled elsewhere)
-    global_shortcut
-        .register("CommandOrControl+Shift+F")
-        .map_err(|e| format!("Failed to register fullscreen shortcut: {}", e))?;
-
-    global_shortcut
-        .register("CommandOrControl+Shift+W")
-        .map_err(|e| format!("Failed to register window shortcut: {}", e))?;
-
-    Ok(())
-}
-
-#[tauri::command]
 async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
     WebviewWindowBuilder::new(&app_handle, "avatar", WebviewUrl::App("avatar.html".into()))
         .title("Avatar")
@@ -353,15 +336,14 @@ async fn analyze_image(
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             greet,
             analyze_image,
             take_screenshot,
             analyze_screenshot,
-            setup_shortcuts,
             create_avatar_window,
             send_message_to_avatar,
             resize_avatar_window,

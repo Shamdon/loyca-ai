@@ -824,36 +824,10 @@ mod linux {
                         .unwrap_or(1080) as u32;
 
                     #[cfg(debug_assertions)]
-                    {
-                        eprintln!(
+                    eprintln!(
                             "Debug: Found focused window with detailed info - title: '{}', class: '{}', pid: {}, geometry: {}x{} at ({}, {})",
                             title, process_name, pid, width, height, x, y
                         );
-
-                        // Log all available detailed properties
-                        eprintln!("Debug: Additional window properties:");
-                        eprintln!("  - ID: {:?}", detailed_window.get("id"));
-                        eprintln!("  - Maximized: {:?}", detailed_window.get("maximized"));
-                        eprintln!(
-                            "  - In current workspace: {:?}",
-                            detailed_window.get("in_current_workspace")
-                        );
-                        eprintln!("  - Window type: {:?}", detailed_window.get("window_type"));
-                        eprintln!("  - Frame type: {:?}", detailed_window.get("frame_type"));
-                        eprintln!("  - Layer: {:?}", detailed_window.get("layer"));
-                        eprintln!("  - Monitor: {:?}", detailed_window.get("monitor"));
-                        eprintln!("  - Role: {:?}", detailed_window.get("role"));
-                        eprintln!("  - Can close: {:?}", detailed_window.get("canclose"));
-                        eprintln!("  - Can maximize: {:?}", detailed_window.get("canmaximize"));
-                        eprintln!("  - Can minimize: {:?}", detailed_window.get("canminimize"));
-                        eprintln!("  - Moveable: {:?}", detailed_window.get("moveable"));
-                        eprintln!("  - Resizeable: {:?}", detailed_window.get("resizeable"));
-                        eprintln!(
-                            "  - WM class instance: {:?}",
-                            detailed_window.get("wm_class_instance")
-                        );
-                        eprintln!("  - Focus: {:?}", detailed_window.get("focus"));
-                    }
 
                     return Some(WindowInfo {
                         title,

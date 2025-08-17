@@ -48,6 +48,15 @@
             "opener:allow-open-path",
             "opener:default"
           ]
+        },
+        {
+          "identifier": "global-shortcut",
+          "windows": ["*"],
+          "permissions": [
+            "global-shortcut:allow-is-registered",
+            "global-shortcut:allow-register",
+            "global-shortcut:allow-unregister"
+          ]
         }
       ]
     }

@@ -1,6 +1,7 @@
 <script lang="ts">
     import { invoke } from "@tauri-apps/api/core";
     import { open } from "@tauri-apps/plugin-dialog";
+    import { register } from "@tauri-apps/plugin-global-shortcut";
     import { listen } from "@tauri-apps/api/event";
     import { onMount } from "svelte";
 
@@ -14,28 +15,16 @@
     let error = $state("");
     let shortcutsEnabled = $state(false);
     let screenshotMode = $state("manual"); // "manual", "auto-analyze"
+    let autoScreenshotEnabled = $state(false);
+    let autoScreenshotInterval = $state<number | null>(null);
+    let lastAutoScreenshotTime = $state<string | null>(null);
     let avatarWindowCreated = $state(false);
     let messageToAvatar = $state("");
     let isSendingMessage = $state(false);
 
     onMount(async () => {
-        // Set up global shortcuts
-        try {
-            await invoke("setup_shortcuts");
-            shortcutsEnabled = true;
-
-            await invoke("create_avatar_window");
-            avatarWindowCreated = true;
-
-            // Listen for screenshot events
-            await listen("screenshot-triggered", async (event) => {
-                const screenshotType = event.payload as string;
-                await takeScreenshot(screenshotType);
-            });
-        } catch (err) {
-            console.error("Failed to setup shortcuts:", err);
-            error = "Failed to setup keyboard shortcuts";
-        }
+        await invoke("create_avatar_window");
+        avatarWindowCreated = true;
     });
 
     async function selectImage() {
@@ -143,6 +132,38 @@
         error = "";
     }
 
+    function toggleAutoScreenshot() {
+        if (autoScreenshotEnabled) {
+            // Start automatic screenshots
+            autoScreenshotInterval = setInterval(async () => {
+                try {
+                    await takeScreenshot("window");
+                    lastAutoScreenshotTime = new Date().toLocaleTimeString();
+                } catch (err) {
+                    console.error("Auto screenshot failed:", err);
+                    error = `Auto screenshot failed: ${err}`;
+                }
+            }, 20000); // 20 seconds
+            lastAutoScreenshotTime = new Date().toLocaleTimeString();
+        } else {
+            // Stop automatic screenshots
+            if (autoScreenshotInterval) {
+                clearInterval(autoScreenshotInterval);
+                autoScreenshotInterval = null;
+            }
+            lastAutoScreenshotTime = null;
+        }
+    }
+
+    // Cleanup interval on component destruction
+    $effect(() => {
+        return () => {
+            if (autoScreenshotInterval) {
+                clearInterval(autoScreenshotInterval);
+            }
+        };
+    });
+
     async function sendMessageToAvatar() {
         if (!messageToAvatar.trim() || !avatarWindowCreated) {
             error =
@@ -214,24 +235,6 @@
         </div>
 
         <div class="shortcuts-section">
-            <h3>Screenshot Shortcuts</h3>
-            <div class="shortcuts-status">
-                {#if shortcutsEnabled}
-                    <span class="status-enabled">✅ Shortcuts Active</span>
-                {:else}
-                    <span class="status-disabled">❌ Shortcuts Disabled</span>
-                {/if}
-            </div>
-
-            <div class="shortcuts-info">
-                <div class="shortcut-item">
-                    <kbd>Ctrl+Shift+F</kbd> <span>Full Screen Screenshot</span>
-                </div>
-                <div class="shortcut-item">
-                    <kbd>Ctrl+Shift+W</kbd> <span>Window Screenshot</span>
-                </div>
-            </div>
-
             <div class="screenshot-mode">
                 <label for="screenshot-mode">Screenshot Mode:</label>
                 <select id="screenshot-mode" bind:value={screenshotMode}>
@@ -242,6 +245,29 @@
                     >Auto-analyze will immediately send screenshots to AI for
                     analysis</small
                 >
+            </div>
+
+            <div class="auto-screenshot-section">
+                <div class="auto-screenshot-toggle">
+                    <label class="toggle-label">
+                        <input
+                            type="checkbox"
+                            bind:checked={autoScreenshotEnabled}
+                            onchange={toggleAutoScreenshot}
+                        />
+                        <span class="toggle-text"
+                            >Auto Screenshot (Every 20s)</span
+                        >
+                    </label>
+                    {#if lastAutoScreenshotTime}
+                        <small class="last-screenshot-time">
+                            Last capture: {lastAutoScreenshotTime}
+                        </small>
+                    {/if}
+                </div>
+                <small class="auto-screenshot-description">
+                    Automatically captures active window every 20 seconds
+                </small>
             </div>
         </div>
 
@@ -472,16 +498,6 @@
         border: 1px solid #e2e8f0;
     }
 
-    .shortcuts-section h3 {
-        margin: 0 0 1rem 0;
-        color: #1e293b;
-        font-size: 1.1rem;
-    }
-
-    .shortcuts-status {
-        margin-bottom: 1rem;
-    }
-
     .status-enabled {
         color: #059669;
         font-weight: 600;
@@ -490,30 +506,6 @@
     .status-disabled {
         color: #dc2626;
         font-weight: 600;
-    }
-
-    .shortcuts-info {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-        margin-bottom: 1rem;
-    }
-
-    .shortcut-item {
-        display: flex;
-        align-items: center;
-        gap: 0.75rem;
-    }
-
-    kbd {
-        background: #374151;
-        color: white;
-        padding: 0.25rem 0.5rem;
-        border-radius: 4px;
-        font-family: monospace;
-        font-size: 0.875rem;
-        min-width: 120px;
-        text-align: center;
     }
 
     .screenshot-mode {
@@ -525,7 +517,51 @@
     .screenshot-mode select {
         padding: 0.5rem;
         border: 1px solid #d1d5db;
-        border-radius: 6px;
+        border-radius: 4px;
+        font-size: 0.875rem;
+    }
+
+    .auto-screenshot-section {
+        margin-top: 1rem;
+        padding-top: 1rem;
+        border-top: 1px solid #e2e8f0;
+    }
+
+    .auto-screenshot-toggle {
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+
+    .toggle-label {
+        display: flex;
+        align-items: center;
+        gap: 0.5rem;
+        cursor: pointer;
+        font-size: 0.875rem;
+        font-weight: 500;
+    }
+
+    .toggle-label input[type="checkbox"] {
+        width: 1rem;
+        height: 1rem;
+        cursor: pointer;
+    }
+
+    .toggle-text {
+        color: #374151;
+    }
+
+    .last-screenshot-time {
+        color: #6b7280;
+        font-size: 0.75rem;
+        font-style: italic;
+        margin-left: 1.5rem;
+    }
+
+    .auto-screenshot-description {
+        color: #6b7280;
         font-size: 0.875rem;
     }
 
@@ -663,19 +699,26 @@
             border-color: #334155;
         }
 
-        .shortcuts-section h3 {
-            color: #f1f5f9;
-        }
-
-        kbd {
-            background: #0f172a;
-            color: #e2e8f0;
-        }
-
         .screenshot-mode select {
             background: #374151;
+            color: #f9fafb;
             border-color: #4b5563;
-            color: #f6f6f6;
+        }
+
+        .auto-screenshot-section {
+            border-top-color: #4b5563;
+        }
+
+        .toggle-text {
+            color: #f9fafb;
+        }
+
+        .last-screenshot-time {
+            color: #9ca3af;
+        }
+
+        .auto-screenshot-description {
+            color: #9ca3af;
         }
 
         .error {

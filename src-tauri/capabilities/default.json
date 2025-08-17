@@ -9,6 +9,9 @@
     "core:event:default",
     "opener:default",
     "dialog:default",
-    "core:event:allow-emit-to"
+    "core:event:allow-emit-to",
+    "global-shortcut:allow-is-registered",
+    "global-shortcut:allow-register",
+    "global-shortcut:allow-unregister"
   ]
 }
