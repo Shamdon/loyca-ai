@@ -110,21 +110,14 @@ body:active {
     font-weight: 600;
 }
 .message-content code {
-    background: var(--primary-color-light);
-    color: var(--primary-color);
-    padding: 2px 6px;
+    /*background: var(--primary-color-light);*/
+    /*color: var(--primary-color);*/
+    /*padding: 2px 6px;*/
     border-radius: 4px;
-    font-family: "SF Mono", Monaco, "Courier New", monospace;
-    font-size: 0.9em;
+    /*font-family: "SF Mono", Monaco, "Courier New", monospace;*/
+    /*font-size: 0.9em;*/
 }
-.message-content pre {
-    background: var(--bg-light);
-    border: 1px solid var(--border-color);
-    border-radius: 8px;
-    padding: 16px;
-    margin: 12px 0;
-    overflow-x: auto;
-}
+
 .message-timestamp {
     font-size: 11px;
     color: var(--text-light);

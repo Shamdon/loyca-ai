@@ -23,7 +23,18 @@ document.addEventListener("DOMContentLoaded", () => {
   let lastMessage = null;
   let isMessageVisible = false;
 
-  marked.setOptions({ breaks: true, gfm: true });
+  const { Marked } = globalThis.marked;
+  const { markedHighlight } = globalThis.markedHighlight;
+  const marked = new Marked(
+    markedHighlight({
+      emptyLangClass: "hljs",
+      langPrefix: "hljs language-",
+      highlight(code, lang, info) {
+        const language = globalThis.hljs.getLanguage(lang) ? lang : "plaintext";
+        return hljs.highlight(code, { language }).value;
+      },
+    }),
+  );
 
   const updateWindowSize = () => {
     // Use requestAnimationFrame to ensure the DOM is painted before we measure it
@@ -109,9 +120,14 @@ document.addEventListener("DOMContentLoaded", () => {
   // --- Initial Demo Message ---
   const demoMessage = `# Welcome! 👋
 
-Click my avatar to hide or show this message.
+Click my avatar to hide or show \`this\` message.
 
 Here you have a [link](https://example.com)
+
+\`\`\`python
+for i in range(10):
+    print(i)
+\`\`\`
 `;
 
   showMessage(demoMessage, Date.now());

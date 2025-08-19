@@ -1,9 +1,11 @@
 <script lang="ts">
     import { invoke } from "@tauri-apps/api/core";
     import { open } from "@tauri-apps/plugin-dialog";
-    import { register } from "@tauri-apps/plugin-global-shortcut";
-    import { listen } from "@tauri-apps/api/event";
+    // import { register } from "@tauri-apps/plugin-global-shortcut";
+    // import { listen } from "@tauri-apps/api/event";
     import { onMount } from "svelte";
+
+    let screenshotDelay = $state<number>(5); // seconds
 
     let apiKey = $state("");
     let model = $state("z-ai/glm-4.5v");
@@ -13,11 +15,9 @@
     let analysisResult = $state("");
     let isAnalyzing = $state(false);
     let error = $state("");
-    let shortcutsEnabled = $state(false);
     let screenshotMode = $state("manual"); // "manual", "auto-analyze"
     let autoScreenshotEnabled = $state(false);
     let autoScreenshotInterval = $state<number | null>(null);
-    let lastAutoScreenshotTime = $state<string | null>(null);
     let avatarWindowCreated = $state(false);
     let messageToAvatar = $state("");
     let isSendingMessage = $state(false);
@@ -25,6 +25,7 @@
     onMount(async () => {
         await invoke("create_avatar_window");
         avatarWindowCreated = true;
+        toggleAutoScreenshot();
     });
 
     async function selectImage() {
@@ -80,8 +81,12 @@
         try {
             error = "";
             if (type == "window") {
-                const activeWindowInfo = await invoke("get_active_window_info");
-                console.log(activeWindowInfo);
+                const activeWindowInfo: any = await invoke(
+                    "get_active_window_info",
+                );
+                await invoke("send_message_to_avatar", {
+                    message: `# ${activeWindowInfo.process_name}\n\`${activeWindowInfo.title}\``,
+                });
             }
             const screenshotData = await invoke<string>("take_screenshot", {
                 screenType: type,
@@ -138,20 +143,17 @@
             autoScreenshotInterval = setInterval(async () => {
                 try {
                     await takeScreenshot("window");
-                    lastAutoScreenshotTime = new Date().toLocaleTimeString();
                 } catch (err) {
                     console.error("Auto screenshot failed:", err);
                     error = `Auto screenshot failed: ${err}`;
                 }
-            }, 20000); // 20 seconds
-            lastAutoScreenshotTime = new Date().toLocaleTimeString();
+            }, screenshotDelay * 1000);
         } else {
             // Stop automatic screenshots
             if (autoScreenshotInterval) {
                 clearInterval(autoScreenshotInterval);
                 autoScreenshotInterval = null;
             }
-            lastAutoScreenshotTime = null;
         }
     }
 
@@ -256,17 +258,13 @@
                             onchange={toggleAutoScreenshot}
                         />
                         <span class="toggle-text"
-                            >Auto Screenshot (Every 20s)</span
+                            >Auto Screenshot (Every {screenshotDelay}s)</span
                         >
                     </label>
-                    {#if lastAutoScreenshotTime}
-                        <small class="last-screenshot-time">
-                            Last capture: {lastAutoScreenshotTime}
-                        </small>
-                    {/if}
                 </div>
                 <small class="auto-screenshot-description">
-                    Automatically captures active window every 20 seconds
+                    Automatically captures active window every {screenshotDelay}
+                    seconds
                 </small>
             </div>
         </div>
@@ -553,13 +551,6 @@
         color: #374151;
     }
 
-    .last-screenshot-time {
-        color: #6b7280;
-        font-size: 0.75rem;
-        font-style: italic;
-        margin-left: 1.5rem;
-    }
-
     .auto-screenshot-description {
         color: #6b7280;
         font-size: 0.875rem;
@@ -711,10 +702,6 @@
 
         .toggle-text {
             color: #f9fafb;
-        }
-
-        .last-screenshot-time {
-            color: #9ca3af;
         }
 
         .auto-screenshot-description {
