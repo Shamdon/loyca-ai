@@ -318,7 +318,7 @@ mod macos {
 }
 
 #[cfg(target_os = "linux")]
-mod linux {
+pub mod linux {
     use super::*;
     use std::env;
     use std::ffi::CStr;
@@ -326,6 +326,113 @@ mod linux {
     use std::process::Command;
     use std::ptr;
     use x11::xlib::*;
+
+    /// An RAII guard to temporarily disable GNOME screenshot effects.
+    /// It queries and stores the original settings upon creation,
+    /// disables them, and restores the original settings when dropped.
+    pub struct ScreenshotGuard {
+        original_flash_state: bool,
+        original_sound_state: bool,
+    }
+
+    impl ScreenshotGuard {
+        /// Creates a new guard, disabling screenshot effects.
+        pub fn new() -> Result<Self, String> {
+            // Check if we are likely on GNOME
+            if detect_desktop_environment() != "gnome" {
+                // Silently succeed on non-GNOME desktops
+                return Ok(Self {
+                    original_flash_state: false, // Default values, won't be used for restoration
+                    original_sound_state: false,
+                });
+            }
+
+            let original_flash_state =
+                get_gsettings_bool("org.gnome.desktop.interface", "enable-animations")
+                    .unwrap_or(true); // Default to true if query fails
+
+            let original_sound_state =
+                get_gsettings_bool("org.gnome.desktop.sound", "event-sounds").unwrap_or(true); // Default to true if query fails
+
+            // Disable the effects
+            set_gsettings_bool("org.gnome.desktop.interface", "enable-animations", false)?;
+            set_gsettings_bool("org.gnome.desktop.sound", "event-sounds", false)?;
+
+            Ok(Self {
+                original_flash_state,
+                original_sound_state,
+            })
+        }
+    }
+
+    impl Drop for ScreenshotGuard {
+        fn drop(&mut self) {
+            // Only restore if we are on GNOME
+            if detect_desktop_environment() != "gnome" {
+                return;
+            }
+
+            // Restore the original settings.
+            // We use `if let Err` to avoid panicking in `drop`.
+            if let Err(e) = set_gsettings_bool(
+                "org.gnome.desktop.interface",
+                "enable-animations",
+                self.original_flash_state,
+            ) {
+                eprintln!("Failed to restore screenshot flash setting: {}", e);
+            }
+            if let Err(e) = set_gsettings_bool(
+                "org.gnome.desktop.sound",
+                "event-sounds",
+                self.original_sound_state,
+            ) {
+                eprintln!("Failed to restore event sounds setting: {}", e);
+            }
+        }
+    }
+
+    /// Helper to get a boolean value from gsettings.
+    fn get_gsettings_bool(schema: &str, key: &str) -> Result<bool, String> {
+        let output = Command::new("gsettings")
+            .args(["get", schema, key])
+            .output()
+            .map_err(|e| format!("Failed to execute gsettings: {}", e))?;
+
+        if !output.status.success() {
+            return Err(format!(
+                "gsettings command failed for get {} {}: {}",
+                schema,
+                key,
+                String::from_utf8_lossy(&output.stderr)
+            ));
+        }
+
+        let value_str = String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .to_lowercase();
+        match value_str.as_str() {
+            "true" => Ok(true),
+            "false" => Ok(false),
+            _ => Err(format!("Unexpected gsettings value: '{}'", value_str)),
+        }
+    }
+
+    /// Helper to set a boolean value using gsettings.
+    fn set_gsettings_bool(schema: &str, key: &str, value: bool) -> Result<(), String> {
+        let value_str = if value { "true" } else { "false" };
+        let status = Command::new("gsettings")
+            .args(["set", schema, key, value_str])
+            .status()
+            .map_err(|e| format!("Failed to execute gsettings: {}", e))?;
+
+        if !status.success() {
+            return Err(format!(
+                "gsettings command failed for set {} {} {}",
+                schema, key, value_str
+            ));
+        }
+        Ok(())
+    }
 
     pub fn detect_display_server() -> DisplayServer {
         if env::var("WAYLAND_DISPLAY").is_ok() {

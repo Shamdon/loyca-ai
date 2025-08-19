@@ -80,6 +80,10 @@ fn greet(name: &str) -> String {
 
 #[tauri::command]
 async fn take_screenshot(screen_type: String) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    let _guard = window_manager::linux::ScreenshotGuard::new()
+        .map_err(|e| format!("Failed to activate screenshot guard: {}", e))?;
+
     let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
 
     if screens.is_empty() {
