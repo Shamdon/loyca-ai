@@ -52,7 +52,7 @@
     }
 
     async function analyzeImage() {
-        if (!selectedImagePath || !apiKey.trim()) {
+        if ((!selectedImagePath && !selectedImagePreview) || !apiKey.trim()) {
             error = "Please select an image and enter your API key";
             return;
         }
@@ -62,8 +62,10 @@
         analysisResult = "";
 
         try {
+            // Use selectedImagePreview (data URL) if available, otherwise use selectedImagePath (file path)
+            const imageInput = selectedImagePreview || selectedImagePath;
             const result = await invoke<string>("analyze_image", {
-                imagePath: selectedImagePath,
+                imageInput: imageInput,
                 apiKey: apiKey.trim(),
                 model: model.trim(),
                 prompt: customPrompt.trim() || "What is in this image?",
@@ -97,36 +99,10 @@
 
             // If auto-analyze mode is enabled and we have an API key, analyze immediately
             if (screenshotMode === "auto-analyze" && apiKey.trim()) {
-                await analyzeScreenshot(screenshotData);
+                await analyzeImage();
             }
         } catch (err) {
             error = `Failed to take ${type} screenshot: ${err}`;
-        }
-    }
-
-    async function analyzeScreenshot(screenshotData: string) {
-        if (!apiKey.trim()) {
-            error = "Please enter your API key";
-            return;
-        }
-
-        isAnalyzing = true;
-        error = "";
-        analysisResult = "";
-
-        try {
-            const result = await invoke<string>("analyze_screenshot", {
-                screenshotData,
-                apiKey: apiKey.trim(),
-                model: model.trim(),
-                prompt: customPrompt.trim() || "What is in this screenshot?",
-            });
-
-            analysisResult = result;
-        } catch (err) {
-            error = "Screenshot analysis failed: " + err;
-        } finally {
-            isAnalyzing = false;
         }
     }
 
@@ -332,12 +308,14 @@
             <button
                 class="analyze-btn"
                 onclick={analyzeImage}
-                disabled={!selectedImagePath || !apiKey.trim() || isAnalyzing}
+                disabled={(!selectedImagePath && !selectedImagePreview) ||
+                    !apiKey.trim() ||
+                    isAnalyzing}
             >
                 {isAnalyzing ? "🔄 Analyzing..." : "🔍 Analyze Image"}
             </button>
 
-            {#if selectedImagePath || analysisResult || error}
+            {#if selectedImagePath || selectedImagePreview || analysisResult || error}
                 <button class="clear-btn" onclick={clearResults}>
                     🗑️ Clear
                 </button>

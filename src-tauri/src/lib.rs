@@ -5,78 +5,15 @@ use screenshots::{
     image::{DynamicImage, ImageFormat},
     Screen,
 };
-use serde::{Deserialize, Serialize};
 use std::fs;
 use std::io::Cursor;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
 
+mod constants;
+mod types;
 mod window_manager;
-
-#[derive(Serialize, Deserialize)]
-struct ImageAnalysisRequest {
-    model: Option<String>,
-    messages: Vec<Message>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Message {
-    role: String,
-    content: Vec<Content>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Content {
-    #[serde(rename = "type")]
-    content_type: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    image_url: Option<ImageUrl>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ImageUrl {
-    url: String,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ApiResponse {
-    choices: Vec<Choice>,
-}
-
-#[derive(Serialize, Deserialize)]
-struct Choice {
-    message: ResponseMessage,
-}
-
-#[derive(Serialize, Deserialize)]
-struct ResponseMessage {
-    content: String,
-}
-
-#[derive(Serialize, Deserialize, Clone)]
-struct ChatMessage {
-    message: String,
-    timestamp: String,
-}
-
-#[derive(Serialize, Deserialize, Clone, Debug)]
-struct WindowInfo {
-    title: String,
-    process_name: String,
-    pid: u32,
-    x: i32,
-    y: i32,
-    width: u32,
-    height: u32,
-}
-
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
+use types::*;
 
 #[tauri::command]
 async fn take_screenshot(screen_type: String) -> Result<String, String> {
@@ -123,29 +60,58 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn analyze_screenshot(
-    screenshot_data: String,
+async fn analyze_image(
+    image_input: String,
     api_key: String,
     model: Option<String>,
     prompt: Option<String>,
 ) -> Result<String, String> {
-    // Prepare the request with the screenshot data URL
+    // Check if input is already a data URL or a file path
+    let data_url = if image_input.starts_with("data:") {
+        // Already a data URL (e.g., from screenshot)
+        image_input
+    } else {
+        // File path - read and convert to data URL
+        let image_data =
+            fs::read(&image_input).map_err(|e| format!("Failed to read image file: {}", e))?;
+
+        // Convert to base64
+        let base64_image = general_purpose::STANDARD.encode(&image_data);
+
+        // Determine the image format based on file extension
+        let extension = Path::new(&image_input)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+
+        let mime_type = match extension.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "png" => "image/png",
+            "gif" => "image/gif",
+            "webp" => "image/webp",
+            _ => "image/png", // default fallback
+        };
+
+        // Create the data URL
+        format!("data:{};base64,{}", mime_type, base64_image)
+    };
+
+    // Prepare the request
     let request_body = ImageAnalysisRequest {
-        model: Some(model.unwrap_or("baidu/ernie-4.5-vl-28b-a3b".to_string())),
+        model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
         messages: vec![Message {
             role: "user".to_string(),
             content: vec![
                 Content {
                     content_type: "text".to_string(),
-                    text: Some(prompt.unwrap_or("What is in this screenshot?".to_string())),
+                    text: Some(prompt.unwrap_or("What is in this image?".to_string())),
                     image_url: None,
                 },
                 Content {
                     content_type: "image_url".to_string(),
                     text: None,
-                    image_url: Some(ImageUrl {
-                        url: screenshot_data,
-                    }),
+                    image_url: Some(ImageUrl { url: data_url }),
                 },
             ],
         }],
@@ -238,7 +204,7 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 #[tauri::command]
 async fn send_message_to_avatar(app_handle: AppHandle, message: String) -> Result<(), String> {
     let timestamp = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    let chat_message = ChatMessage { message, timestamp };
+    let chat_message = AvatarChatMessage { message, timestamp };
 
     app_handle
         .emit("chat-message", &chat_message)
@@ -253,90 +219,6 @@ async fn get_active_window_info() -> Result<WindowInfo, String> {
         .map_err(|e| format!("Failed to get active window info: {}", e))
 }
 
-#[tauri::command]
-async fn analyze_image(
-    image_path: String,
-    api_key: String,
-    model: Option<String>,
-    prompt: Option<String>,
-) -> Result<String, String> {
-    // Read the image file
-    let image_data =
-        fs::read(&image_path).map_err(|e| format!("Failed to read image file: {}", e))?;
-
-    // Convert to base64
-    let base64_image = general_purpose::STANDARD.encode(&image_data);
-
-    // Determine the image format based on file extension
-    let extension = Path::new(&image_path)
-        .extension()
-        .and_then(|ext| ext.to_str())
-        .unwrap_or("png")
-        .to_lowercase();
-
-    let mime_type = match extension.as_str() {
-        "jpg" | "jpeg" => "image/jpeg",
-        "png" => "image/png",
-        "gif" => "image/gif",
-        "webp" => "image/webp",
-        _ => "image/png", // default fallback
-    };
-
-    // Create the data URL
-    let data_url = format!("data:{};base64,{}", mime_type, base64_image);
-
-    // Prepare the request
-    let request_body = ImageAnalysisRequest {
-        model: Some(model.unwrap_or("baidu/ernie-4.5-vl-28b-a3b".to_string())),
-        messages: vec![Message {
-            role: "user".to_string(),
-            content: vec![
-                Content {
-                    content_type: "text".to_string(),
-                    text: Some(prompt.unwrap_or("What is in this image?".to_string())),
-                    image_url: None,
-                },
-                Content {
-                    content_type: "image_url".to_string(),
-                    text: None,
-                    image_url: Some(ImageUrl { url: data_url }),
-                },
-            ],
-        }],
-    };
-
-    // Make the API call
-    let client = reqwest::Client::new();
-    let response = client
-        .post("https://openrouter.ai/api/v1/chat/completions")
-        .header("Content-Type", "application/json")
-        .header("Authorization", format!("Bearer {}", api_key))
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to send request: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let error_text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
-        ));
-    }
-
-    let api_response: ApiResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse response: {}", e))?;
-
-    if let Some(choice) = api_response.choices.first() {
-        Ok(choice.message.content.clone())
-    } else {
-        Err("No response content received from API".to_string())
-    }
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -344,10 +226,8 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
-            greet,
             analyze_image,
             take_screenshot,
-            analyze_screenshot,
             create_avatar_window,
             send_message_to_avatar,
             resize_avatar_window,

@@ -1,4 +1,4 @@
-use crate::WindowInfo;
+use crate::types::WindowInfo;
 use screenshots::{image::RgbaImage, Screen};
 use std::ffi::CString;
 
@@ -845,17 +845,15 @@ pub mod linux {
         // Parse JSON array
         let windows: Vec<serde_json::Value> = match serde_json::from_str(json_str) {
             Ok(w) => w,
-            Err(e) => {
+            Err(_e) => {
                 #[cfg(debug_assertions)]
-                eprintln!("Debug: Failed to parse JSON: {}", e);
+                eprintln!("Debug: Failed to parse JSON: {}", _e);
                 return None;
             }
         };
 
-        let window_count = windows.len();
-
         // Find the focused window
-        for window in windows {
+        for window in &windows {
             if let Some(focus) = window.get("focus") {
                 if focus.as_bool() == Some(true) {
                     // Get the window ID for detailed info
@@ -888,9 +886,9 @@ pub mod linux {
                     let detailed_window: serde_json::Value =
                         match serde_json::from_str(details_json_str) {
                             Ok(w) => w,
-                            Err(e) => {
+                            Err(_e) => {
                                 #[cfg(debug_assertions)]
-                                eprintln!("Debug: Failed to parse detailed window JSON: {}", e);
+                                eprintln!("Debug: Failed to parse detailed window JSON: {}", _e);
                                 // Fall back to basic window info if detailed parsing fails
                                 window.clone()
                             }
@@ -950,7 +948,10 @@ pub mod linux {
         }
 
         #[cfg(debug_assertions)]
-        eprintln!("Debug: No focused window found in {} windows", window_count);
+        eprintln!(
+            "Debug: No focused window found in {} windows",
+            &windows.len()
+        );
         None
     }
 
