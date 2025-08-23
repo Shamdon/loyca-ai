@@ -596,7 +596,7 @@ pub mod linux {
         if desktop_env == "gnome" {
             // For GNOME, try WindowsExt first as it's most reliable
             #[cfg(debug_assertions)]
-            eprintln!("Debug: Trying GNOME WindowsExt extension...");
+            eprintln!("Debug: Trying GNOME Windows extension...");
             if let Some(window_info_result) = get_gnome_windowsext_info() {
                 #[cfg(debug_assertions)]
                 eprintln!(

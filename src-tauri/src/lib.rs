@@ -12,6 +12,7 @@ use std::path::Path;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
 
 mod constants;
+mod sql;
 mod types;
 mod window_manager;
 use types::*;
@@ -56,6 +57,23 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 
     let base64_image = general_purpose::STANDARD.encode(&buffer);
     let data_url = format!("data:image/png;base64,{}", base64_image);
+
+    if screen_type.as_str() == "window" {
+        let window_info = window_manager::get_active_window_info()
+            .map_err(|e| format!("Failed to get active window info: {}", e))?;
+
+        match sql::add_window_info(sql::sql_types::WindowInfoData {
+            title: window_info.title,
+            process_name: window_info.process_name,
+            pid: window_info.pid,
+            screenshot_path: Some(data_url.clone()),
+            llm_summary: None,
+            created_at: chrono::Utc::now(),
+        }) {
+            Ok(_) => (),
+            Err(e) => return Err(format!("Failed to add window info: {}", e)),
+        }
+    }
 
     Ok(data_url)
 }
@@ -308,6 +326,14 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .setup(|app| {
+            if let Err(e) = sql::init(app) {
+                eprintln!("Failed to initialize database: {}", e);
+                std::process::exit(1);
+            }
+            sql::delete_windows_info_older_than(0).ok(); // Clear all
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             analyze_image,
             take_screenshot,

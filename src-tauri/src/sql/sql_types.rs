@@ -1,0 +1,13 @@
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WindowInfoData {
+    pub title: String,
+    pub process_name: String,
+    pub pid: u32,
+    pub screenshot_path: Option<String>,
+    #[serde(default)]
+    pub llm_summary: Option<String>,
+    #[serde(default = "chrono::Utc::now")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
