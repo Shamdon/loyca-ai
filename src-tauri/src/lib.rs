@@ -222,9 +222,21 @@ async fn analyze_image(
 
 #[tauri::command]
 async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
+    let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
+    let screen = screens.first().ok_or("No screens found")?;
+
+    let avatar_width = 120.0;
+    let avatar_height = 120.0;
+    let margin = 20.0;
+
+    // bottom right corner
+    let x_position = screen.display_info.width as f64 - avatar_width - margin;
+    let y_position = screen.display_info.height as f64 - avatar_height - margin;
+
     WebviewWindowBuilder::new(&app_handle, "avatar", WebviewUrl::App("avatar.html".into()))
         .title("Avatar")
-        .inner_size(120.0, 120.0)
+        .inner_size(avatar_width, avatar_height)
+        .position(x_position, y_position)
         // .resizable(false)
         .decorations(false)
         .always_on_top(true)
