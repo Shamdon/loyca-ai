@@ -8,6 +8,7 @@
     let screenshotDelay = $state<number>(5); // seconds
 
     let apiKey = $state("");
+    let url = $state("https://openrouter.ai/api");
     let model = $state("z-ai/glm-4.5v");
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
@@ -66,6 +67,7 @@
             const imageInput = selectedImagePreview || selectedImagePath;
             const result = await invoke<string>("analyze_image", {
                 imageInput: imageInput,
+                url: url.trim(),
                 apiKey: apiKey.trim(),
                 model: model.trim(),
                 prompt: customPrompt.trim() || "What is in this image?",
@@ -184,6 +186,16 @@
                     target="_blank">OpenRouter.ai</a
                 ></small
             >
+        </div>
+
+        <div class="input-group">
+            <label for="url">Url:</label>
+            <input
+                id="url"
+                type="text"
+                placeholder="Enter OpenAI-compatible URL..."
+                bind:value={url}
+            />
         </div>
 
         <div class="input-group">

@@ -62,7 +62,8 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 #[tauri::command]
 async fn analyze_image(
     image_input: String,
-    api_key: String,
+    url: Option<String>,
+    api_key: Option<String>,
     model: Option<String>,
     prompt: Option<String>,
 ) -> Result<String, String> {
@@ -119,10 +120,15 @@ async fn analyze_image(
 
     // Make the API call
     let client = reqwest::Client::new();
+    let mut full_url = url.unwrap_or("https://openrouter.ai/api".to_string());
+    full_url.push_str("/v1/chat/completions");
     let response = client
-        .post("https://openrouter.ai/api/v1/chat/completions")
+        .post(full_url)
         .header("Content-Type", "application/json")
-        .header("Authorization", format!("Bearer {}", api_key))
+        .header(
+            "Authorization",
+            format!("Bearer {}", api_key.unwrap_or_default()),
+        )
         .json(&request_body)
         .send()
         .await
