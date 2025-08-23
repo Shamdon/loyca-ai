@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub struct ImageAnalysisRequest {
+    pub stream: Option<bool>,
     pub model: Option<String>,
     pub messages: Vec<Message>,
 }
@@ -35,6 +36,21 @@ pub struct ApiResponse {
 #[derive(Serialize, Deserialize)]
 pub struct Choice {
     pub message: ResponseMessage,
+}
+
+#[derive(Deserialize)]
+pub struct StreamChunk {
+    pub choices: Vec<StreamChoice>,
+}
+
+#[derive(Deserialize)]
+pub struct StreamChoice {
+    pub delta: StreamDelta,
+}
+
+#[derive(Deserialize)]
+pub struct StreamDelta {
+    pub content: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]

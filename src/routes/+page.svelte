@@ -1,5 +1,6 @@
 <script lang="ts">
     import { invoke } from "@tauri-apps/api/core";
+    import { listen } from "@tauri-apps/api/event";
     import { open } from "@tauri-apps/plugin-dialog";
     // import { register } from "@tauri-apps/plugin-global-shortcut";
     // import { listen } from "@tauri-apps/api/event";
@@ -7,9 +8,9 @@
 
     let screenshotDelay = $state<number>(5); // seconds
 
-    let apiKey = $state("");
-    let url = $state("https://openrouter.ai/api");
-    let model = $state("z-ai/glm-4.5v");
+    let apiKey = $state("NONE");
+    let url = $state("http://127.0.0.1:1234"); // https://openrouter.ai/api"
+    let model = $state("qwen/qwen2.5-vl-7b");
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
     let customPrompt = $state("What is in this image?");
@@ -27,6 +28,20 @@
         await invoke("create_avatar_window");
         avatarWindowCreated = true;
         toggleAutoScreenshot();
+
+        const unlistenChunk = await listen<string>(
+            "analysis-chunk",
+            (event) => {
+                // Append each piece of the result as it arrives
+                analysisResult += event.payload;
+                console.log(event);
+            },
+        );
+
+        const unlistenComplete = await listen("analysis-complete", () => {
+            // Signal that the analysis is finished
+            isAnalyzing = false;
+        });
     });
 
     async function selectImage() {
@@ -52,7 +67,7 @@
         }
     }
 
-    async function analyzeImage() {
+    async function analyzeImage(stream: boolean) {
         if ((!selectedImagePath && !selectedImagePreview) || !apiKey.trim()) {
             error = "Please select an image and enter your API key";
             return;
@@ -66,6 +81,7 @@
             // Use selectedImagePreview (data URL) if available, otherwise use selectedImagePath (file path)
             const imageInput = selectedImagePreview || selectedImagePath;
             const result = await invoke<string>("analyze_image", {
+                stream,
                 imageInput: imageInput,
                 url: url.trim(),
                 apiKey: apiKey.trim(),
@@ -73,7 +89,10 @@
                 prompt: customPrompt.trim() || "What is in this image?",
             });
 
-            analysisResult = result;
+            if (!stream) {
+                analysisResult = result;
+                isAnalyzing = false; // Manually set for non-streaming
+            }
         } catch (err) {
             error = "Analysis failed: " + err;
         } finally {
@@ -101,7 +120,7 @@
 
             // If auto-analyze mode is enabled and we have an API key, analyze immediately
             if (screenshotMode === "auto-analyze" && apiKey.trim()) {
-                await analyzeImage();
+                await analyzeImage(true);
             }
         } catch (err) {
             error = `Failed to take ${type} screenshot: ${err}`;
@@ -319,7 +338,7 @@
         <div class="action-section">
             <button
                 class="analyze-btn"
-                onclick={analyzeImage}
+                onclick={() => analyzeImage(true)}
                 disabled={(!selectedImagePath && !selectedImagePreview) ||
                     !apiKey.trim() ||
                     isAnalyzing}

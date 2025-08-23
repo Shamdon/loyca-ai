@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose, Engine as _};
 use chrono;
+use futures_util::StreamExt;
 use reqwest;
 use screenshots::{
     image::{DynamicImage, ImageFormat},
@@ -61,11 +62,13 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn analyze_image(
+    app_handle: AppHandle,
     image_input: String,
     url: Option<String>,
     api_key: Option<String>,
     model: Option<String>,
     prompt: Option<String>,
+    stream: Option<bool>,
 ) -> Result<String, String> {
     // Check if input is already a data URL or a file path
     let data_url = if image_input.starts_with("data:") {
@@ -99,7 +102,9 @@ async fn analyze_image(
     };
 
     // Prepare the request
+    let with_stream = stream.unwrap_or(true);
     let request_body = ImageAnalysisRequest {
+        stream: Some(with_stream),
         model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
         messages: vec![Message {
             role: "user".to_string(),
@@ -120,7 +125,7 @@ async fn analyze_image(
 
     // Make the API call
     let client = reqwest::Client::new();
-    let mut full_url = url.unwrap_or("https://openrouter.ai/api".to_string());
+    let mut full_url = url.unwrap_or_else(|| constants::API_URL.to_string());
     full_url.push_str("/v1/chat/completions");
     let response = client
         .post(full_url)
@@ -143,15 +148,75 @@ async fn analyze_image(
         ));
     }
 
-    let api_response: ApiResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse response: {}", e))?;
+    if with_stream {
+        // --- 4a. Handle Streaming Response ---
+        let mut stream_response = response.bytes_stream();
+        let mut buffer = String::new();
 
-    if let Some(choice) = api_response.choices.first() {
-        Ok(choice.message.content.clone())
+        while let Some(chunk_result) = stream_response.next().await {
+            let chunk = chunk_result.map_err(|e| format!("Failed to read stream chunk: {}", e))?;
+            buffer.push_str(&String::from_utf8_lossy(&chunk));
+
+            // Process all complete lines (events) in the buffer.
+            // An event is terminated by a newline character.
+            while let Some(newline_pos) = buffer.find('\n') {
+                // Extract the line and remove it from the buffer.
+                // Using drain is more efficient than creating a new string.
+                let line: String = buffer.drain(..=newline_pos).collect();
+
+                let trimmed_line = line.trim();
+                if !trimmed_line.starts_with("data: ") {
+                    continue; // Skip empty lines or comments in the stream
+                }
+
+                let data = &trimmed_line[6..]; // Remove the "data: " prefix
+
+                if data == "[DONE]" {
+                    // The API signals that the stream is complete.
+                    app_handle
+                        .emit("analysis-complete", ())
+                        .map_err(|e| format!("Failed to emit completion event: {}", e))?;
+                    // Return successfully, ending the stream processing.
+                    return Ok("Stream completed.".to_string());
+                }
+
+                // Attempt to parse the JSON data from the line.
+                match serde_json::from_str::<StreamChunk>(data) {
+                    Ok(chunk_data) => {
+                        if let Some(choice) = chunk_data.choices.first() {
+                            if let Some(content) = &choice.delta.content {
+                                // Emit the content piece to the frontend.
+                                app_handle
+                                    .emit("analysis-chunk", content.clone())
+                                    .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        // Log parsing errors but don't crash. Some lines might be malformed.
+                        eprintln!("Failed to parse stream JSON chunk: {}, data: '{}'", e, data);
+                    }
+                }
+            }
+        }
+
+        // If the loop finishes without receiving "[DONE]", we still signal completion.
+        app_handle
+            .emit("analysis-complete", ())
+            .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
+        Ok("Stream finished.".to_string())
     } else {
-        Err("No response content received from API".to_string())
+        // --- 4b. Handle Non-Streaming Response ---
+        let api_response: ApiResponse = response
+            .json()
+            .await
+            .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
+
+        if let Some(choice) = api_response.choices.first() {
+            Ok(choice.message.content.clone())
+        } else {
+            Err("No response content received from API".to_string())
+        }
     }
 }
 
