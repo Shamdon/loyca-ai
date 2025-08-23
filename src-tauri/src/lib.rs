@@ -2,18 +2,15 @@ use base64::{engine::general_purpose, Engine as _};
 use chrono;
 use futures_util::StreamExt;
 use reqwest;
-use screenshots::{
-    image::{DynamicImage, ImageFormat},
-    Screen,
-};
+use screenshots::Screen;
 use std::fs;
-use std::io::Cursor;
 use std::path::Path;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
 
 mod constants;
 mod sql;
 mod types;
+mod utils;
 mod window_manager;
 use types::*;
 
@@ -44,19 +41,7 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
         _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
     };
 
-    // Convert to base64
-    let mut buffer = Vec::new();
-    let mut cursor = Cursor::new(&mut buffer);
-
-    // Convert RgbaImage to DynamicImage for encoding
-    let dynamic_image = DynamicImage::ImageRgba8(image);
-
-    dynamic_image
-        .write_to(&mut cursor, ImageFormat::Png)
-        .map_err(|e| format!("Failed to encode image: {}", e))?;
-
-    let base64_image = general_purpose::STANDARD.encode(&buffer);
-    let data_url = format!("data:image/png;base64,{}", base64_image);
+    let data_url = utils::image_to_url(image)?;
 
     if screen_type.as_str() == "window" {
         let window_info = window_manager::get_active_window_info()

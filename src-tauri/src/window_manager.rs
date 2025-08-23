@@ -598,13 +598,6 @@ pub mod linux {
             #[cfg(debug_assertions)]
             eprintln!("Debug: Trying GNOME Windows extension...");
             if let Some(window_info_result) = get_gnome_windowsext_info() {
-                #[cfg(debug_assertions)]
-                eprintln!(
-                    "Debug: WindowsExt success - title: '{}', class: '{}', pid: {}",
-                    window_info_result.title,
-                    window_info_result.process_name,
-                    window_info_result.pid
-                );
                 return Ok(window_info_result);
             } else {
                 #[cfg(debug_assertions)]
