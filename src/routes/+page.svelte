@@ -1,4 +1,5 @@
 <script lang="ts">
+    import type { WindowInfo } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
     import { open } from "@tauri-apps/plugin-dialog";
@@ -23,6 +24,7 @@
     let avatarWindowCreated = $state(false);
     let messageToAvatar = $state("");
     let isSendingMessage = $state(false);
+    let lastWindowInfo = $state<WindowInfo | null>(null);
 
     onMount(async () => {
         await invoke("create_avatar_window");
@@ -31,15 +33,18 @@
 
         const unlistenChunk = await listen<string>(
             "analysis-chunk",
-            (event) => {
-                // Append each piece of the result as it arrives
+            async (event) => {
                 analysisResult += event.payload;
-                console.log(event);
+                await invoke("send_message_to_avatar", {
+                    message: analysisResult,
+                });
             },
         );
 
-        const unlistenComplete = await listen("analysis-complete", () => {
-            // Signal that the analysis is finished
+        const unlistenComplete = await listen("analysis-complete", async () => {
+            await invoke("send_message_to_avatar", {
+                message: analysisResult,
+            });
             isAnalyzing = false;
         });
     });
@@ -57,9 +62,6 @@
 
             if (selected && typeof selected === "string") {
                 selectedImagePath = selected;
-
-                // For preview, we'll use the file path directly
-                // Note: In a real app, you might want to read the file and create a data URL
                 selectedImagePreview = `file://${selected}`;
             }
         } catch (err) {
@@ -77,6 +79,14 @@
         error = "";
         analysisResult = "";
 
+        let finalPrompt =
+            customPrompt.trim() || "What is the screenshot about?";
+        if (lastWindowInfo) {
+            finalPrompt += `\n\nWindows metadata:\nTitle: ${lastWindowInfo.title}\nProcess Name: ${lastWindowInfo.process_name}`;
+        }
+
+        console.log("Final prompt:", finalPrompt);
+
         try {
             // Use selectedImagePreview (data URL) if available, otherwise use selectedImagePath (file path)
             const imageInput = selectedImagePreview || selectedImagePath;
@@ -86,12 +96,12 @@
                 url: url.trim(),
                 apiKey: apiKey.trim(),
                 model: model.trim(),
-                prompt: customPrompt.trim() || "What is in this image?",
+                prompt: finalPrompt,
             });
 
             if (!stream) {
                 analysisResult = result;
-                isAnalyzing = false; // Manually set for non-streaming
+                isAnalyzing = false;
             }
         } catch (err) {
             error = "Analysis failed: " + err;
@@ -103,14 +113,13 @@
     async function takeScreenshot(type: string) {
         try {
             error = "";
-            if (type == "window") {
-                const activeWindowInfo: any = await invoke(
-                    "get_active_window_info",
-                );
-                await invoke("send_message_to_avatar", {
-                    message: `# ${activeWindowInfo.process_name}\n\`${activeWindowInfo.title}\``,
-                });
+
+            if (type === "window") {
+                lastWindowInfo = await invoke("get_active_window_info");
+            } else {
+                lastWindowInfo = null;
             }
+
             const screenshotData = await invoke<string>("take_screenshot", {
                 screenType: type,
             });
@@ -298,7 +307,16 @@
             {#if selectedImagePreview}
                 <div class="image-preview">
                     <img src={selectedImagePreview} alt="" />
-                    <p class="image-path">{selectedImagePath}</p>
+                    <p class="image-path">
+                        {selectedImagePath}
+                    </p>
+                    <p class="image-path">
+                        {lastWindowInfo
+                            ? lastWindowInfo.title +
+                              "-" +
+                              lastWindowInfo.process_name
+                            : ""}
+                    </p>
                 </div>
             {/if}
         </div>

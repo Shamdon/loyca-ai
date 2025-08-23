@@ -1,0 +1,9 @@
+export interface WindowInfo {
+  title: string;
+  process_name: string;
+  pid: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
