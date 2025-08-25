@@ -161,3 +161,36 @@ body:active {
         transform: translateX(-50%) translateY(20px) scale(0.95);
     }
 }
+
+.thinking-container {
+    margin-top: 12px;
+    border-top: 1px solid var(--border-color);
+    padding-top: 12px;
+}
+
+.thinking-container details {
+    border: 1px solid var(--border-color);
+    border-radius: 4px;
+    background-color: var(--bg-light);
+}
+
+.thinking-container summary {
+    padding: 8px 12px;
+    font-weight: 500;
+    cursor: pointer;
+    outline: none;
+    color: var(--text-medium);
+}
+
+.thinking-content {
+    padding: 12px;
+    border-top: 1px solid var(--border-color);
+    margin-top: 8px;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    font-family: "SF Mono", Monaco, "Courier New", monospace;
+    font-size: 0.85em;
+    color: var(--text-dark);
+    max-height: 150px;
+    overflow-y: auto;
+}

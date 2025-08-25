@@ -1,5 +1,6 @@
 use base64::{engine::general_purpose, Engine as _};
-use screenshots::image::{DynamicImage, GenericImageView, ImageBuffer, ImageFormat, Rgba};
+use screenshots::image::{self, DynamicImage, GenericImageView, ImageBuffer, ImageFormat, Rgba};
+use std::fs;
 use std::io::Cursor;
 
 /// Converts an image to a data URL with automatic resizing and JPEG compression.
@@ -28,4 +29,21 @@ pub fn image_to_url(image: ImageBuffer<Rgba<u8>, Vec<u8>>) -> Result<String, Str
     let data_url = format!("data:image/jpeg;base64,{}", base64_image);
 
     Ok(data_url)
+}
+
+/// Converts an image file path to a data URL with automatic resizing and JPEG compression.
+pub fn image_path_to_url(image_path: &str) -> Result<String, String> {
+    // Read the image file
+    let image_data = fs::read(image_path)
+        .map_err(|e| format!("Failed to read image file '{}': {}", image_path, e))?;
+
+    // Load the image from bytes
+    let img = image::load_from_memory(&image_data)
+        .map_err(|e| format!("Failed to load image from file '{}': {}", image_path, e))?;
+
+    // Convert to RGBA format
+    let rgba_image = img.to_rgba8();
+
+    // Use the existing image_to_url function to process and convert
+    image_to_url(rgba_image)
 }

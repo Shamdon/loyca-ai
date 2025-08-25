@@ -14,7 +14,7 @@
     let model = $state("qwen/qwen2.5-vl-7b");
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
-    let customPrompt = $state("What is in this image?");
+    let customPrompt = $state("What is the user trying to do?");
     let analysisResult = $state("");
     let isAnalyzing = $state(false);
     let error = $state("");

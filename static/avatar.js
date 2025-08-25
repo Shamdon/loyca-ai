@@ -60,7 +60,51 @@ document.addEventListener("DOMContentLoaded", () => {
 
   const showMessage = (message, timestamp) => {
     lastMessage = { message, timestamp };
-    messageContent.innerHTML = marked.parse(message);
+
+    let processedMessage = message;
+
+    const thinkTagStart = processedMessage.indexOf("<think>");
+    const thinkTagEnd = processedMessage.indexOf("</think>");
+
+    if (thinkTagStart !== -1) {
+      const beforeThink = processedMessage.substring(0, thinkTagStart);
+      let afterThink = "";
+      let thinkContent = "";
+
+      if (thinkTagEnd > thinkTagStart) {
+        // Tag is closed
+        thinkContent = processedMessage.substring(
+          thinkTagStart + "<think>".length,
+          thinkTagEnd,
+        );
+        afterThink = processedMessage.substring(
+          thinkTagEnd + "</think>".length,
+        );
+      } else {
+        // Tag is open but not yet closed
+        thinkContent = processedMessage.substring(
+          thinkTagStart + "<think>".length,
+        );
+      }
+
+      // Simple sanitization for the content inside <think>
+      const sanitizedThinkContent = thinkContent
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+
+      const thinkHtml = `<div class="thinking-container">
+  <details>
+  <summary>💡 Thinking...</summary>
+  <div class="thinking-content">${sanitizedThinkContent.trim()}</div>
+  </details>
+  </div>`;
+
+      processedMessage = beforeThink + "\n\n" + thinkHtml + "\n\n" + afterThink;
+    }
+
+    messageContent.innerHTML = marked.parse(processedMessage);
+
     messageTimestamp.textContent = new Date(timestamp).toLocaleTimeString([], {
       hour: "2-digit",
       minute: "2-digit",
@@ -85,7 +129,6 @@ document.addEventListener("DOMContentLoaded", () => {
     chatCloud.classList.add("show");
     isMessageVisible = true;
 
-    // ✨ Call the resize function after showing a message
     updateWindowSize();
   };
 
@@ -117,12 +160,18 @@ document.addEventListener("DOMContentLoaded", () => {
     if (e.key === "Escape") hideMessage();
   });
 
-  // --- Initial Demo Message ---
   const demoMessage = `# Welcome! 👋
 
 Click my avatar to hide or show \`this\` message.
 
-Here you have a [link](https://example.com)
+<think>
+Here's a breakdown of the plan:
+1. Greet the user.
+2. Explain how to use the interface.
+3. Provide a code example.
+4. Show off the new "thinking" feature.
+</think>
+You can find a link [here](https://tauri.app).
 
 \`\`\`python
 for i in range(10):

@@ -1,13 +1,11 @@
-use base64::{engine::general_purpose, Engine as _};
 use chrono;
 use futures_util::StreamExt;
 use reqwest;
 use screenshots::Screen;
-use std::fs;
-use std::path::Path;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
 
 mod constants;
+mod prompts;
 mod sql;
 mod types;
 mod utils;
@@ -73,57 +71,33 @@ async fn analyze_image(
     prompt: Option<String>,
     stream: Option<bool>,
 ) -> Result<String, String> {
-    // Check if input is already a data URL or a file path
-    let data_url = if image_input.starts_with("data:") {
-        // Already a data URL (e.g., from screenshot)
-        image_input
-    } else {
-        // File path - read and convert to data URL
-        let image_data =
-            fs::read(&image_input).map_err(|e| format!("Failed to read image file: {}", e))?;
+    let mut messages = prompts::get_few_shot_messages()?;
 
-        // Convert to base64
-        let base64_image = general_purpose::STANDARD.encode(&image_data);
+    let mut formated_prompt = prompt.unwrap_or("What is the user trying to do?".to_string());
+    formated_prompt.push_str(" Don't forget to use <think> and <intention> tags separately.");
 
-        // Determine the image format based on file extension
-        let extension = Path::new(&image_input)
-            .extension()
-            .and_then(|ext| ext.to_str())
-            .unwrap_or("png")
-            .to_lowercase();
-
-        let mime_type = match extension.as_str() {
-            "jpg" | "jpeg" => "image/jpeg",
-            "png" => "image/png",
-            "gif" => "image/gif",
-            "webp" => "image/webp",
-            _ => "image/png", // default fallback
-        };
-
-        // Create the data URL
-        format!("data:{};base64,{}", mime_type, base64_image)
-    };
+    messages.push(Message {
+        role: "user".to_string(),
+        content: vec![
+            Content {
+                content_type: "text".to_string(),
+                text: Some(formated_prompt),
+                image_url: None,
+            },
+            Content {
+                content_type: "image_url".to_string(),
+                text: None,
+                image_url: Some(ImageUrl { url: image_input }),
+            },
+        ],
+    });
 
     // Prepare the request
     let with_stream = stream.unwrap_or(true);
     let request_body = ImageAnalysisRequest {
         stream: Some(with_stream),
         model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
-        messages: vec![Message {
-            role: "user".to_string(),
-            content: vec![
-                Content {
-                    content_type: "text".to_string(),
-                    text: Some(prompt.unwrap_or("What is in this image?".to_string())),
-                    image_url: None,
-                },
-                Content {
-                    content_type: "image_url".to_string(),
-                    text: None,
-                    image_url: Some(ImageUrl { url: data_url }),
-                },
-            ],
-        }],
+        messages: messages,
     };
 
     // Make the API call
@@ -228,7 +202,7 @@ async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
     let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
     let screen = screens.first().ok_or("No screens found")?;
 
-    let avatar_width = 120.0;
+    let avatar_width = 200.0;
     let avatar_height = 120.0;
     let margin = 20.0;
 
