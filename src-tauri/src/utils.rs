@@ -47,3 +47,18 @@ pub fn image_path_to_url(image_path: &str) -> Result<String, String> {
     // Use the existing image_to_url function to process and convert
     image_to_url(rgba_image)
 }
+
+/// Extracts the content of an XML tag from a string.
+/// Returns the content between the opening and closing tags, or None if not found.
+pub fn extract_xml_tag_content(xml_string: &str, tag_name: &str) -> Option<String> {
+    let opening_tag = format!("<{}>", tag_name);
+    let closing_tag = format!("</{}>", tag_name);
+
+    let start_pos = xml_string.find(&opening_tag)?;
+    let content_start = start_pos + opening_tag.len();
+
+    let content_slice = &xml_string[content_start..];
+    let end_pos = content_slice.find(&closing_tag)?;
+
+    Some(content_slice[..end_pos].to_string())
+}

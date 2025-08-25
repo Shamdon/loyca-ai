@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
-pub struct ImageAnalysisRequest {
+pub struct LLMRequest {
     pub stream: Option<bool>,
     pub model: Option<String>,
     pub messages: Vec<Message>,

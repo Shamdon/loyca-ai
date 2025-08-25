@@ -63,38 +63,125 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 
 #[tauri::command]
 async fn analyze_image(
-    app_handle: AppHandle,
-    image_input: String,
+    image_id: i64,
     url: Option<String>,
     api_key: Option<String>,
     model: Option<String>,
     prompt: Option<String>,
-    stream: Option<bool>,
-) -> Result<String, String> {
+) -> Result<(), String> {
     let mut messages = prompts::get_few_shot_messages()?;
 
     let mut formated_prompt = prompt.unwrap_or("What is the user trying to do?".to_string());
     formated_prompt.push_str(" Don't forget to use <think> and <intention> tags separately.");
 
-    messages.push(Message {
-        role: "user".to_string(),
-        content: vec![
-            Content {
+    let window_info = sql::get_window_info(image_id)?;
+
+    match window_info.screenshot_path {
+        Some(path) => {
+            messages.push(Message {
+                role: "user".to_string(),
+                content: vec![
+                    Content {
+                        content_type: "text".to_string(),
+                        text: Some(formated_prompt),
+                        image_url: None,
+                    },
+                    Content {
+                        content_type: "image_url".to_string(),
+                        text: None,
+                        image_url: Some(ImageUrl { url: path }),
+                    },
+                ],
+            });
+        }
+        None => {
+            return Err("No screenshot path found".to_string());
+        }
+    }
+
+    // Prepare the request
+    let request_body = LLMRequest {
+        stream: Some(false),
+        model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
+        messages: messages,
+    };
+
+    // Make the API call
+    let client = reqwest::Client::new();
+    let mut full_url = url.unwrap_or_else(|| constants::API_URL.to_string());
+    full_url.push_str("/v1/chat/completions");
+    let response = client
+        .post(full_url)
+        .header("Content-Type", "application/json")
+        .header(
+            "Authorization",
+            format!("Bearer {}", api_key.unwrap_or_default()),
+        )
+        .json(&request_body)
+        .send()
+        .await
+        .map_err(|e| format!("Failed to send request: {}", e))?;
+
+    if !response.status().is_success() {
+        let status = response.status();
+        let error_text = response.text().await.unwrap_or_default();
+        return Err(format!(
+            "API request failed with status {}: {}",
+            status, error_text
+        ));
+    }
+
+    let api_response: ApiResponse = response
+        .json()
+        .await
+        .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
+
+    if let Some(choice) = api_response.choices.first() {
+        if let Some(user_intention) =
+            utils::extract_xml_tag_content(&choice.message.content, "intention")
+        {
+            let _ = sql::update_llm_summary(image_id, &user_intention);
+        }
+        Ok(())
+    } else {
+        Err("No response content received from API".to_string())
+    }
+}
+
+#[tauri::command]
+async fn call_model(
+    app_handle: AppHandle,
+    prompt: String,
+    url: Option<String>,
+    api_key: Option<String>,
+    model: Option<String>,
+    stream: Option<bool>,
+) -> Result<String, String> {
+    let system_prompt =
+        r#"You are a helpful assistant that helps people find information."#.to_string();
+
+    let messages = vec![
+        Message {
+            role: "system".to_string(),
+            content: vec![Content {
                 content_type: "text".to_string(),
-                text: Some(formated_prompt),
+                text: Some(system_prompt),
                 image_url: None,
-            },
-            Content {
-                content_type: "image_url".to_string(),
-                text: None,
-                image_url: Some(ImageUrl { url: image_input }),
-            },
-        ],
-    });
+            }],
+        },
+        Message {
+            role: "user".to_string(),
+            content: vec![Content {
+                content_type: "text".to_string(),
+                text: Some(prompt),
+                image_url: None,
+            }],
+        },
+    ];
 
     // Prepare the request
     let with_stream = stream.unwrap_or(true);
-    let request_body = ImageAnalysisRequest {
+    let request_body = LLMRequest {
         stream: Some(with_stream),
         model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
         messages: messages,
@@ -126,7 +213,6 @@ async fn analyze_image(
     }
 
     if with_stream {
-        // --- 4a. Handle Streaming Response ---
         let mut stream_response = response.bytes_stream();
         let mut buffer = String::new();
 
@@ -134,26 +220,20 @@ async fn analyze_image(
             let chunk = chunk_result.map_err(|e| format!("Failed to read stream chunk: {}", e))?;
             buffer.push_str(&String::from_utf8_lossy(&chunk));
 
-            // Process all complete lines (events) in the buffer.
-            // An event is terminated by a newline character.
             while let Some(newline_pos) = buffer.find('\n') {
-                // Extract the line and remove it from the buffer.
-                // Using drain is more efficient than creating a new string.
                 let line: String = buffer.drain(..=newline_pos).collect();
 
                 let trimmed_line = line.trim();
                 if !trimmed_line.starts_with("data: ") {
-                    continue; // Skip empty lines or comments in the stream
+                    continue;
                 }
 
                 let data = &trimmed_line[6..]; // Remove the "data: " prefix
 
                 if data == "[DONE]" {
-                    // The API signals that the stream is complete.
                     app_handle
                         .emit("analysis-complete", ())
                         .map_err(|e| format!("Failed to emit completion event: {}", e))?;
-                    // Return successfully, ending the stream processing.
                     return Ok("Stream completed.".to_string());
                 }
 
@@ -183,7 +263,7 @@ async fn analyze_image(
             .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
         Ok("Stream finished.".to_string())
     } else {
-        // --- 4b. Handle Non-Streaming Response ---
+        // --- Handle Non-Streaming Response ---
         let api_response: ApiResponse = response
             .json()
             .await
@@ -282,6 +362,7 @@ async fn get_active_window_info() -> Result<WindowInfo, String> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -295,6 +376,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             analyze_image,
+            call_model,
             take_screenshot,
             create_avatar_window,
             send_message_to_avatar,

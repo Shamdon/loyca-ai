@@ -1,3 +1,5 @@
+use crate::sql::sql_types::WindowInfoData;
+use chrono::{TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
 use std::sync::Mutex;
@@ -47,4 +49,97 @@ fn setup_database(conn: &Connection) -> Result<(), String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// --- Public API Functions ---
+/* Add a new window info record to the database
+ * Example: add_window_info(WindowInfoData { title: "Title", process_name: "Process", pid: 123, screenshot_path: "path/to/screenshot.png" })
+ */
+pub fn add_window_info(window: WindowInfoData) -> Result<i64, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "INSERT INTO windows_info (title, process_name, pid, screenshot_path) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![&window.title, &window.process_name, &window.pid, &window.screenshot_path],
+    )
+    .map_err(|e| e.to_string())?;
+
+    let id = conn.last_insert_rowid();
+    Ok(id)
+}
+
+/* Update the LLM summary for a given window ID
+ * Example: update_llm_summary(123, "New summary")
+ */
+pub fn update_llm_summary(id: i64, summary: &str) -> Result<(), String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "UPDATE windows_info SET summary = ? WHERE id = ?",
+        rusqlite::params![summary, id],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+/* Delete all rows created before time seconds
+ * Example: delete_windows_info_older_than(3600)
+ */
+pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    let date = Utc::now().timestamp() - seconds;
+    let date_time = Utc.timestamp_opt(date as i64, 0).unwrap();
+    #[cfg(debug_assertions)]
+    println!("Deleting windows info older than {}", date_time);
+
+    conn.execute(
+        "DELETE FROM windows_info WHERE created_at < ?",
+        rusqlite::params![date_time.to_string()],
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+/* Get WindowInfoData from a given window ID
+ * Example: get_window_info(123)
+ */
+pub fn get_window_info(id: i64) -> Result<WindowInfoData, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    let mut stmt = conn
+         .prepare("SELECT title, process_name, pid, screenshot_path, summary, created_at FROM windows_info WHERE id = ?")
+         .map_err(|e| e.to_string())?;
+
+    let window_info_data: WindowInfoData = stmt
+        .query_row([id], |row| {
+            let created_at_str: String = row.get(5)?;
+            let created_at = created_at_str
+                .parse::<chrono::DateTime<Utc>>()
+                .map_err(|_| {
+                    rusqlite::Error::InvalidColumnType(
+                        5,
+                        "created_at".to_string(),
+                        rusqlite::types::Type::Text,
+                    )
+                })?;
+
+            Ok(WindowInfoData {
+                title: row.get(0)?,
+                process_name: row.get(1)?,
+                pid: row.get(2)?,
+                screenshot_path: row.get(3)?,
+                llm_summary: row.get(4)?,
+                created_at,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+
+    Ok(window_info_data)
 }

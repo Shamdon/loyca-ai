@@ -2,33 +2,47 @@
     import type { WindowInfo } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
-    import { open } from "@tauri-apps/plugin-dialog";
+    import { load, Store } from "@tauri-apps/plugin-store";
     // import { register } from "@tauri-apps/plugin-global-shortcut";
     // import { listen } from "@tauri-apps/api/event";
     import { onMount } from "svelte";
 
-    let screenshotDelay = $state<number>(5); // seconds
+    let screenshotDelay = $state<number>(10); // seconds
 
     let apiKey = $state("NONE");
+    let provider = $state("openai-compatible");
     let url = $state("http://127.0.0.1:1234"); // https://openrouter.ai/api"
     let model = $state("qwen/qwen2.5-vl-7b");
+
+    // Update URL when provider changes
+    $effect(() => {
+        if (provider === "openai-compatible") {
+            url = "http://127.0.0.1:1234";
+        } else if (provider === "openrouter") {
+            url = "https://openrouter.ai/api";
+        }
+    });
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
-    let customPrompt = $state("What is the user trying to do?");
+    let customPrompt = $state("Tell me a joke");
     let analysisResult = $state("");
     let isAnalyzing = $state(false);
     let error = $state("");
     let screenshotMode = $state("manual"); // "manual", "auto-analyze"
     let autoScreenshotEnabled = $state(false);
+
     let autoScreenshotInterval = $state<number | null>(null);
     let avatarWindowCreated = $state(false);
     let messageToAvatar = $state("");
     let isSendingMessage = $state(false);
     let lastWindowInfo = $state<WindowInfo | null>(null);
+    let store = $state<Store | null>(null);
 
     onMount(async () => {
+        const store = await load("store.json");
         await invoke("create_avatar_window");
-        avatarWindowCreated = true;
+        avat;
+        (ar, (WindowCreated = true));
         toggleAutoScreenshot();
 
         const unlistenChunk = await listen<string>(
@@ -49,27 +63,7 @@
         });
     });
 
-    async function selectImage() {
-        try {
-            const selected = await open({
-                filters: [
-                    {
-                        name: "Image",
-                        extensions: ["png", "jpg", "jpeg", "gif", "webp"],
-                    },
-                ],
-            });
-
-            if (selected && typeof selected === "string") {
-                selectedImagePath = selected;
-                selectedImagePreview = `file://${selected}`;
-            }
-        } catch (err) {
-            error = "Failed to select image: " + err;
-        }
-    }
-
-    async function analyzeImage(stream: boolean) {
+    async function analyzeImage() {
         if ((!selectedImagePath && !selectedImagePreview) || !apiKey.trim()) {
             error = "Please select an image and enter your API key";
             return;
@@ -84,19 +78,37 @@
         if (lastWindowInfo) {
             finalPrompt += `\n\nWindows metadata:\nTitle: ${lastWindowInfo.title}\nProcess Name: ${lastWindowInfo.process_name}`;
         }
-
-        console.log("Final prompt:", finalPrompt);
-
         try {
             // Use selectedImagePreview (data URL) if available, otherwise use selectedImagePath (file path)
             const imageInput = selectedImagePreview || selectedImagePath;
             const result = await invoke<string>("analyze_image", {
-                stream,
                 imageInput: imageInput,
                 url: url.trim(),
                 apiKey: apiKey.trim(),
                 model: model.trim(),
                 prompt: finalPrompt,
+            });
+
+            isAnalyzing = false;
+        } catch (err) {
+            error = "Analysis failed: " + err;
+        } finally {
+            isAnalyzing = false;
+        }
+    }
+
+    async function callModel(stream: boolean) {
+        isAnalyzing = true;
+        error = "";
+        analysisResult = "";
+
+        try {
+            const result = await invoke<string>("call_model", {
+                prompt: customPrompt.trim() || "Tell me a joke",
+                url: url.trim(),
+                apiKey: apiKey.trim(),
+                model: model.trim(),
+                stream,
             });
 
             if (!stream) {
@@ -129,7 +141,7 @@
 
             // If auto-analyze mode is enabled and we have an API key, analyze immediately
             if (screenshotMode === "auto-analyze" && apiKey.trim()) {
-                await analyzeImage(true);
+                await analyzeImage();
             }
         } catch (err) {
             error = `Failed to take ${type} screenshot: ${err}`;
@@ -217,14 +229,24 @@
         </div>
 
         <div class="input-group">
-            <label for="url">Url:</label>
-            <input
-                id="url"
-                type="text"
-                placeholder="Enter OpenAI-compatible URL..."
-                bind:value={url}
-            />
+            <label for="provider">Provider:</label>
+            <select id="provider" bind:value={provider}>
+                <option value="openai-compatible">OpenAI-compatible</option>
+                <option value="openrouter">OpenRouter</option>
+            </select>
         </div>
+
+        {#if provider === "openai-compatible"}
+            <div class="input-group">
+                <label for="url">API URL:</label>
+                <input
+                    id="url"
+                    type="text"
+                    bind:value={url}
+                    placeholder="Enter API URL"
+                />
+            </div>
+        {/if}
 
         <div class="input-group">
             <label for="model">Model:</label>
@@ -287,9 +309,6 @@
 
         <div class="image-section">
             <div class="action-buttons">
-                <button class="select-btn" onclick={selectImage}>
-                    📁 Select Image
-                </button>
                 <button
                     class="screenshot-btn"
                     onclick={() => takeScreenshot("fullscreen")}
@@ -321,47 +340,13 @@
             {/if}
         </div>
 
-        <div class="message-section">
-            <h3>Send Message to Avatar</h3>
-            <div class="message-input-group">
-                <input
-                    type="text"
-                    placeholder="Type a message to send to avatar..."
-                    bind:value={messageToAvatar}
-                    disabled={!avatarWindowCreated || isSendingMessage}
-                    onkeydown={(e) =>
-                        e.key === "Enter" && sendMessageToAvatar()}
-                />
-                <button
-                    class="send-message-btn"
-                    onclick={sendMessageToAvatar}
-                    disabled={!messageToAvatar.trim() ||
-                        !avatarWindowCreated ||
-                        isSendingMessage}
-                >
-                    {isSendingMessage ? "📤 Sending..." : "💬 Send"}
-                </button>
-            </div>
-            <div class="avatar-status">
-                {#if avatarWindowCreated}
-                    <span class="status-enabled">✅ Avatar Window Active</span>
-                {:else}
-                    <span class="status-disabled"
-                        >❌ Avatar Window Not Created</span
-                    >
-                {/if}
-            </div>
-        </div>
-
         <div class="action-section">
             <button
                 class="analyze-btn"
-                onclick={() => analyzeImage(true)}
-                disabled={(!selectedImagePath && !selectedImagePreview) ||
-                    !apiKey.trim() ||
-                    isAnalyzing}
+                onclick={() => callModel(true)}
+                disabled={!apiKey.trim() || isAnalyzing}
             >
-                {isAnalyzing ? "🔄 Analyzing..." : "🔍 Analyze Image"}
+                {isAnalyzing ? "Calling LLM..." : "LLM Request "}
             </button>
 
             {#if selectedImagePath || selectedImagePreview || analysisResult || error}
@@ -454,6 +439,20 @@
     }
 
     input:focus {
+        outline: none;
+        border-color: #2563eb;
+    }
+
+    select {
+        padding: 0.75rem;
+        border: 2px solid #e5e7eb;
+        border-radius: 8px;
+        font-size: 1rem;
+        background: white;
+        transition: border-color 0.2s;
+    }
+
+    select:focus {
         outline: none;
         border-color: #2563eb;
     }
@@ -694,14 +693,14 @@
             border-color: #3b82f6;
         }
 
-        .select-btn {
+        select {
             background: #4b5563;
             border-color: #6b7280;
             color: #f6f6f6;
         }
 
-        .select-btn:hover {
-            background: #6b7280;
+        select:focus {
+            border-color: #3b82f6;
         }
 
         .screenshot-btn {
@@ -752,103 +751,6 @@
 
         .result-content {
             color: #a7f3d0;
-        }
-    }
-
-    .message-section {
-        background: #f8fafc;
-        padding: 1.5rem;
-        border-radius: 8px;
-        border: 1px solid #e2e8f0;
-    }
-
-    .message-section h3 {
-        margin: 0 0 1rem 0;
-        color: #1e293b;
-        font-size: 1.1rem;
-    }
-
-    .message-input-group {
-        display: flex;
-        gap: 0.75rem;
-        margin-bottom: 0.75rem;
-        align-items: stretch;
-    }
-
-    .message-input-group input {
-        flex: 1;
-        padding: 0.75rem;
-        border: 2px solid #e5e7eb;
-        border-radius: 8px;
-        font-size: 1rem;
-    }
-
-    .message-input-group input:focus {
-        outline: none;
-        border-color: #2563eb;
-    }
-
-    .message-input-group input:disabled {
-        background: #f3f4f6;
-        cursor: not-allowed;
-    }
-
-    .send-message-btn {
-        padding: 0.75rem 1.5rem;
-        background: #10b981;
-        color: white;
-        border: none;
-        border-radius: 8px;
-        cursor: pointer;
-        font-size: 1rem;
-        font-weight: 600;
-        transition: background 0.2s;
-        white-space: nowrap;
-    }
-
-    .send-message-btn:hover:not(:disabled) {
-        background: #059669;
-    }
-
-    .send-message-btn:disabled {
-        background: #9ca3af;
-        cursor: not-allowed;
-    }
-
-    .avatar-status {
-        font-size: 0.875rem;
-    }
-
-    @media (prefers-color-scheme: dark) {
-        .message-section {
-            background: #1e293b;
-            border-color: #334155;
-        }
-
-        .message-section h3 {
-            color: #f1f5f9;
-        }
-
-        .message-input-group input {
-            background: #374151;
-            border-color: #4b5563;
-            color: #f6f6f6;
-        }
-
-        .message-input-group input:focus {
-            border-color: #3b82f6;
-        }
-
-        .message-input-group input:disabled {
-            background: #4b5563;
-        }
-
-        .send-message-btn {
-            background: #059669;
-        }
-
-        .send-message-btn:hover:not(:disabled) {
-            background: #047857;
         }
     }
 </style>
