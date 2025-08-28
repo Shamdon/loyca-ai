@@ -1,25 +1,40 @@
 <script lang="ts">
-    import type { WindowInfo } from "$lib/types";
+    import type { WindowInfo, GlobalConfig } from "$lib/types";
+    import { debounce, getAndLoadConfig } from "$lib/utils";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
-    import { load, Store } from "@tauri-apps/plugin-store";
-    // import { register } from "@tauri-apps/plugin-global-shortcut";
-    // import { listen } from "@tauri-apps/api/event";
     import { onMount } from "svelte";
 
     let screenshotDelay = $state<number>(10); // seconds
 
-    let apiKey = $state("NONE");
-    let provider = $state("openai-compatible");
-    let url = $state("http://127.0.0.1:1234"); // https://openrouter.ai/api"
-    let model = $state("qwen/qwen2.5-vl-7b");
+    const debouncedSetConfig = debounce(async (key: string, value: string) => {
+        await invoke("set_config_value", {
+            key,
+            value: value.trim(),
+        });
+        if (key === "provider") {
+            await invoke("set_config_value", {
+                key: "base_url",
+                value:
+                    value === "openai-compatible"
+                        ? "http://127.0.0.1:1234"
+                        : "https://openrouter.ai/api",
+            });
+        }
+    }, 500);
 
+    let globalConfig = $state<GlobalConfig>({
+        api_key: "NONE",
+        base_url: "http://127.0.0.1:1234", // https://openrouter.ai/api"
+        provider: "openai-compatible",
+        model: "qwen/qwen2.5-vl-7b",
+    });
     // Update URL when provider changes
     $effect(() => {
-        if (provider === "openai-compatible") {
-            url = "http://127.0.0.1:1234";
-        } else if (provider === "openrouter") {
-            url = "https://openrouter.ai/api";
+        if (globalConfig?.provider === "openai-compatible") {
+            globalConfig.base_url = "http://127.0.0.1:1234";
+        } else if (globalConfig?.provider === "openrouter") {
+            globalConfig.base_url = "https://openrouter.ai/api";
         }
     });
     let selectedImagePath = $state("");
@@ -36,13 +51,12 @@
     let messageToAvatar = $state("");
     let isSendingMessage = $state(false);
     let lastWindowInfo = $state<WindowInfo | null>(null);
-    let store = $state<Store | null>(null);
 
     onMount(async () => {
-        const store = await load("store.json");
+        await getAndLoadConfig(globalConfig);
+
         await invoke("create_avatar_window");
-        avat;
-        (ar, (WindowCreated = true));
+        avatarWindowCreated = true;
         toggleAutoScreenshot();
 
         const unlistenChunk = await listen<string>(
@@ -63,40 +77,6 @@
         });
     });
 
-    async function analyzeImage() {
-        if ((!selectedImagePath && !selectedImagePreview) || !apiKey.trim()) {
-            error = "Please select an image and enter your API key";
-            return;
-        }
-
-        isAnalyzing = true;
-        error = "";
-        analysisResult = "";
-
-        let finalPrompt =
-            customPrompt.trim() || "What is the screenshot about?";
-        if (lastWindowInfo) {
-            finalPrompt += `\n\nWindows metadata:\nTitle: ${lastWindowInfo.title}\nProcess Name: ${lastWindowInfo.process_name}`;
-        }
-        try {
-            // Use selectedImagePreview (data URL) if available, otherwise use selectedImagePath (file path)
-            const imageInput = selectedImagePreview || selectedImagePath;
-            const result = await invoke<string>("analyze_image", {
-                imageInput: imageInput,
-                url: url.trim(),
-                apiKey: apiKey.trim(),
-                model: model.trim(),
-                prompt: finalPrompt,
-            });
-
-            isAnalyzing = false;
-        } catch (err) {
-            error = "Analysis failed: " + err;
-        } finally {
-            isAnalyzing = false;
-        }
-    }
-
     async function callModel(stream: boolean) {
         isAnalyzing = true;
         error = "";
@@ -105,9 +85,6 @@
         try {
             const result = await invoke<string>("call_model", {
                 prompt: customPrompt.trim() || "Tell me a joke",
-                url: url.trim(),
-                apiKey: apiKey.trim(),
-                model: model.trim(),
                 stream,
             });
 
@@ -138,11 +115,6 @@
 
             selectedImagePreview = screenshotData;
             selectedImagePath = `Screenshot (${type})`;
-
-            // If auto-analyze mode is enabled and we have an API key, analyze immediately
-            if (screenshotMode === "auto-analyze" && apiKey.trim()) {
-                await analyzeImage();
-            }
         } catch (err) {
             error = `Failed to take ${type} screenshot: ${err}`;
         }
@@ -218,7 +190,11 @@
                 id="api-key"
                 type="password"
                 placeholder="Enter your OpenRouter API key..."
-                bind:value={apiKey}
+                bind:value={globalConfig.api_key}
+                oninput={(e) => {
+                    const target = e.target as HTMLInputElement;
+                    if (target) debouncedSetConfig("api_key", target.value);
+                }}
             />
             <small
                 >Get your API key from <a
@@ -230,20 +206,32 @@
 
         <div class="input-group">
             <label for="provider">Provider:</label>
-            <select id="provider" bind:value={provider}>
+            <select
+                id="provider"
+                bind:value={globalConfig.provider}
+                onchange={(e) => {
+                    const target = e.target as HTMLSelectElement;
+                    if (target) debouncedSetConfig("provider", target.value);
+                }}
+            >
                 <option value="openai-compatible">OpenAI-compatible</option>
                 <option value="openrouter">OpenRouter</option>
             </select>
         </div>
 
-        {#if provider === "openai-compatible"}
+        {#if globalConfig.provider === "openai-compatible"}
             <div class="input-group">
                 <label for="url">API URL:</label>
                 <input
                     id="url"
                     type="text"
-                    bind:value={url}
+                    bind:value={globalConfig.base_url}
                     placeholder="Enter API URL"
+                    oninput={(e) => {
+                        const target = e.target as HTMLInputElement;
+                        if (target)
+                            debouncedSetConfig("base_url", target.value);
+                    }}
                 />
             </div>
         {/if}
@@ -254,7 +242,11 @@
                 id="model"
                 type="text"
                 placeholder="Enter your OpenRouter model..."
-                bind:value={model}
+                bind:value={globalConfig.model}
+                oninput={(e) => {
+                    const target = e.target as HTMLInputElement;
+                    if (target) debouncedSetConfig("model", target.value);
+                }}
             />
             <small
                 >Get your model from <a
@@ -344,7 +336,7 @@
             <button
                 class="analyze-btn"
                 onclick={() => callModel(true)}
-                disabled={!apiKey.trim() || isAnalyzing}
+                disabled={!globalConfig.api_key.trim() || isAnalyzing}
             >
                 {isAnalyzing ? "Calling LLM..." : "LLM Request "}
             </button>
@@ -485,21 +477,6 @@
         flex-wrap: wrap;
     }
 
-    .select-btn {
-        padding: 0.75rem 1.5rem;
-        background: #f3f4f6;
-        border: 2px dashed #d1d5db;
-        border-radius: 8px;
-        cursor: pointer;
-        font-size: 1rem;
-        transition: all 0.2s;
-    }
-
-    .select-btn:hover {
-        background: #e5e7eb;
-        border-color: #9ca3af;
-    }
-
     .screenshot-btn {
         padding: 0.75rem 1.5rem;
         background: #3b82f6;
@@ -520,16 +497,6 @@
         padding: 1.5rem;
         border-radius: 8px;
         border: 1px solid #e2e8f0;
-    }
-
-    .status-enabled {
-        color: #059669;
-        font-weight: 600;
-    }
-
-    .status-disabled {
-        color: #dc2626;
-        font-weight: 600;
     }
 
     .screenshot-mode {

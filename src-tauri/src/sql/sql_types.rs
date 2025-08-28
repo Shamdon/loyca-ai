@@ -11,3 +11,11 @@ pub struct WindowInfoData {
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct GlobalConfig {
+    pub api_key: String,
+    pub base_url: String,
+    pub model: String,
+    pub provider: String,
+}

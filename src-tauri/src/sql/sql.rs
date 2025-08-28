@@ -1,4 +1,7 @@
-use crate::sql::sql_types::WindowInfoData;
+use crate::{
+    constants,
+    sql::sql_types::{GlobalConfig, WindowInfoData},
+};
 use chrono::{TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
@@ -48,6 +51,84 @@ fn setup_database(conn: &Connection) -> Result<(), String> {
         (),
     )
     .map_err(|e| e.to_string())?;
+
+    // Create config key-value store table
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS config (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )",
+        (),
+    )
+    .map_err(|e| e.to_string())?;
+
+    Ok(())
+}
+
+pub fn get_config() -> Result<GlobalConfig, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    let api_key = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = 'api_key'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap_or_default();
+
+    let base_url = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = 'base_url'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap_or(constants::BASE_URL.to_string());
+
+    let model = conn
+        .query_row("SELECT value FROM config WHERE key = 'model'", [], |row| {
+            row.get::<_, String>(0)
+        })
+        .unwrap_or(constants::MODEL_NAME.to_string());
+
+    let provider = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = 'provider'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap_or_default();
+
+    Ok(GlobalConfig {
+        api_key,
+        base_url,
+        model,
+        provider,
+    })
+}
+
+/// Set the value of a config key
+pub fn set_config_value(key: &str, value: &str) -> Result<(), String> {
+    // Validate that the key is a valid GlobalConfig attribute
+    match key {
+        "api_key" | "base_url" | "model" | "provider" => {}
+        _ => {
+            return Err(format!(
+                "Invalid config key '{}'. Valid keys are: api_key, base_url, model, provider",
+                key
+            ))
+        }
+    }
+
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    conn.execute(
+        "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+        rusqlite::params![key, value],
+    )
+    .map_err(|e| e.to_string())?;
+
     Ok(())
 }
 
@@ -63,7 +144,7 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, String> {
         "INSERT INTO windows_info (title, process_name, pid, screenshot_path) VALUES (?1, ?2, ?3, ?4)",
         rusqlite::params![&window.title, &window.process_name, &window.pid, &window.screenshot_path],
     )
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| format!("Failed to add window info: {}", e))?;
 
     let id = conn.last_insert_rowid();
     Ok(id)
@@ -77,7 +158,7 @@ pub fn update_llm_summary(id: i64, summary: &str) -> Result<(), String> {
     let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
 
     conn.execute(
-        "UPDATE windows_info SET summary = ? WHERE id = ?",
+        "UPDATE windows_info SET llm_summary = ? WHERE id = ?",
         rusqlite::params![summary, id],
     )
     .map_err(|e| e.to_string())?;
@@ -94,12 +175,13 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), String> {
 
     let date = Utc::now().timestamp() - seconds;
     let date_time = Utc.timestamp_opt(date as i64, 0).unwrap();
+
     #[cfg(debug_assertions)]
     println!("Deleting windows info older than {}", date_time);
 
     conn.execute(
         "DELETE FROM windows_info WHERE created_at < ?",
-        rusqlite::params![date_time.to_string()],
+        rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
     )
     .map_err(|e| e.to_string())?;
 
@@ -114,21 +196,26 @@ pub fn get_window_info(id: i64) -> Result<WindowInfoData, String> {
     let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
 
     let mut stmt = conn
-         .prepare("SELECT title, process_name, pid, screenshot_path, summary, created_at FROM windows_info WHERE id = ?")
+         .prepare("SELECT title, process_name, pid, screenshot_path, llm_summary, created_at FROM windows_info WHERE id = ?")
          .map_err(|e| e.to_string())?;
 
     let window_info_data: WindowInfoData = stmt
         .query_row([id], |row| {
             let created_at_str: String = row.get(5)?;
-            let created_at = created_at_str
-                .parse::<chrono::DateTime<Utc>>()
-                .map_err(|_| {
-                    rusqlite::Error::InvalidColumnType(
-                        5,
-                        "created_at".to_string(),
-                        rusqlite::types::Type::Text,
-                    )
-                })?;
+            // SQLite CURRENT_TIMESTAMP format is "YYYY-MM-DD HH:MM:SS"
+            let created_at = if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&created_at_str) {
+                dt.with_timezone(&Utc)
+            } else if let Ok(naive) =
+                chrono::NaiveDateTime::parse_from_str(&created_at_str, "%Y-%m-%d %H:%M:%S")
+            {
+                Utc.from_utc_datetime(&naive)
+            } else {
+                return Err(rusqlite::Error::InvalidColumnType(
+                    5,
+                    "created_at".to_string(),
+                    rusqlite::types::Type::Text,
+                ));
+            };
 
             Ok(WindowInfoData {
                 title: row.get(0)?,

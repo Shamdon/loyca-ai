@@ -5,6 +5,7 @@ use screenshots::Screen;
 use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
 
 mod constants;
+mod image_analysis;
 mod prompts;
 mod sql;
 mod types;
@@ -53,7 +54,20 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
             llm_summary: None,
             created_at: chrono::Utc::now(),
         }) {
-            Ok(_) => (),
+            Ok(id) => {
+                #[cfg(debug_assertions)]
+                println!("Analyzing image...");
+
+                let llm_response = image_analysis::analyze_image(id, None).await?;
+                #[cfg(debug_assertions)]
+                println!("LLM response: {}", llm_response);
+
+                if let Some(user_intention) =
+                    utils::extract_xml_tag_content(&llm_response, "intention")
+                {
+                    let _ = sql::update_llm_summary(id, &user_intention);
+                }
+            }
             Err(e) => return Err(format!("Failed to add window info: {}", e)),
         }
     }
@@ -62,103 +76,15 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn analyze_image(
-    image_id: i64,
-    url: Option<String>,
-    api_key: Option<String>,
-    model: Option<String>,
-    prompt: Option<String>,
-) -> Result<(), String> {
-    let mut messages = prompts::get_few_shot_messages()?;
-
-    let mut formated_prompt = prompt.unwrap_or("What is the user trying to do?".to_string());
-    formated_prompt.push_str(" Don't forget to use <think> and <intention> tags separately.");
-
-    let window_info = sql::get_window_info(image_id)?;
-
-    match window_info.screenshot_path {
-        Some(path) => {
-            messages.push(Message {
-                role: "user".to_string(),
-                content: vec![
-                    Content {
-                        content_type: "text".to_string(),
-                        text: Some(formated_prompt),
-                        image_url: None,
-                    },
-                    Content {
-                        content_type: "image_url".to_string(),
-                        text: None,
-                        image_url: Some(ImageUrl { url: path }),
-                    },
-                ],
-            });
-        }
-        None => {
-            return Err("No screenshot path found".to_string());
-        }
-    }
-
-    // Prepare the request
-    let request_body = LLMRequest {
-        stream: Some(false),
-        model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
-        messages: messages,
-    };
-
-    // Make the API call
-    let client = reqwest::Client::new();
-    let mut full_url = url.unwrap_or_else(|| constants::API_URL.to_string());
-    full_url.push_str("/v1/chat/completions");
-    let response = client
-        .post(full_url)
-        .header("Content-Type", "application/json")
-        .header(
-            "Authorization",
-            format!("Bearer {}", api_key.unwrap_or_default()),
-        )
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to send request: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let error_text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
-        ));
-    }
-
-    let api_response: ApiResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
-
-    if let Some(choice) = api_response.choices.first() {
-        if let Some(user_intention) =
-            utils::extract_xml_tag_content(&choice.message.content, "intention")
-        {
-            let _ = sql::update_llm_summary(image_id, &user_intention);
-        }
-        Ok(())
-    } else {
-        Err("No response content received from API".to_string())
-    }
-}
-
-#[tauri::command]
 async fn call_model(
     app_handle: AppHandle,
     prompt: String,
-    url: Option<String>,
-    api_key: Option<String>,
-    model: Option<String>,
     stream: Option<bool>,
 ) -> Result<String, String> {
     let system_prompt =
         r#"You are a helpful assistant that helps people find information."#.to_string();
+
+    let global_config = sql::get_config()?;
 
     let messages = vec![
         Message {
@@ -183,21 +109,18 @@ async fn call_model(
     let with_stream = stream.unwrap_or(true);
     let request_body = LLMRequest {
         stream: Some(with_stream),
-        model: Some(model.unwrap_or(constants::MODEL_NAME.to_string())),
+        model: Some(global_config.model),
         messages: messages,
     };
 
     // Make the API call
     let client = reqwest::Client::new();
-    let mut full_url = url.unwrap_or_else(|| constants::API_URL.to_string());
+    let mut full_url = global_config.base_url;
     full_url.push_str("/v1/chat/completions");
     let response = client
         .post(full_url)
         .header("Content-Type", "application/json")
-        .header(
-            "Authorization",
-            format!("Bearer {}", api_key.unwrap_or_default()),
-        )
+        .header("Authorization", format!("Bearer {}", global_config.api_key))
         .json(&request_body)
         .send()
         .await
@@ -359,10 +282,21 @@ async fn get_active_window_info() -> Result<WindowInfo, String> {
         .map_err(|e| format!("Failed to get active window info: {}", e))
 }
 
+#[tauri::command]
+async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
+    let config = sql::get_config()?;
+    Ok(config)
+}
+
+#[tauri::command]
+async fn set_config_value(key: &str, value: &str) -> Result<(), String> {
+    sql::set_config_value(key, value)?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_store::Builder::new().build())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -375,13 +309,15 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            analyze_image,
             call_model,
             take_screenshot,
             create_avatar_window,
             send_message_to_avatar,
             resize_avatar_window,
             get_active_window_info,
+            // sql
+            get_global_config,
+            set_config_value
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
