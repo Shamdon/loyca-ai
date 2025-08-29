@@ -830,17 +830,27 @@ pub mod linux {
 
         let output_str = String::from_utf8(output.stdout).ok()?;
 
-        // Parse the gdbus response format: ([...],)
-        let json_start = output_str.find('[')?;
-        let json_end = output_str.rfind(']')? + 1;
-        let json_str = &output_str[json_start..json_end];
+        // First, extract the JSON string from the D-Bus variant format
+        let json_str = if output_str.starts_with("(\"") && output_str.ends_with("\",)") {
+            // Remove the D-Bus variant wrapper: ("...") -> ...
+            let content = &output_str[2..output_str.len() - 3];
+            // Unescape the JSON string
+            content.replace("\\\"", "\"")
+        } else {
+            // Fallback: try to find JSON array directly
+            let json_start = output_str.find('[')?;
+            let json_end = output_str.rfind(']')? + 1;
+            output_str[json_start..json_end].to_string()
+        };
 
         // Parse JSON array
-        let windows: Vec<serde_json::Value> = match serde_json::from_str(json_str) {
+        let windows: Vec<serde_json::Value> = match serde_json::from_str(&json_str) {
             Ok(w) => w,
             Err(_e) => {
                 #[cfg(debug_assertions)]
                 eprintln!("Debug: Failed to parse JSON: {}", _e);
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: JSON string was: {}", json_str);
                 return None;
             }
         };
