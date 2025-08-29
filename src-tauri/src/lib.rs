@@ -58,24 +58,27 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
                 #[cfg(debug_assertions)]
                 println!("Analyzing image...");
 
-                let llm_response = image_analysis::analyze_image(id, None).await;
+                // Spawn the analysis in the background
+                tokio::spawn(async move {
+                    let llm_response = image_analysis::analyze_image(id, None).await;
 
-                match llm_response {
-                    Ok(summary) => {
-                        #[cfg(debug_assertions)]
-                        println!("LLM response: {}", summary);
+                    match llm_response {
+                        Ok(summary) => {
+                            #[cfg(debug_assertions)]
+                            println!("LLM response: {}", summary);
 
-                        if let Some(user_intention) =
-                            utils::extract_xml_tag_content(&summary, "intention")
-                        {
-                            let _ = sql::update_llm_summary(id, &user_intention);
+                            if let Some(user_intention) =
+                                utils::extract_xml_tag_content(&summary, "intention")
+                            {
+                                let _ = sql::update_llm_summary(id, &user_intention);
+                            }
+                        }
+                        Err(e) => {
+                            #[cfg(debug_assertions)]
+                            println!("LLM error: {}", e);
                         }
                     }
-                    Err(e) => {
-                        #[cfg(debug_assertions)]
-                        println!("LLM error: {}", e);
-                    }
-                }
+                });
             }
             Err(e) => return Err(format!("Failed to add window info: {}", e)),
         }
