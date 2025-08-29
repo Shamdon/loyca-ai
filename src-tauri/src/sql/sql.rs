@@ -2,7 +2,7 @@ use crate::{
     constants,
     sql::sql_types::{GlobalConfig, WindowInfoData},
 };
-use chrono::{TimeZone, Utc};
+use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
 use std::sync::Mutex;
@@ -132,6 +132,19 @@ pub fn set_config_value(key: &str, value: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, String> {
+    // SQLite CURRENT_TIMESTAMP format is "YYYY-MM-DD HH:MM:SS"
+    let created_at = if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(date_str) {
+        dt.with_timezone(&Utc)
+    } else if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(date_str, "%Y-%m-%d %H:%M:%S") {
+        Utc.from_utc_datetime(&naive)
+    } else {
+        return Err(format!("Invalid date format: {}", date_str));
+    };
+
+    Ok(created_at)
+}
+
 /// --- Public API Functions ---
 /* Add a new window info record to the database
  * Example: add_window_info(WindowInfoData { title: "Title", process_name: "Process", pid: 123, screenshot_path: "path/to/screenshot.png" })
@@ -189,9 +202,9 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), String> {
 }
 
 /* Get WindowInfoData from a given window ID
- * Example: get_window_info(123)
+ * Example: get_window_info_by_id(123)
  */
-pub fn get_window_info(id: i64) -> Result<WindowInfoData, String> {
+pub fn get_window_info_by_id(id: i64) -> Result<WindowInfoData, String> {
     let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
     let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
 
@@ -202,31 +215,107 @@ pub fn get_window_info(id: i64) -> Result<WindowInfoData, String> {
     let window_info_data: WindowInfoData = stmt
         .query_row([id], |row| {
             let created_at_str: String = row.get(5)?;
-            // SQLite CURRENT_TIMESTAMP format is "YYYY-MM-DD HH:MM:SS"
-            let created_at = if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(&created_at_str) {
-                dt.with_timezone(&Utc)
-            } else if let Ok(naive) =
-                chrono::NaiveDateTime::parse_from_str(&created_at_str, "%Y-%m-%d %H:%M:%S")
-            {
-                Utc.from_utc_datetime(&naive)
-            } else {
-                return Err(rusqlite::Error::InvalidColumnType(
+            let created_at = convert_date_str_to_utc(&created_at_str);
+            match created_at {
+                Ok(dt) => Ok(WindowInfoData {
+                    title: row.get(0)?,
+                    process_name: row.get(1)?,
+                    pid: row.get(2)?,
+                    screenshot_path: row.get(3)?,
+                    llm_summary: row.get(4)?,
+                    created_at: dt,
+                }),
+                Err(_) => Err(rusqlite::Error::InvalidColumnType(
                     5,
                     "created_at".to_string(),
                     rusqlite::types::Type::Text,
-                ));
-            };
-
-            Ok(WindowInfoData {
-                title: row.get(0)?,
-                process_name: row.get(1)?,
-                pid: row.get(2)?,
-                screenshot_path: row.get(3)?,
-                llm_summary: row.get(4)?,
-                created_at,
-            })
+                )),
+            }
         })
         .map_err(|e| e.to_string())?;
+
+    Ok(window_info_data)
+}
+
+/* Get WindowInfoData from a given window ID
+ * Example: get_window_info_by_pid(123)
+ */
+pub fn get_window_info_by_pid(pid: i64) -> Result<Vec<WindowInfoData>, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    let mut stmt = conn
+         .prepare("SELECT title, process_name, pid, screenshot_path, llm_summary, created_at FROM windows_info WHERE pid = ?")
+         .map_err(|e| e.to_string())?;
+
+    let window_info_data_iter = stmt
+        .query_map([pid], |row| {
+            let created_at_str: String = row.get(5)?;
+            let created_at = convert_date_str_to_utc(&created_at_str);
+            match created_at {
+                Ok(dt) => Ok(WindowInfoData {
+                    title: row.get(0)?,
+                    process_name: row.get(1)?,
+                    pid: row.get(2)?,
+                    screenshot_path: row.get(3)?,
+                    llm_summary: row.get(4)?,
+                    created_at: dt,
+                }),
+                Err(_) => Err(rusqlite::Error::InvalidColumnType(
+                    5,
+                    "created_at".to_string(),
+                    rusqlite::types::Type::Text,
+                )),
+            }
+        })
+        .map_err(|e| e.to_string())?;
+
+    let mut window_info_data = Vec::new();
+    for window_info in window_info_data_iter {
+        window_info_data.push(window_info.map_err(|e| e.to_string())?);
+    }
+
+    Ok(window_info_data)
+}
+
+/* Get the latest WindowInfoData entry (most recently added)
+ * Example: get_latest_window_info()
+ */
+pub fn get_latest_window_info() -> Result<WindowInfoData, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().map_err(|e| e.to_string())?;
+
+    let mut stmt = conn
+        .prepare("SELECT title, process_name, pid, screenshot_path, llm_summary, created_at FROM windows_info ORDER BY created_at DESC LIMIT 1")
+        .map_err(|e| e.to_string())?;
+
+    let window_info_data: WindowInfoData = stmt
+        .query_row([], |row| {
+            let created_at_str: String = row.get(5)?;
+            let created_at = convert_date_str_to_utc(&created_at_str);
+            match created_at {
+                Ok(dt) => Ok(WindowInfoData {
+                    title: row.get(0)?,
+                    process_name: row.get(1)?,
+                    pid: row.get(2)?,
+                    screenshot_path: row.get(3)?,
+                    llm_summary: row.get(4)?,
+                    created_at: dt,
+                }),
+                Err(_) => Err(rusqlite::Error::InvalidColumnType(
+                    5,
+                    "created_at".to_string(),
+                    rusqlite::types::Type::Text,
+                )),
+            }
+        })
+        .map_err(|e| {
+            if e.to_string().contains("no rows returned") {
+                "No window info entries found in database".to_string()
+            } else {
+                e.to_string()
+            }
+        })?;
 
     Ok(window_info_data)
 }

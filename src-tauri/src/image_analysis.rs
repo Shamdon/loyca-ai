@@ -8,7 +8,7 @@ pub async fn analyze_image(image_id: i64, prompt: Option<String>) -> Result<Stri
     formated_prompt.push_str(" Don't forget to use <think> and <intention> tags separately.");
 
     let global_config = sql::get_config()?;
-    let window_info = sql::get_window_info(image_id)?;
+    let window_info = sql::get_window_info_by_id(image_id)?;
 
     match window_info.screenshot_path {
         Some(path) => {
