@@ -59,7 +59,7 @@
         await invoke("create_avatar_window");
 
         const unlistenChunk = await listen<string>(
-            "analysis-chunk",
+            "call-chunk",
             async (event) => {
                 analysisResult += event.payload;
                 await invoke("send_message_to_avatar", {
@@ -68,7 +68,7 @@
             },
         );
 
-        const unlistenComplete = await listen("analysis-complete", async () => {
+        const unlistenComplete = await listen("call-complete", async () => {
             await invoke("send_message_to_avatar", { message: analysisResult });
             isAnalyzing = false;
         });

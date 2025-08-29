@@ -164,7 +164,7 @@ async fn call_model(
 
                 if data == "[DONE]" {
                     app_handle
-                        .emit("analysis-complete", ())
+                        .emit("call-complete", ())
                         .map_err(|e| format!("Failed to emit completion event: {}", e))?;
                     return Ok("Stream completed.".to_string());
                 }
@@ -176,7 +176,7 @@ async fn call_model(
                             if let Some(content) = &choice.delta.content {
                                 // Emit the content piece to the frontend.
                                 app_handle
-                                    .emit("analysis-chunk", content.clone())
+                                    .emit("call-chunk", content.clone())
                                     .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
                             }
                         }
@@ -191,7 +191,7 @@ async fn call_model(
 
         // If the loop finishes without receiving "[DONE]", we still signal completion.
         app_handle
-            .emit("analysis-complete", ())
+            .emit("call-complete", ())
             .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
         Ok("Stream finished.".to_string())
     } else {
