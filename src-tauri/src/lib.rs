@@ -222,7 +222,7 @@ async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
     let x_position = screen.display_info.width as f64 - avatar_width - margin;
     let y_position = screen.display_info.height as f64 - avatar_height - margin;
 
-    WebviewWindowBuilder::new(&app_handle, "avatar", WebviewUrl::App("avatar.html".into()))
+    WebviewWindowBuilder::new(&app_handle, "avatar", WebviewUrl::App("/avatar".into()))
         .title("Avatar")
         .inner_size(avatar_width, avatar_height)
         .position(x_position, y_position)
