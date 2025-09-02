@@ -50,8 +50,9 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
             title: window_info.title,
             process_name: window_info.process_name,
             pid: window_info.pid,
-            screenshot_path: Some(data_url.clone()),
-            llm_summary: None,
+            screenshot_url: Some(data_url.clone()),
+            llm_description: None,
+            llm_user_intention: None,
             created_at: chrono::Utc::now(),
         }) {
             Ok(id) => {
@@ -60,17 +61,19 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    let llm_response = image_analysis::analyze_image(id, None).await;
+                    let llm_response = image_analysis::analyze_image(None).await;
 
                     match llm_response {
                         Ok(summary) => {
                             #[cfg(debug_assertions)]
                             println!("LLM response: {}", summary);
 
-                            if let Some(user_intention) =
-                                utils::extract_xml_tag_content(&summary, "intention")
-                            {
-                                let _ = sql::update_llm_summary(id, &user_intention);
+                            if let (Some(description), Some(user_intention)) = (
+                                utils::extract_xml_tag_content(&summary, "description"),
+                                utils::extract_xml_tag_content(&summary, "intention"),
+                            ) {
+                                let _ =
+                                    sql::update_llm_window_info(id, &description, &user_intention);
                             }
                         }
                         Err(e) => {

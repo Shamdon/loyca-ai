@@ -1,16 +1,34 @@
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql};
 
-pub async fn analyze_image(image_id: i64, prompt: Option<String>) -> Result<String, String> {
-    let mut messages = prompts::get_few_shot_messages()?;
-
+pub async fn analyze_image(prompt: Option<String>) -> Result<String, String> {
     let mut formated_prompt = prompt.unwrap_or("What is the user trying to do?".to_string());
-    formated_prompt.push_str(" Don't forget to use <think> and <intention> tags separately.");
+    formated_prompt.push_str(" Don't forget to use <description> and <intention> tags separately.");
 
     let global_config = sql::get_config()?;
-    let window_info = sql::get_window_info_by_id(image_id)?;
 
-    match window_info.screenshot_path {
+    let two_latest_window_info = sql::get_latest_two_window_info()?;
+
+    let mut is_same_window = false;
+
+    if two_latest_window_info.len() > 1 {
+        let latest_window_info = &two_latest_window_info[0];
+        let previous_window_info = &two_latest_window_info[1];
+        is_same_window = latest_window_info.pid == previous_window_info.pid;
+    }
+
+    let window_info = two_latest_window_info[0].clone();
+
+    let mut messages = if is_same_window {
+        #[cfg(debug_assertions)]
+        println!("Debug: Same window detected - using history instead of few-shot");
+
+        prompts::user_intention::get_history_messages(window_info.pid)?
+    } else {
+        prompts::user_intention::get_few_shot_messages()?
+    };
+
+    match window_info.screenshot_url {
         Some(path) => {
             messages.push(Message {
                 role: "user".to_string(),

@@ -44,8 +44,9 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             title TEXT NOT NULL,
             process_name TEXT NOT NULL,
             pid INTEGER NOT NULL,
-            screenshot_path TEXT,
-            llm_summary TEXT,
+            screenshot_url TEXT,
+            llm_description TEXT,
+            llm_user_intention TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )",
         (),
@@ -158,7 +159,7 @@ fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Er
  *  title: "Title",
  *  process_name: "Process",
  *  pid: 123,
- *  screenshot_path: "path/to/screenshot.png"
+ *  screenshot_url: "path/to/screenshot.png"
  * })
  */
 pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
@@ -169,17 +170,21 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
     let conn = conn_mutex.lock().unwrap();
 
     conn.execute(
-        "INSERT INTO windows_info (title, process_name, pid, screenshot_path) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![&window.title, &window.process_name, &window.pid, &window.screenshot_path],
+        "INSERT INTO windows_info (title, process_name, pid, screenshot_url) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![&window.title, &window.process_name, &window.pid, &window.screenshot_url],
     )?;
     let id = conn.last_insert_rowid();
     Ok(id)
 }
 
 /* Update the LLM summary for a given window ID
- * Example: update_llm_summary(123, "New summary")
+ * Example: update_llm_user_intention(123, "New summary")
  */
-pub fn update_llm_summary(id: i64, summary: &str) -> Result<(), DataError> {
+pub fn update_llm_window_info(
+    id: i64,
+    description: &str,
+    intention: &str,
+) -> Result<(), DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -187,8 +192,8 @@ pub fn update_llm_summary(id: i64, summary: &str) -> Result<(), DataError> {
     let conn = conn_mutex.lock().unwrap();
 
     conn.execute(
-        "UPDATE windows_info SET llm_summary = ? WHERE id = ?",
-        rusqlite::params![summary, id],
+        "UPDATE windows_info SET llm_description = ?, llm_user_intention = ? WHERE id = ?",
+        rusqlite::params![description, intention, id],
     )?;
 
     Ok(())
@@ -229,20 +234,21 @@ pub fn get_window_info_by_id(id: i64) -> Result<WindowInfoData, DataError> {
     let conn = conn_mutex.lock().unwrap();
 
     let mut stmt = conn.prepare(
-        "SELECT title, process_name, pid, screenshot_path, llm_summary, created_at
+        "SELECT title, process_name, pid, screenshot_url, llm_description, llm_user_intention, created_at
          FROM windows_info
          WHERE id = ?",
     )?;
 
     let window_info_data: WindowInfoData = stmt.query_row([id], |row| {
-        let created_at_str: String = row.get(5)?;
+        let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
             pid: row.get(2)?,
-            screenshot_path: row.get(3)?,
-            llm_summary: row.get(4)?,
+            screenshot_url: row.get(3)?,
+            llm_description: row.get(4)?,
+            llm_user_intention: row.get(5)?,
             created_at,
         })
     })?;
@@ -252,7 +258,7 @@ pub fn get_window_info_by_id(id: i64) -> Result<WindowInfoData, DataError> {
 /* Get WindowInfoData from a given window ID
  * Example: get_window_info_by_pid(123)
  */
-pub fn get_window_info_by_pid(pid: i64) -> Result<Vec<WindowInfoData>, DataError> {
+pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -260,20 +266,21 @@ pub fn get_window_info_by_pid(pid: i64) -> Result<Vec<WindowInfoData>, DataError
     let conn = conn_mutex.lock().unwrap();
 
     let mut stmt = conn.prepare(
-        "SELECT title, process_name, pid, screenshot_path, llm_summary, created_at
+        "SELECT title, process_name, pid, screenshot_url, llm_description, llm_user_intention, created_at
          FROM windows_info
          WHERE pid = ?",
     )?;
 
     let window_info_data_iter = stmt.query_map([pid], |row| {
-        let created_at_str: String = row.get(5)?;
+        let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
             pid: row.get(2)?,
-            screenshot_path: row.get(3)?,
-            llm_summary: row.get(4)?,
+            screenshot_url: row.get(3)?,
+            llm_description: row.get(4)?,
+            llm_user_intention: row.get(5)?,
             created_at,
         })
     })?;
@@ -289,7 +296,7 @@ pub fn get_window_info_by_pid(pid: i64) -> Result<Vec<WindowInfoData>, DataError
 /* Get the latest WindowInfoData entry (most recently added)
  * Example: get_latest_window_info()
  */
-pub fn get_latest_window_info() -> Result<WindowInfoData, DataError> {
+pub fn get_latest_two_window_info() -> Result<Vec<WindowInfoData>, DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -297,23 +304,29 @@ pub fn get_latest_window_info() -> Result<WindowInfoData, DataError> {
     let conn = conn_mutex.lock().unwrap();
 
     let mut stmt = conn.prepare(
-        "SELECT title, process_name, pid, screenshot_path, llm_summary, created_at
+        "SELECT title, process_name, pid, screenshot_url, llm_description, llm_user_intention, created_at
          FROM windows_info
-         ORDER BY created_at DESC LIMIT 1",
+         ORDER BY created_at DESC LIMIT 2",
     )?;
 
-    let window_info_data: WindowInfoData = stmt.query_row([], |row| {
-        let created_at_str: String = row.get(5)?;
+    let window_info_data_iter = stmt.query_map([], |row| {
+        let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
             pid: row.get(2)?,
-            screenshot_path: row.get(3)?,
-            llm_summary: row.get(4)?,
+            screenshot_url: row.get(3)?,
+            llm_description: row.get(4)?,
+            llm_user_intention: row.get(5)?,
             created_at,
         })
     })?;
+
+    let mut window_info_data = Vec::new();
+    for window_info in window_info_data_iter {
+        window_info_data.push(window_info?);
+    }
 
     Ok(window_info_data)
 }

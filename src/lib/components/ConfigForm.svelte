@@ -83,14 +83,6 @@
                 oninput={(e) =>
                     debouncedSetConfig("model", e.currentTarget.value)}
             />
-            <p class="text-sm text-muted-foreground">
-                Get models from <a
-                    href="https://openrouter.ai/models"
-                    target="_blank"
-                    class="font-medium text-primary underline-offset-4 hover:underline"
-                    >OpenRouter.ai</a
-                >
-            </p>
         </div>
 
         <div class="grid w-full items-center gap-1.5">

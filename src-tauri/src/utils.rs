@@ -60,5 +60,5 @@ pub fn extract_xml_tag_content(xml_string: &str, tag_name: &str) -> Option<Strin
     let content_slice = &xml_string[content_start..];
     let end_pos = content_slice.find(&closing_tag)?;
 
-    Some(content_slice[..end_pos].to_string())
+    Some(content_slice[..end_pos].trim().to_string())
 }
