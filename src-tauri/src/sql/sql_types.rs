@@ -1,15 +1,40 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct AppData {
+    pub pid: u32,
+    pub focus_time: u32,
+    pub cumulative_focus_time: u32,
+    #[serde(default = "chrono::Utc::now")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    #[serde(default = "chrono::Utc::now")]
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+    #[serde(default)]
+    pub llm_summary: Option<String>,
+    #[serde(default)]
+    pub llm_classification: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct WindowInfoData {
+    pub app_pid: u32,
     pub title: String,
     pub process_name: String,
-    pub pid: u32,
+    pub focus_time: i64,
     pub screenshot_url: Option<String>,
     #[serde(default)]
     pub llm_description: Option<String>,
     #[serde(default)]
     pub llm_user_intention: Option<String>,
+    #[serde(default = "chrono::Utc::now")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct AppTransitionData {
+    pub from_pid: u32,
+    pub to_pid: u32,
+    pub duration_since_last: u32,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
 }

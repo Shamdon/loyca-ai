@@ -16,7 +16,7 @@
         model: "qwen/qwen2.5-vl-7b",
     });
     let customPrompt = $state("Tell me a joke");
-    let screenshotDelay = $state(10); // seconds
+    let screenshotDelay = $state(2); // seconds
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
     let analysisResult = $state("");

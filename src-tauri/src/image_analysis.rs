@@ -7,14 +7,14 @@ pub async fn analyze_image(prompt: Option<String>) -> Result<String, String> {
 
     let global_config = sql::get_config()?;
 
-    let two_latest_window_info = sql::get_latest_two_window_info()?;
+    let two_latest_window_info = sql::get_latest_n_window_info(2)?;
 
     let mut is_same_window = false;
 
     if two_latest_window_info.len() > 1 {
         let latest_window_info = &two_latest_window_info[0];
         let previous_window_info = &two_latest_window_info[1];
-        is_same_window = latest_window_info.pid == previous_window_info.pid;
+        is_same_window = latest_window_info.app_pid == previous_window_info.app_pid;
     }
 
     let window_info = two_latest_window_info[0].clone();
@@ -23,7 +23,7 @@ pub async fn analyze_image(prompt: Option<String>) -> Result<String, String> {
         #[cfg(debug_assertions)]
         println!("Debug: Same window detected - using history instead of few-shot");
 
-        prompts::user_intention::get_history_messages(window_info.pid)?
+        prompts::user_intention::get_history_messages(window_info.app_pid)?
     } else {
         prompts::user_intention::get_few_shot_messages()?
     };

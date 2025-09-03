@@ -8,6 +8,8 @@ pub enum DataError {
     NotFound,
     #[error("Invalid key: '{0}'")]
     InvalidKey(String),
+    #[error("Invalid PID: {0}")]
+    InvalidPid(i32),
 }
 
 impl From<std::sync::Mutex<rusqlite::Connection>> for DataError {

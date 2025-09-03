@@ -38,16 +38,46 @@ pub fn init(app: &App) -> Result<(), DataError> {
 }
 
 fn setup_database(conn: &Connection) -> Result<(), DataError> {
+    // enable foreign key support
+    conn.execute("PRAGMA foreign_keys = ON", ())?;
+
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS apps (
+            pid INTEGER PRIMARY KEY NOT NULL,
+            focus_time INTEGER NOT NULL,
+            cumulative_focus_time INTEGER NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            llm_summary TEXT,
+            llm_classification TEXT
+        )",
+        (),
+    )?;
+
     conn.execute(
         "CREATE TABLE IF NOT EXISTS windows_info (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
+            app_pid INTEGER NOT NULL,
             title TEXT NOT NULL,
             process_name TEXT NOT NULL,
-            pid INTEGER NOT NULL,
             screenshot_url TEXT,
             llm_description TEXT,
             llm_user_intention TEXT,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (app_pid) REFERENCES apps(pid)
+        )",
+        (),
+    )?;
+
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS app_transitions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            from_pid INTEGER NOT NULL,
+            to_pid INTEGER NOT NULL,
+            duration_since_last INTEGER,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (from_pid) REFERENCES apps(pid),
+            FOREIGN KEY (to_pid) REFERENCES apps(pid)
         )",
         (),
     )?;
@@ -163,6 +193,10 @@ fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Er
  * })
  */
 pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
+    if window.app_pid == 0 {
+        return Err(DataError::InvalidPid(0));
+    }
+
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -170,8 +204,74 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
     let conn = conn_mutex.lock().unwrap();
 
     conn.execute(
-        "INSERT INTO windows_info (title, process_name, pid, screenshot_url) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![&window.title, &window.process_name, &window.pid, &window.screenshot_url],
+        "INSERT INTO apps (pid, focus_time, cumulative_focus_time)
+        VALUES (?1, ?2, ?3) ON CONFLICT(pid) DO NOTHING",
+        rusqlite::params![&window.app_pid, 0, 0],
+    )?;
+
+    let prev_window_info = get_latest_window_info(&conn);
+    match prev_window_info {
+        Ok(prev_window) => {
+            let prev_pid = prev_window.app_pid;
+            let time_delta = (window.created_at.timestamp_millis()
+                - prev_window.created_at.timestamp_millis())
+                / 1000;
+            if prev_pid == window.app_pid {
+                conn.execute(
+                    "UPDATE apps
+                     SET
+                        focus_time = focus_time + ?1,
+                        cumulative_focus_time = cumulative_focus_time + ?1,
+                        updated_at = datetime('now')
+                     WHERE pid = ?2",
+                    rusqlite::params![time_delta, &window.app_pid],
+                )?;
+            } else {
+                // transition to new app
+
+                conn.execute(
+                    "
+                    INSERT INTO app_transitions (from_pid, to_pid, duration_since_last)
+                    VALUES (?1, ?2, ?3)",
+                    rusqlite::params![
+                        prev_window.app_pid,
+                        &window.app_pid,
+                        time_delta + &prev_window.focus_time
+                    ],
+                )?;
+
+                conn.execute(
+                    "UPDATE apps
+                     SET
+                        focus_time = 0,
+                        cumulative_focus_time = cumulative_focus_time + ?1,
+                        updated_at = datetime('now')
+                     WHERE pid = ?2",
+                    rusqlite::params![time_delta, &prev_window.app_pid],
+                )?;
+
+                conn.execute(
+                    "UPDATE apps
+                     SET
+                        focus_time = 0,
+                        updated_at = datetime('now')
+                     WHERE pid = ?1",
+                    rusqlite::params![&window.app_pid],
+                )?;
+
+                #[cfg(debug_assertions)]
+                println!(
+                    "Transition from {} to {}",
+                    prev_window.app_pid, window.app_pid
+                );
+            }
+        }
+        Err(_) => {}
+    }
+
+    conn.execute(
+        "INSERT INTO windows_info (title, process_name, app_pid, screenshot_url) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![&window.title, &window.process_name, &window.app_pid, &window.screenshot_url],
     )?;
     let id = conn.last_insert_rowid();
     Ok(id)
@@ -220,39 +320,17 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
         rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
     )?;
 
-    Ok(())
-}
-
-/* Get WindowInfoData from a given window ID
- * Example: get_window_info_by_id(123)
- */
-pub fn get_window_info_by_id(id: i64) -> Result<WindowInfoData, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
-
-    let mut stmt = conn.prepare(
-        "SELECT title, process_name, pid, screenshot_url, llm_description, llm_user_intention, created_at
-         FROM windows_info
-         WHERE id = ?",
+    conn.execute(
+        "DELETE FROM apps WHERE created_at < ?",
+        rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
     )?;
 
-    let window_info_data: WindowInfoData = stmt.query_row([id], |row| {
-        let created_at_str: String = row.get(6)?;
-        let created_at = convert_date_str_to_utc(&created_at_str)?;
-        Ok(WindowInfoData {
-            title: row.get(0)?,
-            process_name: row.get(1)?,
-            pid: row.get(2)?,
-            screenshot_url: row.get(3)?,
-            llm_description: row.get(4)?,
-            llm_user_intention: row.get(5)?,
-            created_at,
-        })
-    })?;
-    Ok(window_info_data)
+    conn.execute(
+        "DELETE FROM app_transitions WHERE created_at < ?",
+        rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
+    )?;
+
+    Ok(())
 }
 
 /* Get WindowInfoData from a given window ID
@@ -266,9 +344,18 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
     let conn = conn_mutex.lock().unwrap();
 
     let mut stmt = conn.prepare(
-        "SELECT title, process_name, pid, screenshot_url, llm_description, llm_user_intention, created_at
-         FROM windows_info
-         WHERE pid = ?",
+        "SELECT
+            title,
+            process_name,
+            app_pid,
+            screenshot_url,
+            llm_description,
+            llm_user_intention,
+            wi.created_at,
+            a.focus_time
+         FROM windows_info wi
+         JOIN apps a ON wi.app_pid = a.pid
+         WHERE app_pid = ?",
     )?;
 
     let window_info_data_iter = stmt.query_map([pid], |row| {
@@ -277,11 +364,12 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
-            pid: row.get(2)?,
+            app_pid: row.get(2)?,
             screenshot_url: row.get(3)?,
             llm_description: row.get(4)?,
             llm_user_intention: row.get(5)?,
             created_at,
+            focus_time: row.get(7)?,
         })
     })?;
 
@@ -296,30 +384,43 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
 /* Get the latest WindowInfoData entry (most recently added)
  * Example: get_latest_window_info()
  */
-pub fn get_latest_two_window_info() -> Result<Vec<WindowInfoData>, DataError> {
+pub fn get_latest_n_window_info(n: u32) -> Result<Vec<WindowInfoData>, DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
         .unwrap();
     let conn = conn_mutex.lock().unwrap();
 
+    #[cfg(debug_assertions)]
+    println!("Fetching latest {} window info", n);
+
     let mut stmt = conn.prepare(
-        "SELECT title, process_name, pid, screenshot_url, llm_description, llm_user_intention, created_at
-         FROM windows_info
-         ORDER BY created_at DESC LIMIT 2",
+        "SELECT
+            title,
+            process_name,
+            app_pid,
+            screenshot_url,
+            llm_description,
+            llm_user_intention,
+            wi.created_at,
+            a.focus_time
+         FROM windows_info wi
+         JOIN apps a ON wi.app_pid = a.pid
+         ORDER BY wi.created_at DESC LIMIT ?",
     )?;
 
-    let window_info_data_iter = stmt.query_map([], |row| {
+    let window_info_data_iter = stmt.query_map([n], |row| {
         let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
-            pid: row.get(2)?,
+            app_pid: row.get(2)?,
             screenshot_url: row.get(3)?,
             llm_description: row.get(4)?,
             llm_user_intention: row.get(5)?,
             created_at,
+            focus_time: row.get(7)?,
         })
     })?;
 
@@ -327,6 +428,43 @@ pub fn get_latest_two_window_info() -> Result<Vec<WindowInfoData>, DataError> {
     for window_info in window_info_data_iter {
         window_info_data.push(window_info?);
     }
+
+    Ok(window_info_data)
+}
+
+pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataError> {
+    #[cfg(debug_assertions)]
+    println!("Fetching latest window info");
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            title,
+            process_name,
+            app_pid,
+            screenshot_url,
+            llm_description,
+            llm_user_intention,
+            wi.created_at,
+            a.focus_time
+         FROM windows_info wi
+         JOIN apps a ON wi.app_pid = a.pid
+         ORDER BY wi.created_at DESC LIMIT 1",
+    )?;
+
+    let window_info_data = stmt.query_row([], |row| {
+        let created_at_str: String = row.get(6)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        Ok(WindowInfoData {
+            title: row.get(0)?,
+            process_name: row.get(1)?,
+            app_pid: row.get(2)?,
+            screenshot_url: row.get(3)?,
+            llm_description: row.get(4)?,
+            llm_user_intention: row.get(5)?,
+            created_at,
+            focus_time: row.get(7)?,
+        })
+    })?;
 
     Ok(window_info_data)
 }

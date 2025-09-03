@@ -49,8 +49,9 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
         match sql::add_window_info(sql::sql_types::WindowInfoData {
             title: window_info.title,
             process_name: window_info.process_name,
-            pid: window_info.pid,
+            app_pid: window_info.pid,
             screenshot_url: Some(data_url.clone()),
+            focus_time: 0,
             llm_description: None,
             llm_user_intention: None,
             created_at: chrono::Utc::now(),
@@ -83,7 +84,13 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
                     }
                 });
             }
-            Err(e) => return Err(format!("Failed to add window info: {}", e)),
+
+            Err(e) => {
+                #[cfg(debug_assertions)]
+                println!("Failed to add window info: {}", e);
+
+                return Err(format!("Failed to add window info: {}", e));
+            }
         }
     }
 
