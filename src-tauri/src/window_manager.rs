@@ -594,14 +594,14 @@ pub mod linux {
 
         // Try to get detailed info from various sources based on desktop environment
         if desktop_env == "gnome" {
-            // For GNOME, try WindowsExt first as it's most reliable
+            // For GNOME, try Windows first as it's most reliable
             #[cfg(debug_assertions)]
             eprintln!("Debug: Trying GNOME Windows extension...");
-            if let Some(window_info_result) = get_gnome_windowsext_info() {
+            if let Some(window_info_result) = get_gnome_windows_ext_info() {
                 return Ok(window_info_result);
             } else {
                 #[cfg(debug_assertions)]
-                eprintln!("Debug: WindowsExt failed, trying fallback GNOME methods...");
+                eprintln!("Debug: Windows Extension failed, trying fallback GNOME methods...");
                 if let Some((title, class)) = get_gnome_window_info() {
                     window_info.title = title;
                     window_info.process_name = class;
@@ -638,9 +638,9 @@ pub mod linux {
             eprintln!("Debug: Hyprland detection successful");
             window_info.title = title;
             window_info.process_name = class;
-        } else if let Some(fallback_window_info) = get_gnome_windowsext_info() {
+        } else if let Some(fallback_window_info) = get_gnome_windows_ext_info() {
             #[cfg(debug_assertions)]
-            eprintln!("Debug: GNOME WindowsExt fallback successful");
+            eprintln!("Debug: GNOME Windows Extension fallback successful");
             window_info = fallback_window_info;
             // Try to get better process name from PID if class is generic
             if window_info.process_name == "Unknown" || window_info.process_name.is_empty() {
@@ -787,8 +787,8 @@ pub mod linux {
     }
 
     fn get_gnome_window_info() -> Option<(String, String)> {
-        // Try WindowsExt extension first (requires installation)
-        if let Some(window_info) = get_gnome_windowsext_info() {
+        // Try Windows extension first (requires installation)
+        if let Some(window_info) = get_gnome_windows_ext_info() {
             return Some((window_info.title, window_info.process_name));
         }
 
@@ -812,7 +812,7 @@ pub mod linux {
         None
     }
 
-    fn get_gnome_windowsext_info() -> Option<WindowInfo> {
+    fn get_gnome_windows_ext_info() -> Option<WindowInfo> {
         // Get windows list using Windows extension
         let output = Command::new("gdbus")
             .args([
@@ -830,18 +830,29 @@ pub mod linux {
 
         let output_str = String::from_utf8(output.stdout).ok()?;
 
-        // First, extract the JSON string from the D-Bus variant format
-        let json_str = if output_str.starts_with("(\"") && output_str.ends_with("\",)") {
-            // Remove the D-Bus variant wrapper: ("...") -> ...
-            let content = &output_str[2..output_str.len() - 3];
-            // Unescape the JSON string
-            content.replace("\\\"", "\"")
-        } else {
-            // Fallback: try to find JSON array directly
-            let json_start = output_str.find('[')?;
-            let json_end = output_str.rfind(']')? + 1;
-            output_str[json_start..json_end].to_string()
+        // Find the start and end of the JSON array within the gdbus output.
+        let json_start = match output_str.find('[') {
+            Some(start) => start,
+            None => {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: Could not find start of JSON array '[' in gdbus output.");
+                return None;
+            }
         };
+        let json_end = match output_str.rfind(']') {
+            Some(end) => end + 1, // Include the closing bracket
+            None => {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: Could not find end of JSON array ']' in gdbus output.");
+                return None;
+            }
+        };
+
+        // Extract the raw JSON substring.
+        let raw_json_slice = &output_str[json_start..json_end];
+
+        // Unescape characters for valid JSON. gdbus escapes quotes and backslashes.
+        let json_str = raw_json_slice.replace("\\\"", "\"").replace("\\\\", "\\");
 
         // Parse JSON array
         let windows: Vec<serde_json::Value> = match serde_json::from_str(&json_str) {
