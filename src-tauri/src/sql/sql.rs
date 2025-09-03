@@ -7,6 +7,7 @@ use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
 use std::sync::Mutex;
+use std::fs;
 use tauri::{App, Manager};
 
 // A thread-safe, lazily-initialized database connection singleton.
@@ -19,6 +20,8 @@ pub fn init(app: &App) -> Result<(), DataError> {
 
     // Get the path to the app's data directory
     let app_data_dir = app.path().app_data_dir().unwrap();
+    fs::create_dir_all(&app_data_dir).unwrap();
+
     let db_path = app_data_dir.join("sqlite.db");
 
     #[cfg(debug_assertions)]

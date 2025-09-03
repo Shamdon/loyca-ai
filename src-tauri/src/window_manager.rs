@@ -1,6 +1,5 @@
 use crate::types::WindowInfo;
 use screenshots::{image::RgbaImage, Screen};
-use std::ffi::CString;
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -9,18 +8,13 @@ mod windows {
     use std::mem;
     use std::os::windows::ffi::OsStringExt;
     use std::ptr;
-    use winapi::ctypes::c_void;
-    use winapi::shared::minwindef::{BOOL, DWORD, FALSE, LPARAM, TRUE};
-    use winapi::shared::windef::{HDC, HGDIOBJ, HWND, RECT};
+    use winapi::shared::minwindef::{DWORD, FALSE};
+    use winapi::shared::windef::{RECT};
     use winapi::um::processthreadsapi::OpenProcess;
     use winapi::um::psapi::GetModuleBaseNameW;
-    use winapi::um::wingdi::{
-        BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, DeleteDC, DeleteObject, GetDIBits,
-        SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, SRCCOPY,
-    };
     use winapi::um::winuser::{
-        GetDC, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-        ReleaseDC,
+        GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
+
     };
 
     pub fn get_active_window_info() -> Result<WindowInfo, String> {
@@ -77,110 +71,6 @@ mod windows {
                 width: (rect.right - rect.left) as u32,
                 height: (rect.bottom - rect.top) as u32,
             })
-        }
-    }
-
-    pub fn capture_active_window() -> Result<RgbaImage, String> {
-        unsafe {
-            let hwnd = GetForegroundWindow();
-            if hwnd.is_null() {
-                return Err("No active window found".to_string());
-            }
-
-            let mut rect: RECT = mem::zeroed();
-            if GetWindowRect(hwnd, &mut rect) == 0 {
-                return Err("Failed to get window rect".to_string());
-            }
-
-            let width = (rect.right - rect.left) as u32;
-            let height = (rect.bottom - rect.top) as u32;
-
-            if width == 0 || height == 0 {
-                return Err("Window has zero dimensions".to_string());
-            }
-
-            let hdc_screen = GetDC(ptr::null_mut());
-            if hdc_screen.is_null() {
-                return Err("Failed to get screen DC".to_string());
-            }
-
-            let hdc_mem = CreateCompatibleDC(hdc_screen);
-            if hdc_mem.is_null() {
-                ReleaseDC(ptr::null_mut(), hdc_screen);
-                return Err("Failed to create compatible DC".to_string());
-            }
-
-            let hbmp = CreateCompatibleBitmap(hdc_screen, width as i32, height as i32);
-            if hbmp.is_null() {
-                DeleteDC(hdc_mem);
-                ReleaseDC(ptr::null_mut(), hdc_screen);
-                return Err("Failed to create compatible bitmap".to_string());
-            }
-
-            let old_bmp = SelectObject(hdc_mem, hbmp as HGDIOBJ);
-
-            // Copy the window content
-            if BitBlt(
-                hdc_mem,
-                0,
-                0,
-                width as i32,
-                height as i32,
-                hdc_screen,
-                rect.left,
-                rect.top,
-                SRCCOPY,
-            ) == 0
-            {
-                SelectObject(hdc_mem, old_bmp);
-                DeleteObject(hbmp as HGDIOBJ);
-                DeleteDC(hdc_mem);
-                ReleaseDC(ptr::null_mut(), hdc_screen);
-                return Err("Failed to copy window content".to_string());
-            }
-
-            // Get bitmap data
-            let mut bmp_info: BITMAPINFO = mem::zeroed();
-            bmp_info.bmiHeader.biSize = mem::size_of::<BITMAPINFOHEADER>() as DWORD;
-            bmp_info.bmiHeader.biWidth = width as i32;
-            bmp_info.bmiHeader.biHeight = -(height as i32); // Negative for top-down DIB
-            bmp_info.bmiHeader.biPlanes = 1;
-            bmp_info.bmiHeader.biBitCount = 32;
-            bmp_info.bmiHeader.biCompression = BI_RGB;
-
-            let mut buffer = vec![0u8; (width * height * 4) as usize];
-
-            if GetDIBits(
-                hdc_mem,
-                hbmp,
-                0,
-                height,
-                buffer.as_mut_ptr() as *mut c_void,
-                &mut bmp_info,
-                DIB_RGB_COLORS,
-            ) == 0
-            {
-                SelectObject(hdc_mem, old_bmp);
-                DeleteObject(hbmp as HGDIOBJ);
-                DeleteDC(hdc_mem);
-                ReleaseDC(ptr::null_mut(), hdc_screen);
-                return Err("Failed to get bitmap data".to_string());
-            }
-
-            // Cleanup
-            SelectObject(hdc_mem, old_bmp);
-            DeleteObject(hbmp as HGDIOBJ);
-            DeleteDC(hdc_mem);
-            ReleaseDC(ptr::null_mut(), hdc_screen);
-
-            // Convert BGRA to RGBA
-            for chunk in buffer.chunks_mut(4) {
-                chunk.swap(0, 2); // Swap B and R
-            }
-
-            // Create image
-            ImageBuffer::from_raw(width, height, buffer)
-                .ok_or_else(|| "Failed to create image buffer".to_string())
         }
     }
 }

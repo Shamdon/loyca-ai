@@ -274,6 +274,7 @@ async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
         .always_on_top(true)
         .skip_taskbar(true)
         .transparent(true)
+        .shadow(false)
         .build()
         .map_err(|e| format!("Failed to create avatar window: {}", e))?;
     Ok(())
