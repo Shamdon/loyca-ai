@@ -60,7 +60,7 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             app_pid INTEGER NOT NULL,
             title TEXT NOT NULL,
             process_name TEXT NOT NULL,
-            screenshot_url TEXT,
+            screenshot_data BLOB,
             llm_description TEXT,
             llm_user_intention TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -269,10 +269,17 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
         Err(_) => {}
     }
 
+    let screenshot_data = window
+        .screenshot_url
+        .as_ref()
+        .filter(|url| !url.is_empty())
+        .and_then(|url| crate::utils::compress_string(url).ok());
+
     conn.execute(
-        "INSERT INTO windows_info (title, process_name, app_pid, screenshot_url) VALUES (?1, ?2, ?3, ?4)",
-        rusqlite::params![&window.title, &window.process_name, &window.app_pid, &window.screenshot_url],
+        "INSERT INTO windows_info (title, process_name, app_pid, screenshot_data) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![&window.title, &window.process_name, &window.app_pid, &screenshot_data],
     )?;
+
     let id = conn.last_insert_rowid();
     Ok(id)
 }
@@ -348,7 +355,7 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             title,
             process_name,
             app_pid,
-            screenshot_url,
+            screenshot_data,
             llm_description,
             llm_user_intention,
             wi.created_at,
@@ -361,11 +368,14 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
     let window_info_data_iter = stmt.query_map([pid], |row| {
         let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let screenshot_data: Vec<u8> = row.get(3)?;
+        let screenshot_url: String =
+            crate::utils::decompress_string(&screenshot_data).unwrap_or("".to_string());
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
             app_pid: row.get(2)?,
-            screenshot_url: row.get(3)?,
+            screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
             llm_user_intention: row.get(5)?,
             created_at,
@@ -399,7 +409,7 @@ pub fn get_latest_n_window_info(n: u32) -> Result<Vec<WindowInfoData>, DataError
             title,
             process_name,
             app_pid,
-            screenshot_url,
+            screenshot_data,
             llm_description,
             llm_user_intention,
             wi.created_at,
@@ -412,11 +422,14 @@ pub fn get_latest_n_window_info(n: u32) -> Result<Vec<WindowInfoData>, DataError
     let window_info_data_iter = stmt.query_map([n], |row| {
         let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let screenshot_data: Vec<u8> = row.get(3)?;
+        let screenshot_url: String =
+            crate::utils::decompress_string(&screenshot_data).unwrap_or("".to_string());
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
             app_pid: row.get(2)?,
-            screenshot_url: row.get(3)?,
+            screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
             llm_user_intention: row.get(5)?,
             created_at,
@@ -441,7 +454,7 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
             title,
             process_name,
             app_pid,
-            screenshot_url,
+            screenshot_data,
             llm_description,
             llm_user_intention,
             wi.created_at,
@@ -454,11 +467,14 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
     let window_info_data = stmt.query_row([], |row| {
         let created_at_str: String = row.get(6)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let screenshot_data: Vec<u8> = row.get(3)?;
+        let screenshot_url: String =
+            crate::utils::decompress_string(&screenshot_data).unwrap_or("".to_string());
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
             app_pid: row.get(2)?,
-            screenshot_url: row.get(3)?,
+            screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
             llm_user_intention: row.get(5)?,
             created_at,

@@ -14,6 +14,36 @@ mod window_manager;
 use types::*;
 
 #[tauri::command]
+async fn get_window_info() -> Result<String, String> {
+    let window_info = window_manager::get_active_window_info()
+        .map_err(|e| format!("Failed to get active window info: {}", e))?;
+
+    match sql::add_window_info(sql::sql_types::WindowInfoData {
+        title: window_info.title,
+        process_name: window_info.process_name,
+        app_pid: window_info.pid,
+        screenshot_url: None,
+        focus_time: 0,
+        llm_description: None,
+        llm_user_intention: None,
+        created_at: chrono::Utc::now(),
+    }) {
+        Ok(id) => {
+            #[cfg(debug_assertions)]
+            println!("Added window info with ID: {}", id);
+            Ok(id.to_string())
+        }
+
+        Err(e) => {
+            #[cfg(debug_assertions)]
+            println!("Failed to add window info: {}", e);
+
+            return Err(format!("Failed to add window info: {}", e));
+        }
+    }
+}
+
+#[tauri::command]
 async fn take_screenshot(screen_type: String) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
@@ -332,6 +362,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             call_model,
+            get_window_info,
             take_screenshot,
             create_avatar_window,
             send_message_to_avatar,

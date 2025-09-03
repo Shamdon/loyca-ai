@@ -1,6 +1,9 @@
 use base64::{engine::general_purpose, Engine as _};
+use flate2::write::{GzDecoder, GzEncoder};
+use flate2::Compression;
 use screenshots::image::{self, DynamicImage, GenericImageView, ImageBuffer, ImageFormat, Rgba};
 use std::fs;
+use std::io::prelude::*;
 use std::io::Cursor;
 
 /// Converts an image to a data URL with automatic resizing and JPEG compression.
@@ -61,4 +64,28 @@ pub fn extract_xml_tag_content(xml_string: &str, tag_name: &str) -> Option<Strin
     let end_pos = content_slice.find(&closing_tag)?;
 
     Some(content_slice[..end_pos].trim().to_string())
+}
+
+/// Compresses a string using gzip compression
+pub fn compress_string(data: &str) -> Result<Vec<u8>, String> {
+    let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+    encoder
+        .write_all(data.as_bytes())
+        .map_err(|e| format!("Failed to write to compressor: {}", e))?;
+    encoder
+        .finish()
+        .map_err(|e| format!("Failed to compress data: {}", e))
+}
+
+/// Decompresses a gzip-compressed byte array back to a string
+pub fn decompress_string(compressed_data: &[u8]) -> Result<String, String> {
+    let mut decoder = GzDecoder::new(Vec::new());
+    decoder
+        .write_all(compressed_data)
+        .map_err(|e| format!("Failed to write to decompressor: {}", e))?;
+    let decompressed = decoder
+        .finish()
+        .map_err(|e| format!("Failed to decompress data: {}", e))?;
+    String::from_utf8(decompressed)
+        .map_err(|e| format!("Failed to convert decompressed data to string: {}", e))
 }
