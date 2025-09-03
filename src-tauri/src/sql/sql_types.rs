@@ -45,4 +45,6 @@ pub struct GlobalConfig {
     pub base_url: String,
     pub model: String,
     pub provider: String,
+    pub auto_screenshot: String,
+    pub screenshot_delay: String,
 }

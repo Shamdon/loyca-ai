@@ -13,4 +13,6 @@ export interface GlobalConfig {
   base_url: string;
   model: string;
   provider: string;
+  auto_screenshot: string | boolean;
+  screenshot_delay: string | number;
 }

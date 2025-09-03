@@ -11,19 +11,18 @@
     // State Management (Svelte 5 Runes)
     let globalConfig = $state<GlobalConfig>({
         api_key: "NONE",
-        base_url: "http://127.0.0.1:1234",
-        provider: "openai-compatible",
-        model: "qwen/qwen2.5-vl-7b",
+        base_url: "https://openrouter.ai/api",
+        provider: "openrouter",
+        model: "baidu/ernie-4.5-vl-28b-a3b",
+        auto_screenshot: false,
+        screenshot_delay: 5,
     });
     let customPrompt = $state("Tell me a joke");
-    let screenshotDelay = $state(2); // seconds
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
     let analysisResult = $state("");
     let isAnalyzing = $state(false);
     let error = $state("");
-    let screenshotMode = $state<"manual" | "auto-analyze">("manual");
-    let autoScreenshotEnabled = $state(false);
     let lastWindowInfo = $state<WindowInfo | null>(null);
     let autoScreenshotInterval = $state<number | null>(null);
 
@@ -112,9 +111,6 @@
                 screenType: type,
             });
             selectedImagePath = `Screenshot (${type})`;
-            if (screenshotMode === "auto-analyze") {
-                await callModel(true);
-            }
         } catch (err) {
             error = `Failed to take ${type} screenshot: ${err}`;
         }
@@ -129,10 +125,10 @@
 
     // Toggles and manages the automatic screenshot interval
     function toggleAutoScreenshot() {
-        if (autoScreenshotEnabled) {
+        if (globalConfig.auto_screenshot) {
             autoScreenshotInterval = setInterval(
                 () => takeScreenshot("window"),
-                screenshotDelay * 1000,
+                globalConfig.screenshot_delay * 1000,
             );
         } else if (autoScreenshotInterval) {
             clearInterval(autoScreenshotInterval);
@@ -164,14 +160,9 @@
 
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
         <div class="space-y-6">
-            <ConfigForm
-                bind:globalConfig
-                {debouncedSetConfig}
-                bind:customPrompt
-            />
+            <ConfigForm bind:globalConfig {debouncedSetConfig} />
             <ActionPanel
-                bind:screenshotMode
-                bind:autoScreenshotEnabled
+                bind:customPrompt
                 {isAnalyzing}
                 hasContent={!!(selectedImagePath || analysisResult || error)}
                 onTakeScreenshot={(mode) => takeScreenshot(mode)}

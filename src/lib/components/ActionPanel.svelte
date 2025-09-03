@@ -3,8 +3,9 @@
     import { Button } from "$lib/components/ui/button";
     import * as Card from "$lib/components/ui/card";
     import * as Select from "$lib/components/ui/select";
+    import { Input } from "$lib/components/ui/input";
     import { Label } from "$lib/components/ui/label";
-    import { Switch } from "$lib/components/ui/switch";
+
     import {
         Camera,
         Monitor,
@@ -14,16 +15,15 @@
     } from "lucide-svelte";
 
     let {
-        screenshotMode = $bindable(),
-        autoScreenshotEnabled = $bindable(),
+        customPrompt = $bindable(),
+
         isAnalyzing,
         hasContent = $bindable(),
         onTakeScreenshot,
         onAnalyze,
         onClear,
     } = $props<{
-        screenshotMode: "manual" | "auto-analyze";
-        autoScreenshotEnabled: boolean;
+        customPrompt: string;
         isAnalyzing: boolean;
         hasContent: boolean;
         onTakeScreenshot: (mode: "fullscreen" | "window") => void;
@@ -58,34 +58,17 @@
                 Active Window
             </Button>
         </div>
-
-        <div class="space-y-1.5">
-            <Label for="screenshot-mode">Analysis Mode</Label>
-            <Select.Root type="single" bind:value={screenshotMode}>
-                <Select.Trigger id="screenshot-mode">
-                    {screenshotMode === "manual"
-                        ? "Manual Analysis"
-                        : "Auto-Analyze on Capture"}
-                </Select.Trigger>
-                <Select.Content>
-                    <Select.Item value="manual">Manual Analysis</Select.Item>
-                    <Select.Item value="auto-analyze"
-                        >Auto-Analyze on Capture</Select.Item
-                    >
-                </Select.Content>
-            </Select.Root>
-        </div>
-
-        <div class="flex items-center space-x-2 rounded-lg border p-4">
-            <Switch id="auto-screenshot" bind:checked={autoScreenshotEnabled} />
-            <Label for="auto-screenshot" class="flex flex-col">
-                <span>Auto-Screenshot</span>
-                <span class="font-normal text-muted-foreground"
-                    >Automatically capture active window.</span
-                >
-            </Label>
+        <div class="grid w-full items-center gap-1.5">
+            <Label for="prompt">Custom Prompt (optional)</Label>
+            <Input
+                id="prompt"
+                type="text"
+                placeholder="e.g., What is in this image?"
+                bind:value={customPrompt}
+            />
         </div>
     </Card.Content>
+
     <Card.Footer class="flex justify-between">
         <Button onclick={() => onAnalyze()} disabled={isAnalyzing}>
             <Sparkles class="mr-2 h-4 w-4" />

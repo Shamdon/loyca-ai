@@ -131,11 +131,29 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         )
         .unwrap_or_default();
 
+    let auto_screenshot = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = 'auto_screenshot'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap_or_default();
+
+    let screenshot_delay = conn
+        .query_row(
+            "SELECT value FROM config WHERE key = 'screenshot_delay'",
+            [],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap_or_default();
+
     Ok(GlobalConfig {
         api_key,
         base_url,
         model,
         provider,
+        auto_screenshot,
+        screenshot_delay,
     })
 }
 
@@ -143,10 +161,10 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
 pub fn set_config_value(key: &str, value: &str) -> Result<(), DataError> {
     // Validate that the key is a valid GlobalConfig attribute
     match key {
-        "api_key" | "base_url" | "model" | "provider" => {}
+        "api_key" | "base_url" | "model" | "provider" | "auto_screenshot" | "screenshot_delay" => {}
         _ => {
             return Err(DataError::InvalidKey(format!(
-                "Invalid config key '{}'. Valid keys are: api_key, base_url, model, provider",
+                "Invalid config key '{}'. Valid keys are: api_key, base_url, model, provider, auto_screenshot, screenshot_delay",
                 key
             )))
         }

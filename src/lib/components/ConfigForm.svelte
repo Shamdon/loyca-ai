@@ -1,19 +1,17 @@
 <script lang="ts">
     import type { GlobalConfig } from "$lib/types";
-    import { Input } from "$lib/components/ui/input";
     import { Label } from "$lib/components/ui/label";
+    import { Input } from "$lib/components/ui/input";
     import * as Card from "$lib/components/ui/card";
     import * as Select from "$lib/components/ui/select";
+    import { Slider } from "$lib/components/ui/slider";
+    import { Switch } from "$lib/components/ui/switch";
 
-    let {
-        globalConfig = $bindable(),
-        debouncedSetConfig,
-        customPrompt = $bindable(),
-    } = $props<{
-        globalConfig: GlobalConfig;
-        debouncedSetConfig: (key: string, value: string) => void;
-        customPrompt: string;
-    }>();
+    let { globalConfig = $bindable<GlobalConfig>(), debouncedSetConfig } =
+        $props<{
+            globalConfig: GlobalConfig;
+            debouncedSetConfig: (key: string, value: string) => void;
+        }>();
 </script>
 
 <Card.Root>
@@ -85,14 +83,43 @@
             />
         </div>
 
-        <div class="grid w-full items-center gap-1.5">
-            <Label for="prompt">Custom Prompt (optional)</Label>
-            <Input
-                id="prompt"
-                type="text"
-                placeholder="e.g., What is in this image?"
-                bind:value={customPrompt}
-            />
+        <div
+            class="flex flex-row items-center justify-center space-x-2 rounded-lg border p-4"
+        >
+            <div class="flex">
+                <Switch
+                    id="auto-screenshot"
+                    bind:checked={globalConfig.auto_screenshot}
+                    onCheckedChange={(checked) =>
+                        debouncedSetConfig("auto_screenshot", String(checked))}
+                />
+                <Label for="auto-screenshot" class="flex flex-col">
+                    <span>Auto-Screenshot</span>
+                    <span class="font-normal text-muted-foreground"
+                        >Automatically capture active window.</span
+                    >
+                </Label>
+            </div>
+            <div class="flex gap-x-2">
+                <div class="flex flex-col w-20 items-center">
+                    <Slider
+                        type="single"
+                        bind:value={globalConfig.screenshot_delay}
+                        min={1}
+                        max={20}
+                        step={1}
+                        onValueChange={(value) =>
+                            debouncedSetConfig(
+                                "screenshot_delay",
+                                String(value),
+                            )}
+                    />
+                    {globalConfig.screenshot_delay}
+                </div>
+                <Label for="screenshot-delay" class="flex flex-col">
+                    <span>Screenshot Delay</span>
+                </Label>
+            </div>
         </div>
     </Card.Content>
 </Card.Root>

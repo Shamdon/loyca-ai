@@ -16,6 +16,7 @@ export function debounce<T extends (...args: any[]) => void>(
 
 export async function getAndLoadConfig(globalConfig: GlobalConfig) {
   const sqlGlobalConfig = await invoke<GlobalConfig>("get_global_config");
+  console.log({ sqlGlobalConfig });
 
   if (sqlGlobalConfig.api_key) {
     globalConfig.api_key = sqlGlobalConfig.api_key;
@@ -28,6 +29,12 @@ export async function getAndLoadConfig(globalConfig: GlobalConfig) {
   }
   if (sqlGlobalConfig.model) {
     globalConfig.model = sqlGlobalConfig.model;
+  }
+  if (sqlGlobalConfig.auto_screenshot) {
+    globalConfig.auto_screenshot = sqlGlobalConfig.auto_screenshot === "true";
+  }
+  if (sqlGlobalConfig.screenshot_delay) {
+    globalConfig.screenshot_delay = Number(sqlGlobalConfig.screenshot_delay);
   }
 }
 
