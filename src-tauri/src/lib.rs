@@ -55,27 +55,28 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
         return Err("No screens found".to_string());
     }
 
-    let image = match screen_type.as_str() {
+    let (image, window_info_opt) = match screen_type.as_str() {
         "fullscreen" => {
             let screen = &screens[0]; // Use primary screen
-            screen
+            let image = screen
                 .capture()
-                .map_err(|e| format!("Failed to capture screen: {}", e))?
+                .map_err(|e| format!("Failed to capture screen: {}", e))?;
+            (image, None)
         }
         "window" => {
             // Capture the active window
-            window_manager::capture_active_window()
-                .map_err(|e| format!("Failed to capture active window: {}", e))?
+            let image = window_manager::capture_active_window()
+                .map_err(|e| format!("Failed to capture active window: {}", e))?;
+            let window_info = window_manager::get_active_window_info()
+                .map_err(|e| format!("Failed to get active window info: {}", e))?;
+            (image, Some(window_info))
         }
         _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
     };
 
     let data_url = utils::image_to_url(image)?;
 
-    if screen_type.as_str() == "window" {
-        let window_info = window_manager::get_active_window_info()
-            .map_err(|e| format!("Failed to get active window info: {}", e))?;
-
+    if let Some(window_info) = window_info_opt {
         match sql::add_window_info(sql::sql_types::WindowInfoData {
             title: window_info.title,
             process_name: window_info.process_name,

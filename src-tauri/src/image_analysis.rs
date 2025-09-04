@@ -2,12 +2,9 @@ use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql};
 
 pub async fn analyze_image(prompt: Option<String>) -> Result<String, String> {
-    let mut formated_prompt = prompt.unwrap_or("What is the user trying to do?".to_string());
-    formated_prompt.push_str(" Don't forget to use <description> and <intention> tags separately.");
-
     let global_config = sql::get_config()?;
 
-    let two_latest_window_info = sql::get_latest_n_window_info(2)?;
+    let two_latest_window_info = sql::get_latest_n_window_info_with_screenshots(2)?;
 
     let mut is_same_window = false;
 
@@ -23,10 +20,17 @@ pub async fn analyze_image(prompt: Option<String>) -> Result<String, String> {
         #[cfg(debug_assertions)]
         println!("Debug: Same window detected - using history instead of few-shot");
 
-        prompts::user_intention::get_history_messages(window_info.app_pid)?
+        prompts::user_intention::get_few_shot_messages()?
+        // prompts::user_intention::get_history_messages(window_info.app_pid)?
     } else {
         prompts::user_intention::get_few_shot_messages()?
     };
+
+    let mut formated_prompt = format!(
+        "This application whose process name is \"{}\" has the following title: \"{}\"",
+        window_info.process_name, window_info.title
+    );
+    formated_prompt.push_str(" What is the user trying to do? Don't forget to use <description> and <intention> tags separately.");
 
     match window_info.screenshot_url {
         Some(path) => {

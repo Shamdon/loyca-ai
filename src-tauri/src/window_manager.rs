@@ -9,12 +9,11 @@ mod windows {
     use std::os::windows::ffi::OsStringExt;
     use std::ptr;
     use winapi::shared::minwindef::{DWORD, FALSE};
-    use winapi::shared::windef::{RECT};
+    use winapi::shared::windef::RECT;
     use winapi::um::processthreadsapi::OpenProcess;
     use winapi::um::psapi::GetModuleBaseNameW;
     use winapi::um::winuser::{
         GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
-
     };
 
     pub fn get_active_window_info() -> Result<WindowInfo, String> {
@@ -211,7 +210,7 @@ mod macos {
 pub mod linux {
     use super::*;
     use std::env;
-    use std::ffi::CStr;
+    use std::ffi::{CStr, CString};
     use std::mem;
     use std::process::Command;
     use std::ptr;

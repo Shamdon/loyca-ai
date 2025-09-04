@@ -27,7 +27,7 @@ pub fn get_few_shot_messages() -> Result<Vec<Message>, String> {
         content: vec![
             Content {
                 content_type: "text".to_string(),
-                text: Some("What is the user trying to do? The application has the following title \"loyca-ai - Zed editor\"".to_string()),
+                text: Some("This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". What is the user trying to do?".to_string()),
                 image_url: None,
             },
             Content {
@@ -47,7 +47,7 @@ pub fn get_few_shot_messages() -> Result<Vec<Message>, String> {
             text: Some(r#"<description>
 The screenshot shows a Rust project inside Zed editor. The user has opened a file sql.rs within the src-tauri/src/sql directory. The code is setting up a SQLite database connection for a Tauri app. The implementation uses OnceCell<Mutex<Connection>> to create a thread-safe, lazily-initialized singleton database connection. The init function initializes the database: it checks if the connection is already set, retrieves the app's data directory, opens a SQLite database file (sqlite.db), sets up tables via setup_database, and stores the connection in the static DB. This suggests the user is working on integrating SQLite persistence in a Tauri desktop app, ensuring safe global access to the connection.
 </description>
-<intention>Implementing a thread-safe, lazily-initialized SQLite database connection for a Tauri desktop application in Rust.</intention>"#.to_string()),
+<intention>Implementing a thread-safe, lazily-initialized SQLite database connection for a Tauri desktop application in Rust using Zed editor.</intention>"#.to_string()),
             image_url: None,
         }],
     });
@@ -58,7 +58,7 @@ The screenshot shows a Rust project inside Zed editor. The user has opened a fil
         content: vec![
             Content {
                 content_type: "text".to_string(),
-                text: Some("What is the user trying to do? The user has been in this application with title \"Reddit - Browser\" for more than 10 minutes.".to_string()),
+                text: Some("This application whose process name is \"zen\" has the following title: \"Reddit - Zen Browser\". What is the user trying to do?".to_string()),
                 image_url: None,
             },
             Content {

@@ -6,8 +6,8 @@ use crate::{
 use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
-use std::sync::Mutex;
 use std::fs;
+use std::sync::Mutex;
 use tauri::{App, Manager};
 
 // A thread-safe, lazily-initialized database connection singleton.
@@ -339,23 +339,25 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
 
     let date = Utc::now().timestamp() - seconds;
     let date_time = Utc.timestamp_opt(date as i64, 0).unwrap();
+    let date_time_str = date_time.format("%Y-%m-%d %H:%M:%S").to_string();
 
     #[cfg(debug_assertions)]
     println!("Deleting windows info older than {}", date_time);
 
     conn.execute(
         "DELETE FROM windows_info WHERE created_at < ?",
-        rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
-    )?;
-
-    conn.execute(
-        "DELETE FROM apps WHERE created_at < ?",
-        rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
+        rusqlite::params![date_time_str],
     )?;
 
     conn.execute(
         "DELETE FROM app_transitions WHERE created_at < ?",
-        rusqlite::params![date_time.format("%Y-%m-%d %H:%M:%S").to_string()],
+        rusqlite::params![date_time_str],
+    )?;
+
+    // apps must be deleted after windows_info and app_transitions
+    conn.execute(
+        "DELETE FROM apps WHERE created_at < ?",
+        rusqlite::params![date_time_str],
     )?;
 
     Ok(())
@@ -412,10 +414,10 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
     Ok(window_info_data)
 }
 
-/* Get the latest WindowInfoData entry (most recently added)
- * Example: get_latest_window_info()
+/* Get the latest n WindowInfoData entry with screenshots (most recently added)
+ * Example: get_latest_n_window_info_with_screenshots(2)
  */
-pub fn get_latest_n_window_info(n: u32) -> Result<Vec<WindowInfoData>, DataError> {
+pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInfoData>, DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -437,6 +439,7 @@ pub fn get_latest_n_window_info(n: u32) -> Result<Vec<WindowInfoData>, DataError
             a.focus_time
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
+         WHERE wi.screenshot_data IS NOT NULL
          ORDER BY wi.created_at DESC LIMIT ?",
     )?;
 
