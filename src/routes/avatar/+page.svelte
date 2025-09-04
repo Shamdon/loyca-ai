@@ -2,10 +2,10 @@
     import { onMount } from "svelte";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
-    import { openUrl } from "@tauri-apps/plugin-opener";
-    import hljs from "highlight.js";
-    import { Marked } from "marked";
-    import { markedHighlight } from "marked-highlight";
+    import {
+        messageProcessor,
+        MessageProcessor,
+    } from "$lib/utils/messageProcessor";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
 
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -26,9 +26,6 @@
         height: AVATAR_SIZE + WINDOW_PADDING * 2,
     };
     const CHAT_CLOUD_BOTTOM_OFFSET = AVATAR_SIZE + WINDOW_PADDING + GAP;
-
-    // Import marked and highlight.js dynamically
-    let marked: any = null;
 
     // --- Logic for updating window size (REFACTORED) ---
     const updateWindowSize = () => {
@@ -54,64 +51,9 @@
 
     const showMessage = (message: string) => {
         lastMessage = message;
-        let processedMessage = message;
 
-        const thinkTagStart = processedMessage.indexOf("<think>");
-        const thinkTagEnd = processedMessage.indexOf("</think>");
-
-        if (thinkTagStart !== -1) {
-            const beforeThink = processedMessage.substring(0, thinkTagStart);
-            let afterThink = "";
-            let thinkContent = "";
-
-            if (thinkTagEnd > thinkTagStart) {
-                thinkContent = processedMessage.substring(
-                    thinkTagStart + "<think>".length,
-                    thinkTagEnd,
-                );
-                afterThink = processedMessage.substring(
-                    thinkTagEnd + "</think>".length,
-                );
-            } else {
-                thinkContent = processedMessage.substring(
-                    thinkTagStart + "<think>".length,
-                );
-            }
-
-            const sanitizedThinkContent = thinkContent
-                .replace(/&/g, "&amp;")
-                .replace(/</g, "&lt;")
-                .replace(/>/g, "&gt;");
-
-            const thinkHtml = `<div class="thinking-container">
-                <details>
-                    <summary>💡 Thinking...</summary>
-                    <div class="thinking-content">${sanitizedThinkContent.trim()}</div>
-                </details>
-            </div>`;
-
-            processedMessage =
-                beforeThink + "\n\n" + thinkHtml + "\n\n" + afterThink;
-        }
-
-        if (messageContent && marked) {
-            messageContent.innerHTML = marked.parse(processedMessage);
-
-            // Handle external links
-            const links = messageContent.querySelectorAll("a[href]");
-            links.forEach((link) => {
-                link.addEventListener("click", (e) => {
-                    e.preventDefault();
-                    const href = link.getAttribute("href");
-                    if (
-                        href &&
-                        (href.startsWith("http://") ||
-                            href.startsWith("https://"))
-                    ) {
-                        openUrl(href);
-                    }
-                });
-            });
+        if (messageContent) {
+            messageProcessor.renderToElement(message, messageContent);
         }
 
         if (chatCloud) {
@@ -175,52 +117,9 @@
             isAnalyzing = false;
         });
 
-        const initializeComponents = async () => {
-            try {
-                marked = new Marked(
-                    markedHighlight({
-                        emptyLangClass: "hljs",
-                        langPrefix: "hljs language-",
-                        highlight(code: string, lang: string) {
-                            const language = hljs.getLanguage(lang)
-                                ? lang
-                                : "plaintext";
-                            return hljs.highlight(code, { language }).value;
-                        },
-                    }),
-                );
-
-                // Configure marked to handle line breaks
-                marked.setOptions({
-                    breaks: true,
-                    gfm: true,
-                });
-
-                const demoMessage = `# Welcome! 👋
-
-Click my avatar to hide or show \`this\` message.
-
-<think>
-Here's a breakdown of the plan:
-1. Greet the user.
-2. Explain how to use the interface.
-3. Provide a code example.
-4. Show off the new "thinking" feature.
-</think>
-You can find a link [here](https://tauri.app).
-
-\`\`\`python
-for i in range(10):
-    print(i)
-\`\`\`
-`;
-                showMessage(demoMessage);
-            } catch (error) {
-                console.error("Failed to load dependencies:", error);
-            }
-        };
-
-        initializeComponents();
+        // Show demo message
+        const demoMessage = MessageProcessor.createDemoMessage();
+        showMessage(demoMessage);
 
         // return () => {
         //     if (unlisten) {
