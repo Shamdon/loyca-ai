@@ -7,7 +7,6 @@
     import { Marked } from "marked";
     import { markedHighlight } from "marked-highlight";
 
-    // State variables using Svelte 5 runes
     let chatCloud = $state<HTMLDivElement | null>(null);
     let messageContent = $state<HTMLDivElement | null>(null);
     let messageTimestamp = $state<HTMLDivElement | null>(null);
@@ -18,22 +17,28 @@
     );
     let isMessageVisible = $state(false);
 
-    // Constants for sizing
-    const AVATAR_HEIGHT = 80;
-    const PADDING = 100;
-    const DEFAULT_WINDOW_SIZE = { width: 120, height: 120 };
+    const AVATAR_SIZE = 80;
+    const WINDOW_PADDING = 20; // Padding from the edge of the window to the content
+    const GAP = 8; // Gap between avatar and chat cloud
+    const DEFAULT_WINDOW_SIZE = {
+        width: AVATAR_SIZE + WINDOW_PADDING * 2,
+        height: AVATAR_SIZE + WINDOW_PADDING * 2,
+    };
+    const CHAT_CLOUD_BOTTOM_OFFSET = AVATAR_SIZE + WINDOW_PADDING + GAP;
 
     // Import marked and highlight.js dynamically
     let marked: any = null;
 
+    // --- Logic for updating window size (REFACTORED) ---
     const updateWindowSize = () => {
         requestAnimationFrame(() => {
             let newWidth: number, newHeight: number;
 
             if (isMessageVisible && chatCloud) {
                 const cloudRect = chatCloud.getBoundingClientRect();
-                newWidth = cloudRect.width + PADDING;
-                newHeight = cloudRect.height + AVATAR_HEIGHT + PADDING;
+                newWidth = cloudRect.width + WINDOW_PADDING * 2;
+                newHeight =
+                    cloudRect.height + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
             } else {
                 newWidth = DEFAULT_WINDOW_SIZE.width;
                 newHeight = DEFAULT_WINDOW_SIZE.height;
@@ -79,11 +84,11 @@
                 .replace(/>/g, "&gt;");
 
             const thinkHtml = `<div class="thinking-container">
-				<details>
-					<summary>💡 Thinking...</summary>
-					<div class="thinking-content">${sanitizedThinkContent.trim()}</div>
-				</details>
-			</div>`;
+                <details>
+                    <summary>💡 Thinking...</summary>
+                    <div class="thinking-content">${sanitizedThinkContent.trim()}</div>
+                </details>
+            </div>`;
 
             processedMessage =
                 beforeThink + "\n\n" + thinkHtml + "\n\n" + afterThink;
@@ -150,7 +155,6 @@
     onMount(() => {
         let unlisten: (() => void) | undefined;
 
-        // Load marked and highlight.js
         const initializeComponents = async () => {
             try {
                 marked = new Marked(
@@ -166,13 +170,11 @@
                     }),
                 );
 
-                // Listen for chat messages
                 unlisten = await listen("chat-message", (event: any) => {
                     const { message, timestamp } = event.payload;
                     showMessage(message, timestamp);
                 });
 
-                // Demo message
                 const demoMessage = `# Welcome! 👋
 
 Click my avatar to hide or show \`this\` message.
@@ -191,7 +193,6 @@ for i in range(10):
     print(i)
 \`\`\`
 `;
-
                 showMessage(demoMessage, Date.now());
             } catch (error) {
                 console.error("Failed to load dependencies:", error);
@@ -200,17 +201,11 @@ for i in range(10):
 
         initializeComponents();
 
-        // Cleanup
         return () => {
             if (unlisten) {
                 unlisten();
             }
         };
-    });
-
-    $effect(() => {
-        console.log("Effect triggered");
-        $inspect(messageContent);
     });
 </script>
 
@@ -224,12 +219,12 @@ for i in range(10):
 </svelte:head>
 
 <div
-    class="w-screen h-screen bg-transparent overflow-hidden cursor-grab select-none relative font-sans active:cursor-grabbing"
+    class="w-screen h-screen bg-transparent overflow-hidden cursor-grab select-none relative font-sans active:cursor-grabbing p-5"
     data-tauri-drag-region
 >
     <div
         bind:this={avatarContainer}
-        class="absolute bottom-5 left-1/2 transform -translate-x-1/2 w-[70px] h-[70px] rounded-full overflow-hidden transition-all duration-300 ease-out bg-gradient-to-br from-indigo-400 to-purple-500 hover:-translate-y-0.5 active:translate-y-0"
+        class="absolute bottom-5 right-5 w-[80px] h-[80px] rounded-full overflow-hidden transition-all duration-300 ease-out bg-gradient-to-br from-indigo-400 to-purple-500"
         onclick={toggleMessage}
         role="button"
         tabindex="0"
@@ -237,7 +232,7 @@ for i in range(10):
         data-tauri-drag-region
     >
         <img
-            src="https://i.pravatar.cc/70"
+            src="https://i.pravatar.cc/80"
             alt="AI Assistant Avatar"
             class="w-full h-full object-cover pointer-events-none rounded-full"
         />
@@ -245,7 +240,8 @@ for i in range(10):
 
     <div
         bind:this={chatCloud}
-        class="chat-cloud fixed bg-white/95 backdrop-blur-xl rounded border border-black/10 p-5 overflow-y-auto min-w-[280px] max-w-[450px] max-h-60 invisible opacity-0 z-[1000] bottom-[110px] left-1/2 transformtext-sm text-gray-700 leading-relaxed"
+        class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded border border-black/10 p-5 overflow-y-auto min-w-[400px] max-w-[600px] max-h-[600px] invisible opacity-0 z-[1000] right-5 text-sm text-gray-700 leading-relaxed transform-origin-bottom-right"
+        style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
         data-tauri-drag-region
     >
         <div bind:this={messageContent} class="message-content"></div>
@@ -332,23 +328,23 @@ for i in range(10):
     @keyframes slideInUp {
         from {
             opacity: 0;
-            transform: translateX(-50%) translateY(20px) scale(0.95);
+            transform: translateY(20px) scale(0.95);
         }
         to {
             opacity: 1;
-            transform: translateX(-50%) translateY(0) scale(1);
+            transform: translateY(0) scale(1);
         }
     }
 
     @keyframes slideOutUp {
         from {
             opacity: 1;
-            transform: translateX(-50%) translateY(0) scale(1);
+            transform: translateY(0) scale(1);
         }
         to {
             opacity: 0;
             visibility: hidden;
-            transform: translateX(-50%) translateY(20px) scale(0.95);
+            transform: translateY(20px) scale(0.95);
         }
     }
 </style>

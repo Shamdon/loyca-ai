@@ -258,7 +258,7 @@ async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
     let screen = screens.first().ok_or("No screens found")?;
 
     let avatar_width = 200.0;
-    let avatar_height = 120.0;
+    let avatar_height = 250.0;
     let margin = 20.0;
 
     // bottom right corner
@@ -284,35 +284,28 @@ async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
 fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Result<(), String> {
     let scale_factor = window.scale_factor().map_err(|e| e.to_string())?;
 
-    // Get the window's current size and position with explicit type annotations.
+    let current_pos = window
+        .outer_position()
+        .map_err(|e| e.to_string())?
+        .to_logical::<f64>(scale_factor);
+
     let current_size = window
         .inner_size()
         .map_err(|e| e.to_string())?
         .to_logical::<f64>(scale_factor);
 
-    let current_position = window
-        .outer_position()
-        .map_err(|e| e.to_string())?
-        .to_logical::<f64>(scale_factor);
+    let right_edge = current_pos.x + current_size.width;
+    let bottom_edge = current_pos.y + current_size.height;
 
-    // Calculate the change in height and width.
-    let delta_h = current_size.height - height;
-    let delta_w = current_size.width - width;
-
-    // Calculate the new top-left position.
-    let new_position = tauri::LogicalPosition {
-        x: current_position.x + (delta_w / 2.0),
-        y: current_position.y + delta_h,
+    let new_pos = tauri::LogicalPosition {
+        x: right_edge - width,
+        y: bottom_edge - height,
     };
 
-    // Define the new size.
     let new_size = tauri::LogicalSize { width, height };
 
-    // Apply the new size AND the new position.
     window.set_size(new_size).map_err(|e| e.to_string())?;
-    window
-        .set_position(new_position)
-        .map_err(|e| e.to_string())?;
+    window.set_position(new_pos).map_err(|e| e.to_string())?;
 
     Ok(())
 }
