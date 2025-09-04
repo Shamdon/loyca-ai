@@ -114,12 +114,8 @@
 
 <main class="container mx-auto max-w-4xl space-y-8 p-4 md:p-8">
     <div class="text-center">
-        <h1 class="text-4xl font-bold tracking-tight text-primary">
-            AI Image Analyzer
-        </h1>
-        <p class="mt-2 text-lg text-muted-foreground">
-            Get AI-powered descriptions of your screen using multimodal LLMs.
-        </p>
+        <h1 class="text-4xl font-bold tracking-tight text-primary">Loyca.ai</h1>
+        <p class="mt-2 text-lg text-muted-foreground">Your AI companion</p>
     </div>
 
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
