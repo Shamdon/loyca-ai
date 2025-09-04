@@ -312,18 +312,6 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 }
 
 #[tauri::command]
-async fn send_message_to_avatar(app_handle: AppHandle, message: String) -> Result<(), String> {
-    let timestamp = chrono::Utc::now().format("%Y-%m-%d %H:%M:%S").to_string();
-    let chat_message = AvatarChatMessage { message, timestamp };
-
-    app_handle
-        .emit("chat-message", &chat_message)
-        .map_err(|e| format!("Failed to emit message to avatar window: {}", e))?;
-
-    Ok(())
-}
-
-#[tauri::command]
 async fn get_active_window_info() -> Result<WindowInfo, String> {
     window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))
@@ -360,7 +348,6 @@ pub fn run() {
             get_window_info,
             take_screenshot,
             create_avatar_window,
-            send_message_to_avatar,
             resize_avatar_window,
             get_active_window_info,
             // sql

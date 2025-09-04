@@ -4,26 +4,19 @@
     import * as Alert from "$lib/components/ui/alert";
     import { Terminal } from "lucide-svelte";
 
-    let {
-        error,
-        analysisResult,
-        selectedImagePreview,
-        selectedImagePath,
-        lastWindowInfo,
-    } = $props<{
-        error: string;
-        analysisResult: string;
-        selectedImagePreview: string;
-        selectedImagePath: string;
-        lastWindowInfo: WindowInfo | null;
-    }>();
+    let { error, selectedImagePreview, selectedImagePath, lastWindowInfo } =
+        $props<{
+            error: string;
+            selectedImagePreview: string;
+            selectedImagePath: string;
+            lastWindowInfo: WindowInfo | null;
+        }>();
 </script>
 
 <Card.Root class="min-h-[300px]">
     <Card.Header>
         <Card.Title>Result</Card.Title>
-        <Card.Description
-            >The captured image and AI analysis will appear here.</Card.Description
+        <Card.Description>The captured image will appear here.</Card.Description
         >
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -50,25 +43,6 @@
                         </p>
                     {/if}
                 </div>
-            </div>
-        {/if}
-
-        {#if analysisResult}
-            <div>
-                <h3 class="mb-2 font-semibold">AI Analysis Result:</h3>
-                <div
-                    class="prose prose-sm dark:prose-invert max-w-none whitespace-pre-wrap rounded-md border bg-muted p-4"
-                >
-                    {analysisResult}
-                </div>
-            </div>
-        {/if}
-
-        {#if !selectedImagePreview && !analysisResult && !error}
-            <div
-                class="flex h-48 items-center justify-center rounded-lg border-2 border-dashed text-muted-foreground"
-            >
-                <p>Your results will be displayed here</p>
             </div>
         {/if}
     </Card.Content>

@@ -14,21 +14,8 @@
         AppWindow,
     } from "lucide-svelte";
 
-    let {
-        customPrompt = $bindable(),
-
-        isAnalyzing,
-        hasContent = $bindable(),
-        onTakeScreenshot,
-        onAnalyze,
-        onClear,
-    } = $props<{
-        customPrompt: string;
-        isAnalyzing: boolean;
-        hasContent: boolean;
+    let { onTakeScreenshot } = $props<{
         onTakeScreenshot: (mode: "fullscreen" | "window") => void;
-        onAnalyze: () => void;
-        onClear: () => void;
     }>();
 </script>
 
@@ -58,27 +45,5 @@
                 Active Window
             </Button>
         </div>
-        <div class="grid w-full items-center gap-1.5">
-            <Label for="prompt">Custom Prompt (optional)</Label>
-            <Input
-                id="prompt"
-                type="text"
-                placeholder="e.g., What is in this image?"
-                bind:value={customPrompt}
-            />
-        </div>
     </Card.Content>
-
-    <Card.Footer class="flex justify-between">
-        <Button onclick={() => onAnalyze()} disabled={isAnalyzing}>
-            <Sparkles class="mr-2 h-4 w-4" />
-            {isAnalyzing ? "Analyzing Image" : "Call Model"}
-        </Button>
-        {#if hasContent}
-            <Button variant="destructive" onclick={() => onClear()}>
-                <Trash2 class="mr-2 h-4 w-4" />
-                Clear
-            </Button>
-        {/if}
-    </Card.Footer>
 </Card.Root>

@@ -57,48 +57,12 @@
         await getAndLoadConfig(globalConfig);
         await invoke("create_avatar_window");
 
-        const unlistenChunk = await listen<string>(
-            "call-chunk",
-            async (event) => {
-                analysisResult += event.payload;
-                await invoke("send_message_to_avatar", {
-                    message: analysisResult,
-                });
-            },
-        );
-
-        const unlistenComplete = await listen("call-complete", async () => {
-            await invoke("send_message_to_avatar", { message: analysisResult });
-            isAnalyzing = false;
-        });
-
         // // Cleanup listeners on component destroy
         // return () => {
         //     unlistenChunk();
         //     unlistenComplete();
         // };
     });
-
-    // Core Functions
-    async function callModel(stream: boolean) {
-        isAnalyzing = true;
-        error = "";
-        analysisResult = "";
-
-        try {
-            const result = await invoke<string>("call_model", {
-                prompt: customPrompt.trim() || "Tell me a joke",
-                stream,
-            });
-            if (!stream) {
-                analysisResult = result;
-            }
-        } catch (err) {
-            error = `Analysis failed: ${err}`;
-        } finally {
-            isAnalyzing = false;
-        }
-    }
 
     async function takeScreenshot(type: "fullscreen" | "window") {
         try {
@@ -128,7 +92,7 @@
         if (globalConfig.auto_screenshot) {
             autoScreenshotInterval = setInterval(
                 () => takeScreenshot("window"),
-                globalConfig.screenshot_delay * 1000,
+                Number(globalConfig.screenshot_delay) * 1000,
             );
         } else if (autoScreenshotInterval) {
             clearInterval(autoScreenshotInterval);
@@ -161,20 +125,12 @@
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
         <div class="space-y-6">
             <ConfigForm bind:globalConfig {debouncedSetConfig} />
-            <ActionPanel
-                bind:customPrompt
-                {isAnalyzing}
-                hasContent={!!(selectedImagePath || analysisResult || error)}
-                onTakeScreenshot={(mode) => takeScreenshot(mode)}
-                onAnalyze={() => callModel(true)}
-                onClear={clearResults}
-            />
+            <ActionPanel onTakeScreenshot={(mode) => takeScreenshot(mode)} />
         </div>
 
         <div class="lg:sticky lg:top-8">
             <ResultDisplay
                 {error}
-                {analysisResult}
                 {selectedImagePreview}
                 {selectedImagePath}
                 {lastWindowInfo}
