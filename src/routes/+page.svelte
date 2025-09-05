@@ -27,6 +27,7 @@
     let autoScreenshotInterval = $state<number | null>(null);
     let zeroShotClassifier = new ZeroShotClassificationService();
     let featureExtractor = new FeatureExtractionService();
+    let activeSection = $state("configuration");
 
     // Debounced function to save configuration changes
     const debouncedSetConfig = debounce(async (key: string, value: string) => {
@@ -132,25 +133,92 @@
     });
 </script>
 
-<main class="container mx-auto max-w-4xl space-y-8 p-4 md:p-8">
-    <div class="text-center">
-        <h1 class="text-4xl font-bold tracking-tight text-primary">Loyca.ai</h1>
-        <p class="mt-2 text-lg text-muted-foreground">Your AI companion</p>
-    </div>
-
-    <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
-        <div class="space-y-6">
-            <ConfigForm bind:globalConfig {debouncedSetConfig} />
-            <ActionPanel onTakeScreenshot={(mode) => takeScreenshot(mode)} />
+<main class="flex h-screen">
+    <!-- Left Sidebar -->
+    <div class="w-64 bg-gray-100 border-r border-gray-200 flex flex-col">
+        <div class="p-4 border-b border-gray-200">
+            <h1 class="text-2xl font-bold text-primary">Loyca.ai</h1>
+            <p class="text-sm text-muted-foreground">Your AI companion</p>
         </div>
 
-        <div class="lg:sticky lg:top-8">
-            <ResultDisplay
-                {error}
-                {selectedImagePreview}
-                {selectedImagePath}
-                {lastWindowInfo}
-            />
+        <nav class="flex-1 p-4">
+            <ul class="space-y-2">
+                <li>
+                    <button
+                        class="w-full text-left px-4 py-2 rounded-md hover:bg-gray-200 {activeSection ===
+                        'configuration'
+                            ? 'bg-gray-200 font-medium'
+                            : ''}"
+                        onclick={() => (activeSection = "configuration")}
+                    >
+                        Configuration
+                    </button>
+                </li>
+                <li>
+                    <button
+                        class="w-full text-left px-4 py-2 rounded-md hover:bg-gray-200 {activeSection ===
+                        'testing'
+                            ? 'bg-gray-200 font-medium'
+                            : ''}"
+                        onclick={() => (activeSection = "testing")}
+                    >
+                        Testing
+                    </button>
+                </li>
+            </ul>
+        </nav>
+    </div>
+
+    <!-- Main Content Area -->
+    <div class="flex-1 flex flex-col overflow-hidden">
+        <div class="flex-1 overflow-y-auto p-8">
+            {#if activeSection === "configuration"}
+                <div class="max-w-4xl mx-auto space-y-8">
+                    <div>
+                        <h2 class="text-3xl font-bold tracking-tight mb-2">
+                            Configuration
+                        </h2>
+                        <p class="text-muted-foreground mb-6">
+                            Configure your AI settings and preferences
+                        </p>
+                    </div>
+
+                    <div class="space-y-6">
+                        <ConfigForm bind:globalConfig {debouncedSetConfig} />
+                    </div>
+                </div>
+            {:else if activeSection === "testing"}
+                <div class="max-w-4xl mx-auto space-y-8">
+                    <div>
+                        <h2 class="text-3xl font-bold tracking-tight mb-2">
+                            Testing
+                        </h2>
+                        <p class="text-muted-foreground mb-6">
+                            Test your AI configuration and analyze screenshots
+                        </p>
+                    </div>
+
+                    <div
+                        class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start"
+                    >
+                        <div class="space-y-6">
+                            <ActionPanel
+                                onTakeScreenshot={(mode) =>
+                                    takeScreenshot(mode)}
+                            />
+                        </div>
+
+                        <div class="lg:sticky lg:top-8">
+                            <ResultDisplay
+                                {error}
+                                {selectedImagePreview}
+                                {selectedImagePath}
+                                {lastWindowInfo}
+                            />
+                        </div>
+                    </div>
+                </div>
+            {/if}
         </div>
     </div>
 </main>
