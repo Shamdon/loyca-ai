@@ -1059,6 +1059,7 @@ pub mod linux {
 }
 
 // Public API
+#[tauri::command]
 pub fn get_active_window_info() -> Result<WindowInfo, String> {
     #[cfg(target_os = "windows")]
     return windows::get_active_window_info();

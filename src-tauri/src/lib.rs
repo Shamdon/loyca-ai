@@ -93,7 +93,7 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    let llm_response = image_analysis::analyze_image(None).await;
+                    let llm_response = image_analysis::analyze_image().await;
 
                     match llm_response {
                         Ok(summary) => {
@@ -312,12 +312,6 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 }
 
 #[tauri::command]
-async fn get_active_window_info() -> Result<WindowInfo, String> {
-    window_manager::get_active_window_info()
-        .map_err(|e| format!("Failed to get active window info: {}", e))
-}
-
-#[tauri::command]
 async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
     let config = sql::get_config()?;
     Ok(config)
@@ -349,7 +343,8 @@ pub fn run() {
             take_screenshot,
             create_avatar_window,
             resize_avatar_window,
-            get_active_window_info,
+            // window_manager
+            window_manager::get_active_window_info,
             // sql
             get_global_config,
             set_config_value

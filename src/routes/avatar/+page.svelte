@@ -6,7 +6,9 @@
         messageProcessor,
         MessageProcessor,
     } from "$lib/utils/messageProcessor";
+    import * as Alert from "$lib/components/ui/alert";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
+    import { Terminal } from "lucide-svelte";
 
     let chatCloud = $state<HTMLDivElement | null>(null);
     let messageContent = $state<HTMLDivElement | null>(null);
@@ -164,7 +166,6 @@
                 bind:customPrompt
                 {isAnalyzing}
                 isStreaming={false}
-                {error}
                 onSend={() => callModel(true)}
                 onStop={stopModel}
             />
@@ -177,7 +178,15 @@
         style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
         data-tauri-drag-region
     >
-        <div bind:this={messageContent} class="message-content"></div>
+        {#if error}
+            <Alert.Root variant="destructive">
+                <Terminal class="h-4 w-4" />
+                <Alert.Title>Error</Alert.Title>
+                <Alert.Description>{error}</Alert.Description>
+            </Alert.Root>
+        {:else}
+            <div bind:this={messageContent} class="message-content"></div>
+        {/if}
     </div>
 </div>
 
