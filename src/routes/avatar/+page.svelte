@@ -2,72 +2,70 @@
     import { onMount } from "svelte";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
-    import {
-        messageProcessor,
-        MessageProcessor,
-    } from "$lib/utils/messageProcessor";
-    import * as Alert from "$lib/components/ui/alert";
+    import { MessageProcessor } from "$lib/utils/messageProcessor";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
-    import { Terminal, Settings } from "lucide-svelte";
+    import ChatCloud from "$lib/components/avatar/ChatCloud.svelte"; // Ensure this path is correct
+    import { Settings } from "lucide-svelte";
     import { fade, slide } from "svelte/transition";
 
+    // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
-    let messageContent = $state<HTMLDivElement | null>(null);
     let avatarContainer = $state<HTMLDivElement | null>(null);
     let customPrompt = $state("");
     let isAnalyzing = $state(false);
     let error = $state("");
-
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
 
+    // --- Constants ---
     const AVATAR_SIZE = 80;
-    const WINDOW_PADDING = 20; // Padding from the edge of the window to the content
-    const GAP = 8; // Gap between avatar and chat cloud
+    const WINDOW_PADDING = 40;
+    const GAP = 8;
     const DEFAULT_WINDOW_SIZE = {
         width: AVATAR_SIZE + WINDOW_PADDING * 2,
         height: AVATAR_SIZE + WINDOW_PADDING * 2,
     };
-    const CHAT_CLOUD_BOTTOM_OFFSET = AVATAR_SIZE + WINDOW_PADDING + GAP;
 
-    // --- Logic for updating window size (REFACTORED) ---
     const updateWindowSize = () => {
-        requestAnimationFrame(() => {
-            let newWidth: number, newHeight: number;
+        let newWidth: number, newHeight: number;
 
-            if (isMessageVisible && chatCloud) {
-                const cloudRect = chatCloud.getBoundingClientRect();
+        if (isMessageVisible && chatCloud) {
+            const cloudElement = chatCloud.firstElementChild;
+            if (cloudElement) {
+                const cloudRect = cloudElement.getBoundingClientRect();
                 newWidth = cloudRect.width + WINDOW_PADDING * 2;
                 newHeight =
                     cloudRect.height + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
             } else {
+                // Fallback if the element isn't there
                 newWidth = DEFAULT_WINDOW_SIZE.width;
                 newHeight = DEFAULT_WINDOW_SIZE.height;
             }
+        } else {
+            newWidth = DEFAULT_WINDOW_SIZE.width;
+            newHeight = DEFAULT_WINDOW_SIZE.height;
+        }
 
-            invoke("resize_avatar_window", {
-                width: newWidth,
-                height: newHeight,
-            });
+        invoke("resize_avatar_window", {
+            width: newWidth,
+            height: newHeight,
         });
     };
 
+    $effect(() => {
+        isMessageVisible;
+        updateWindowSize();
+    });
+
     const showMessage = (message: string) => {
         lastMessage = message;
-
-        if (messageContent) {
-            messageProcessor.renderToElement(message, messageContent);
-        }
-
         isMessageVisible = true;
-        updateWindowSize();
     };
 
     const hideMessage = () => {
         if (!isMessageVisible) return;
         isMessageVisible = false;
-        updateWindowSize();
     };
 
     const toggleMessage = () => {
@@ -82,14 +80,13 @@
         if (e.key === "Escape") hideMessage();
     };
 
-    // Core Functions
     async function callModel(stream: boolean) {
         isAnalyzing = true;
         error = "";
         lastMessage = "";
 
         try {
-            const result = await invoke<string>("call_model", {
+            await invoke<string>("call_model", {
                 prompt: customPrompt.trim() || "Tell me a joke",
                 stream,
             });
@@ -107,38 +104,27 @@
     async function openConfigWindow() {
         try {
             await invoke("create_main_window");
-        } catch (error) {
-            console.error("Failed to open config window:", error);
-            error = `Failed to open config: ${error}`;
+        } catch (err) {
+            console.error("Failed to open config window:", err);
+            error = `Failed to open config: ${err}`;
         }
     }
 
     onMount(async () => {
         const unlistenChunk = await listen<string>("call-chunk", (event) => {
+            if (!isMessageVisible) {
+                isMessageVisible = true;
+            }
             lastMessage += event.payload;
-            showMessage(lastMessage);
         });
 
         const unlistenComplete = await listen("call-complete", async () => {
             isAnalyzing = false;
         });
 
-        // Show demo message
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
-
-        // return () => {
-        //     if (unlisten) {
-        //         unlisten();
-        //     }
-        // };
     });
-
-    // $effect(() => {
-    //     if (error) {
-    //         updateWindowSize();
-    //     }
-    // });
 </script>
 
 <svelte:window
@@ -174,7 +160,6 @@
         />
     </div>
 
-    <!-- Config Button -->
     {#if isFocused}
         <button
             class="absolute bottom-5 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
@@ -204,115 +189,7 @@
         </div>
     {/if}
 
-    <div
-        bind:this={chatCloud}
-        class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded border border-black/10 p-5 overflow-y-auto min-w-[400px] max-w-[600px] max-h-[600px] z-[1000] right-5 text-sm text-gray-700 leading-relaxed"
-        class:visible={isMessageVisible}
-        style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
-        data-tauri-drag-region
-    >
-        {#if error}
-            <Alert.Root variant="destructive">
-                <Terminal class="h-4 w-4" />
-                <Alert.Title>Error</Alert.Title>
-                <Alert.Description>{error}</Alert.Description>
-            </Alert.Root>
-        {:else}
-            <div bind:this={messageContent} class="message-content"></div>
-        {/if}
-
-        {#if isMessageVisible}
-            <div
-                class="transition-overlay"
-                transition:slide={{ axis: "y", duration: 300 }}
-            ></div>
-        {/if}
+    <div bind:this={chatCloud}>
+        <ChatCloud message={lastMessage} {error} visible={isMessageVisible} />
     </div>
 </div>
-
-<style>
-    .chat-cloud {
-        opacity: 0;
-        visibility: hidden;
-        transform: translateY(20px);
-        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-    }
-
-    .chat-cloud.visible {
-        opacity: 1;
-        visibility: visible;
-        transform: translateY(0);
-    }
-
-    .transition-overlay {
-        position: absolute;
-        top: 0;
-        left: 0;
-        right: 0;
-        bottom: 0;
-        pointer-events: none;
-        z-index: -1;
-    }
-
-    :global(.message-content h1),
-    :global(.message-content h2),
-    :global(.message-content h3) {
-        margin: 0 0 12px 0;
-        color: #1a202c;
-        font-weight: 600;
-    }
-
-    :global(.message-content code) {
-        border-radius: 4px;
-    }
-
-    :global(.chat-cloud::-webkit-scrollbar) {
-        width: 6px;
-    }
-
-    :global(.chat-cloud::-webkit-scrollbar-track) {
-        background: transparent;
-    }
-
-    :global(.chat-cloud::-webkit-scrollbar-thumb) {
-        background: rgba(99, 102, 241, 0.1);
-        border-radius: 3px;
-    }
-
-    :global(.chat-cloud::-webkit-scrollbar-thumb:hover) {
-        background: rgba(99, 102, 241, 0.3);
-    }
-
-    :global(.thinking-container) {
-        margin-top: 12px;
-        border-top: 1px solid #e2e8f0;
-        padding-top: 12px;
-    }
-
-    :global(.thinking-container details) {
-        border: 1px solid #e2e8f0;
-        border-radius: 4px;
-        background-color: #f7fafc;
-    }
-
-    :global(.thinking-container summary) {
-        padding: 8px 12px;
-        font-weight: 500;
-        cursor: pointer;
-        outline: none;
-        color: #2d3748;
-    }
-
-    :global(.thinking-content) {
-        padding: 12px;
-        border-top: 1px solid #e2e8f0;
-        margin-top: 8px;
-        white-space: pre-wrap;
-        word-wrap: break-word;
-        font-family: "SF Mono", Monaco, "Courier New", monospace;
-        font-size: 0.85em;
-        color: #1a202c;
-        max-height: 150px;
-        overflow-y: auto;
-    }
-</style>
