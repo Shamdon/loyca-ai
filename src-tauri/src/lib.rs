@@ -2,7 +2,7 @@ use chrono;
 use futures_util::StreamExt;
 use reqwest;
 use screenshots::Screen;
-use tauri::{AppHandle, Emitter, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 mod constants;
 mod image_analysis;
@@ -282,6 +282,44 @@ async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn create_main_window(app_handle: AppHandle) -> Result<(), String> {
+    // Check if main window already exists
+    if let Some(main_window) = app_handle.get_webview_window("main") {
+        // Window exists, just focus it
+        main_window
+            .set_focus()
+            .map_err(|e| format!("Failed to focus main window: {}", e))?;
+        return Ok(());
+    }
+
+    // Create new main window
+    let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
+    let screen = screens.first().ok_or("No screens found")?;
+
+    let window_width = 800.0;
+    let window_height = 1000.0;
+
+    // Center the window
+    let x_position = (screen.display_info.width as f64 - window_width) / 2.0;
+    let y_position = (screen.display_info.height as f64 - window_height) / 2.0;
+
+    WebviewWindowBuilder::new(&app_handle, "main", WebviewUrl::App("/".into()))
+        .title("Loyca.ai - Configuration")
+        .inner_size(window_width, window_height)
+        .position(x_position, y_position)
+        .resizable(true)
+        .decorations(true)
+        .always_on_top(false)
+        .skip_taskbar(false)
+        .transparent(false)
+        .shadow(true)
+        .build()
+        .map_err(|e| format!("Failed to create main window: {}", e))?;
+
+    Ok(())
+}
+
+#[tauri::command]
 fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Result<(), String> {
     let scale_factor = window.scale_factor().map_err(|e| e.to_string())?;
 
@@ -342,6 +380,7 @@ pub fn run() {
             get_window_info,
             take_screenshot,
             create_avatar_window,
+            create_main_window,
             resize_avatar_window,
             // window_manager
             window_manager::get_active_window_info,

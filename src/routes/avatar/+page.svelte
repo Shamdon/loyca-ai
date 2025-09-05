@@ -8,7 +8,8 @@
     } from "$lib/utils/messageProcessor";
     import * as Alert from "$lib/components/ui/alert";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
-    import { Terminal } from "lucide-svelte";
+    import { Terminal, Settings } from "lucide-svelte";
+    import { fade, slide } from "svelte/transition";
 
     let chatCloud = $state<HTMLDivElement | null>(null);
     let messageContent = $state<HTMLDivElement | null>(null);
@@ -19,6 +20,7 @@
 
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
+    let isFocused = $state(false);
 
     const AVATAR_SIZE = 80;
     const WINDOW_PADDING = 20; // Padding from the edge of the window to the content
@@ -58,19 +60,12 @@
             messageProcessor.renderToElement(message, messageContent);
         }
 
-        if (chatCloud) {
-            chatCloud.classList.remove("hide");
-            chatCloud.classList.add("show");
-        }
         isMessageVisible = true;
         updateWindowSize();
     };
 
     const hideMessage = () => {
         if (!isMessageVisible) return;
-        if (chatCloud) {
-            chatCloud.classList.add("hide");
-        }
         isMessageVisible = false;
         updateWindowSize();
     };
@@ -78,7 +73,7 @@
     const toggleMessage = () => {
         if (isMessageVisible) {
             hideMessage();
-        } else if (lastMessage) {
+        } else if (lastMessage || error) {
             showMessage(lastMessage);
         }
     };
@@ -109,6 +104,15 @@
         // await invoke("stop_model");
     }
 
+    async function openConfigWindow() {
+        try {
+            await invoke("create_main_window");
+        } catch (error) {
+            console.error("Failed to open config window:", error);
+            error = `Failed to open config: ${error}`;
+        }
+    }
+
     onMount(async () => {
         const unlistenChunk = await listen<string>("call-chunk", (event) => {
             lastMessage += event.payload;
@@ -129,9 +133,19 @@
         //     }
         // };
     });
+
+    // $effect(() => {
+    //     if (error) {
+    //         updateWindowSize();
+    //     }
+    // });
 </script>
 
-<svelte:window onkeydown={handleKeydown} />
+<svelte:window
+    onkeydown={handleKeydown}
+    onfocus={() => (isFocused = true)}
+    onblur={() => (isFocused = false)}
+/>
 
 <svelte:head>
     <link
@@ -160,8 +174,26 @@
         />
     </div>
 
-    <div class="absolute bottom-10 right-[110px] w-[300px]">
-        {#if isMessageVisible}
+    <!-- Config Button -->
+    {#if isFocused}
+        <button
+            class="absolute bottom-5 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
+            border-black/10 shadow-lg hover:bg-white hover:shadow-xl transition-all duration-200
+            flex items-center justify-center text-gray-600 hover:text-indigo-600"
+            onclick={openConfigWindow}
+            title="Open Configuration"
+            type="button"
+            transition:fade
+        >
+            <Settings class="w-4 h-4" />
+        </button>
+    {/if}
+
+    {#if isMessageVisible}
+        <div
+            class="absolute bottom-12 right-[110px] w-[300px]"
+            transition:slide={{ axis: "x" }}
+        >
             <SendMessage
                 bind:customPrompt
                 {isAnalyzing}
@@ -169,12 +201,13 @@
                 onSend={() => callModel(true)}
                 onStop={stopModel}
             />
-        {/if}
-    </div>
+        </div>
+    {/if}
 
     <div
         bind:this={chatCloud}
-        class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded border border-black/10 p-5 overflow-y-auto min-w-[400px] max-w-[600px] max-h-[600px] invisible opacity-0 z-[1000] right-5 text-sm text-gray-700 leading-relaxed transform-origin-bottom-right"
+        class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded border border-black/10 p-5 overflow-y-auto min-w-[400px] max-w-[600px] max-h-[600px] z-[1000] right-5 text-sm text-gray-700 leading-relaxed"
+        class:visible={isMessageVisible}
         style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
         data-tauri-drag-region
     >
@@ -187,18 +220,38 @@
         {:else}
             <div bind:this={messageContent} class="message-content"></div>
         {/if}
+
+        {#if isMessageVisible}
+            <div
+                class="transition-overlay"
+                transition:slide={{ axis: "y", duration: 300 }}
+            ></div>
+        {/if}
     </div>
 </div>
 
 <style>
-    :global(.chat-cloud.show) {
-        visibility: visible;
-        opacity: 1;
-        animation: slideInUp 0.4s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    .chat-cloud {
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(20px);
+        transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
     }
 
-    :global(.chat-cloud.hide) {
-        animation: slideOutUp 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards;
+    .chat-cloud.visible {
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(0);
+    }
+
+    .transition-overlay {
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        pointer-events: none;
+        z-index: -1;
     }
 
     :global(.message-content h1),
@@ -261,28 +314,5 @@
         color: #1a202c;
         max-height: 150px;
         overflow-y: auto;
-    }
-
-    @keyframes slideInUp {
-        from {
-            opacity: 0;
-            transform: translateY(20px) scale(0.95);
-        }
-        to {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-        }
-    }
-
-    @keyframes slideOutUp {
-        from {
-            opacity: 1;
-            transform: translateY(0) scale(1);
-        }
-        to {
-            opacity: 0;
-            visibility: hidden;
-            transform: translateY(20px) scale(0.95);
-        }
     }
 </style>
