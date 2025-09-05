@@ -117,7 +117,12 @@
     }
 
     async function stopModel() {
-        // await invoke("stop_model");
+        try {
+            await invoke("stop_model");
+        } catch (err) {
+            console.error("Failed to stop model:", err);
+            error = `Failed to stop model: ${err}`;
+        }
     }
 
     async function openConfigWindow() {
@@ -139,6 +144,16 @@
 
         const unlistenComplete = await listen("call-complete", async () => {
             isAnalyzing = false;
+        });
+
+        const unlistenCancelled = await listen("call-cancelled", async () => {
+            isAnalyzing = false;
+            if (lastMessage) {
+                lastMessage += "\n\n*... Model stopped by user*";
+            } else {
+                lastMessage = "*Model stopped by user*";
+                isMessageVisible = true;
+            }
         });
 
         const demoMessage = MessageProcessor.createDemoMessage();

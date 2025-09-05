@@ -57,10 +57,46 @@
                 size="none"
                 onclick={() => onSend()}
                 disabled={isAnalyzing}
-                class="border border-gray-500/50 hover:bg-gray-500/50 h-16 w-8 z-1"
-            >
-                <SendHorizontalIcon class="h-4 w-4" />
-            </Button>
-        {/if}
+                id="prompt"
+                placeholder="Say something..."
+                bind:value={customPrompt}
+                class="bg-white flex-1"
+                autoResize={true}
+                onkeydown={(e) => {
+                    if (
+                        e.key === "Enter" &&
+                        !e.shiftKey &&
+                        customPrompt.trim()
+                    ) {
+                        e.preventDefault();
+                        onSend();
+                    }
+                    if (e.key === "Enter" && customPrompt === "\n") {
+                        customPrompt = "";
+                        e.preventDefault();
+                    }
+                }}
+            />
+            {#if isAnalyzing}
+                <Button
+                    size="none"
+                    variant="destructive"
+                    onclick={() => onStop()}
+                    class="h-16 w-8 z-1"
+                >
+                    <Square class="h-4 w-4" />
+                </Button>
+            {:else}
+                <Button
+                    type="submit"
+                    size="none"
+                    onclick={() => onSend()}
+                    disabled={isAnalyzing}
+                    class="border border-gray-500/50 hover:bg-gray-500/50 h-16 w-8 z-1"
+                >
+                    <SendHorizontalIcon class="h-4 w-4" />
+                </Button>
+            {/if}
+        </form>
     </form>
 </div>
