@@ -103,6 +103,23 @@ export class MessageProcessor {
   }
 
   /**
+   * Sets up thinking section toggle event listeners
+   */
+  private setupThinkingToggles(container: HTMLElement): void {
+    const details = container.querySelectorAll(".thinking-container details");
+    details.forEach((detail) => {
+      detail.addEventListener("toggle", () => {
+        // Dispatch a custom event that bubbles up
+        const event = new CustomEvent("thinking-toggled", {
+          bubbles: true,
+          detail: { expanded: (detail as HTMLDetailsElement).open },
+        });
+        container.dispatchEvent(event);
+      });
+    });
+  }
+
+  /**
    * Processes a raw message and returns processed HTML
    */
   public processMessage(message: string): ProcessedMessage {
@@ -126,6 +143,7 @@ export class MessageProcessor {
     const processed = this.processMessage(message);
     container.innerHTML = processed.html;
     this.setupExternalLinks(container);
+    this.setupThinkingToggles(container);
     return processed;
   }
 

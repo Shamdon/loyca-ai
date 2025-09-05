@@ -12,15 +12,48 @@
 
     let messageContentEl = $state<HTMLDivElement | null>(null);
     const CHAT_CLOUD_BOTTOM_OFFSET = 110;
+
+    // Dispatch resize event when content changes
+    import { createEventDispatcher } from "svelte";
+    const dispatch = createEventDispatcher();
+
     $effect(() => {
         if (messageContentEl && message) {
             messageProcessor.renderToElement(message, messageContentEl);
+            // Trigger resize after content is rendered
+            setTimeout(() => {
+                dispatch("contentChanged");
+            }, 10);
+        }
+    });
+
+    // Listen for thinking toggle events
+    $effect(() => {
+        if (messageContentEl) {
+            const handleThinkingToggle = () => {
+                // Small delay to allow the details element to fully expand/collapse
+                setTimeout(() => {
+                    dispatch("contentChanged");
+                }, 50);
+            };
+
+            messageContentEl.addEventListener(
+                "thinking-toggled",
+                handleThinkingToggle,
+            );
+
+            return () => {
+                messageContentEl.removeEventListener(
+                    "thinking-toggled",
+                    handleThinkingToggle,
+                );
+            };
         }
     });
 </script>
 
 <div
-    class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded-lg border border-black/10 p-4 overflow-y-auto min-w-[390px] max-w-[600px] max-h-[600px] z-10 right-5 text-sm text-gray-800 leading-relaxed"
+    class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded-lg border border-black/10 p-4 overflow-y-auto overflow-x-hidden min-w-[390px] max-w-[600px] max-h-[600px] z-10 right-5 text-sm text-gray-800 leading-relaxed"
     class:visible
     style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
     data-tauri-drag-region
@@ -32,7 +65,10 @@
             <Alert.Description>{error}</Alert.Description>
         </Alert.Root>
     {:else}
-        <div bind:this={messageContentEl} class="message-content"></div>
+        <div
+            bind:this={messageContentEl}
+            class="message-content max-w-full overflow-hidden"
+        ></div>
     {/if}
 
     {#if visible}
@@ -70,16 +106,55 @@
         z-index: -1;
     }
 
+    :global(.message-content) {
+        max-width: 100%;
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+    }
+
     :global(.message-content h1),
     :global(.message-content h2),
     :global(.message-content h3) {
         margin: 0 0 12px 0;
         color: #1a202c;
         font-weight: 600;
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+    }
+
+    :global(.message-content p),
+    :global(.message-content div),
+    :global(.message-content span) {
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+        max-width: 100%;
     }
 
     :global(.message-content code) {
         border-radius: 4px;
+        word-break: break-word;
+        overflow-wrap: break-word;
+        max-width: 100%;
+    }
+
+    :global(.message-content pre) {
+        overflow-x: hidden;
+        max-width: 100%;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+        background-color: #f6f8fa;
+        padding: 8px;
+        border-radius: 6px;
+        margin: 8px 0;
+    }
+
+    :global(.message-content pre code) {
+        white-space: pre-wrap;
+        word-break: break-word;
+        overflow-wrap: break-word;
+        display: block;
+        max-width: 100%;
     }
 
     :global(.chat-cloud::-webkit-scrollbar) {
@@ -125,10 +200,17 @@
         margin-top: 8px;
         white-space: pre-wrap;
         word-wrap: break-word;
+        overflow-wrap: break-word;
         font-family: "SF Mono", Monaco, "Courier New", monospace;
         font-size: 0.85em;
         color: #1a202c;
-        max-height: 150px;
+        max-height: 200px;
+        max-width: 100%;
         overflow-y: auto;
+        overflow-x: hidden;
+    }
+
+    :global(.thinking-container details[open]) {
+        transition: all 0.2s ease-out;
     }
 </style>

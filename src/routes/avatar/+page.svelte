@@ -33,10 +33,22 @@
         if (isMessageVisible && chatCloud) {
             const cloudElement = chatCloud.firstElementChild;
             if (cloudElement) {
-                const cloudRect = cloudElement.getBoundingClientRect();
-                newWidth = cloudRect.width + WINDOW_PADDING * 2;
+                const maxWidth = 600; // Match the max-w-[600px] from ChatCloud
+                const maxHeight = 600; // Match the max-h-[600px] from ChatCloud
+
+                const actualWidth = Math.min(
+                    cloudElement.scrollWidth || cloudElement.clientWidth,
+                    maxWidth,
+                );
+                const actualHeight = Math.min(
+                    cloudElement.scrollHeight || cloudElement.clientHeight,
+                    maxHeight,
+                );
+
+                // Ensure minimum width is respected
+                newWidth = Math.max(actualWidth, 390) + WINDOW_PADDING * 2; // 390px is min-w
                 newHeight =
-                    cloudRect.height + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
+                    actualHeight + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
             } else {
                 // Fallback if the element isn't there
                 newWidth = DEFAULT_WINDOW_SIZE.width;
@@ -55,12 +67,19 @@
 
     $effect(() => {
         isMessageVisible;
-        updateWindowSize();
+        // Add a small delay to ensure content is rendered before measuring
+        setTimeout(() => {
+            updateWindowSize();
+        }, 50);
     });
 
     const showMessage = (message: string) => {
         lastMessage = message;
         isMessageVisible = true;
+        // Update window size after content is likely rendered
+        setTimeout(() => {
+            updateWindowSize();
+        }, 100);
     };
 
     const hideMessage = () => {
@@ -162,7 +181,7 @@
 
     {#if isFocused}
         <button
-            class="absolute bottom-5 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
+            class="absolute bottom-2 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
             border-black/10 shadow-lg hover:bg-white hover:shadow-xl transition-all duration-200
             flex items-center justify-center text-gray-600 hover:text-indigo-600"
             onclick={openConfigWindow}
@@ -175,21 +194,21 @@
     {/if}
 
     {#if isMessageVisible}
-        <div
-            class="absolute bottom-12 right-[110px] w-[300px]"
-            transition:slide={{ axis: "x" }}
-        >
-            <SendMessage
-                bind:customPrompt
-                {isAnalyzing}
-                isStreaming={false}
-                onSend={() => callModel(true)}
-                onStop={stopModel}
-            />
-        </div>
+        <SendMessage
+            bind:customPrompt
+            {isAnalyzing}
+            isStreaming={false}
+            onSend={() => callModel(true)}
+            onStop={stopModel}
+        />
     {/if}
 
     <div bind:this={chatCloud}>
-        <ChatCloud message={lastMessage} {error} visible={isMessageVisible} />
+        <ChatCloud
+            message={lastMessage}
+            {error}
+            visible={isMessageVisible}
+            on:contentChanged={updateWindowSize}
+        />
     </div>
 </div>
