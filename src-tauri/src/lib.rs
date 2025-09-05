@@ -2,7 +2,7 @@ use chrono;
 use futures_util::StreamExt;
 use reqwest;
 use screenshots::Screen;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio_util::sync::CancellationToken;
 
