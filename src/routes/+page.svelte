@@ -2,13 +2,13 @@
     import type { GlobalConfig, WindowInfo } from "$lib/types";
     import { debounce, getAndLoadConfig } from "$lib/utils";
     import { invoke } from "@tauri-apps/api/core";
-    import { listen } from "@tauri-apps/api/event";
     import { onMount } from "svelte";
     import ConfigForm from "$lib/components/ConfigForm.svelte";
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import ResultDisplay from "$lib/components/ResultDisplay.svelte";
+    import { ZeroShotClassificationService } from "$lib/services/zeroShotClassification";
+    import { FeatureExtractionService } from "$lib/services/featureExtraction";
 
-    // State Management (Svelte 5 Runes)
     let globalConfig = $state<GlobalConfig>({
         api_key: "NONE",
         base_url: "https://openrouter.ai/api",
@@ -25,6 +25,8 @@
     let error = $state("");
     let lastWindowInfo = $state<WindowInfo | null>(null);
     let autoScreenshotInterval = $state<number | null>(null);
+    let zeroShotClassifier = new ZeroShotClassificationService();
+    let featureExtractor = new FeatureExtractionService();
 
     // Debounced function to save configuration changes
     const debouncedSetConfig = debounce(async (key: string, value: string) => {
@@ -55,7 +57,25 @@
     // Lifecycle and Listeners
     onMount(async () => {
         await getAndLoadConfig(globalConfig);
-        await invoke("create_avatar_window");
+        try {
+            await invoke("create_avatar_window");
+        } catch (error) {
+            console.error("Failed to create avatar window:", error);
+        }
+
+        await zeroShotClassifier.initWorker();
+        await featureExtractor.initWorker();
+
+        const results = await zeroShotClassifier.classify(
+            ["horrible experience"],
+            ["positive", "negative"],
+        );
+        console.log("RESULT", results);
+
+        const feature = await featureExtractor.extractSingleFeature(
+            "horrible experience",
+        );
+        console.log("FEATURES", feature);
 
         // // Cleanup listeners on component destroy
         // return () => {
