@@ -208,7 +208,7 @@
             message={lastMessage}
             {error}
             visible={isMessageVisible}
-            on:contentChanged={updateWindowSize}
+            onContentChanged={updateWindowSize}
         />
     </div>
 </div>

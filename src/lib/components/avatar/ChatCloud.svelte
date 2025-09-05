@@ -8,47 +8,51 @@
         message = "",
         error = "",
         visible = false,
-    } = $props<{ message: string; error: string; visible: boolean }>();
+        onContentChanged = () => {},
+    } = $props<{
+        message: string;
+        error: string;
+        visible: boolean;
+        onContentChanged?: () => void;
+    }>();
 
     let messageContentEl = $state<HTMLDivElement | null>(null);
     const CHAT_CLOUD_BOTTOM_OFFSET = 110;
-
-    // Dispatch resize event when content changes
-    import { createEventDispatcher } from "svelte";
-    const dispatch = createEventDispatcher();
 
     $effect(() => {
         if (messageContentEl && message) {
             messageProcessor.renderToElement(message, messageContentEl);
             // Trigger resize after content is rendered
             setTimeout(() => {
-                dispatch("contentChanged");
+                onContentChanged();
             }, 10);
         }
     });
 
     // Listen for thinking toggle events
     $effect(() => {
-        if (messageContentEl) {
-            const handleThinkingToggle = () => {
-                // Small delay to allow the details element to fully expand/collapse
-                setTimeout(() => {
-                    dispatch("contentChanged");
-                }, 50);
-            };
+        if (!messageContentEl) return;
 
-            messageContentEl.addEventListener(
-                "thinking-toggled",
-                handleThinkingToggle,
-            );
+        const handleThinkingToggle = () => {
+            // Small delay to allow the details element to fully expand/collapse
+            setTimeout(() => {
+                onContentChanged();
+            }, 50);
+        };
 
-            return () => {
+        messageContentEl.addEventListener(
+            "thinking-toggled",
+            handleThinkingToggle,
+        );
+
+        return () => {
+            if (messageContentEl) {
                 messageContentEl.removeEventListener(
                     "thinking-toggled",
                     handleThinkingToggle,
                 );
-            };
-        }
+            }
+        };
     });
 </script>
 
