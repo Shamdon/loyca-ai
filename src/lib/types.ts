@@ -7,12 +7,3 @@ export interface WindowInfo {
   width: number;
   height: number;
 }
-
-export interface GlobalConfig {
-  api_key: string;
-  base_url: string;
-  model: string;
-  provider: string;
-  auto_screenshot: string | boolean;
-  screenshot_delay: string | number;
-}

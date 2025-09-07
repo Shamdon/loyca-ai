@@ -6,7 +6,9 @@
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte"; // Ensure this path is correct
     import { Settings } from "lucide-svelte";
-    import { fade, slide } from "svelte/transition";
+    import { fade } from "svelte/transition";
+    import { globalConfig } from "$lib/stores/globalConfig.svelte";
+    import { takeScreenshot } from "$lib/utils/takeScreenshot";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -17,6 +19,7 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
+    let autoScreenshotInterval = $state<number | null>(null);
 
     // --- Constants ---
     const AVATAR_SIZE = 80;
@@ -156,8 +159,39 @@
             }
         });
 
+        const unlistenSetConfigValue = await listen(
+            "set_config_value",
+            async () => {
+                await globalConfig.loadConfig();
+            },
+        );
+
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
+    });
+
+    // Toggles and manages the automatic screenshot interval
+    function toggleAutoScreenshot() {
+        if (globalConfig.auto_screenshot) {
+            autoScreenshotInterval = setInterval(
+                () => takeScreenshot("window"),
+                Number(globalConfig.screenshot_delay) * 1000,
+            );
+        } else if (autoScreenshotInterval) {
+            clearInterval(autoScreenshotInterval);
+            autoScreenshotInterval = null;
+        }
+    }
+
+    // Reactive effect to manage the interval when the checkbox state changes
+    $effect(() => {
+        toggleAutoScreenshot();
+        // Cleanup function for when the component is destroyed or dependencies change
+        return () => {
+            if (autoScreenshotInterval) {
+                clearInterval(autoScreenshotInterval);
+            }
+        };
     });
 </script>
 

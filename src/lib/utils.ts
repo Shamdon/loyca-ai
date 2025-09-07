@@ -1,7 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import { invoke } from "@tauri-apps/api/core";
-import type { GlobalConfig } from "./types";
+import type { WindowInfo } from "./types";
 
 export function debounce<T extends (...args: any[]) => void>(
   func: T,
@@ -12,30 +11,6 @@ export function debounce<T extends (...args: any[]) => void>(
     clearTimeout(timeout);
     timeout = setTimeout(() => func(...args), wait);
   }) as T;
-}
-
-export async function getAndLoadConfig(globalConfig: GlobalConfig) {
-  const sqlGlobalConfig = await invoke<GlobalConfig>("get_global_config");
-  console.log({ sqlGlobalConfig });
-
-  if (sqlGlobalConfig.api_key) {
-    globalConfig.api_key = sqlGlobalConfig.api_key;
-  }
-  if (sqlGlobalConfig.base_url) {
-    globalConfig.base_url = sqlGlobalConfig.base_url;
-  }
-  if (sqlGlobalConfig.provider) {
-    globalConfig.provider = sqlGlobalConfig.provider;
-  }
-  if (sqlGlobalConfig.model) {
-    globalConfig.model = sqlGlobalConfig.model;
-  }
-  if (sqlGlobalConfig.auto_screenshot) {
-    globalConfig.auto_screenshot = sqlGlobalConfig.auto_screenshot === "true";
-  }
-  if (sqlGlobalConfig.screenshot_delay) {
-    globalConfig.screenshot_delay = Number(sqlGlobalConfig.screenshot_delay);
-  }
 }
 
 // Shadcn related

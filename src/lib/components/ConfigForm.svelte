@@ -1,17 +1,35 @@
 <script lang="ts">
-    import type { GlobalConfig } from "$lib/types";
     import { Label } from "$lib/components/ui/label";
     import { Input } from "$lib/components/ui/input";
     import * as Card from "$lib/components/ui/card";
     import * as Select from "$lib/components/ui/select";
     import { Slider } from "$lib/components/ui/slider";
     import { Switch } from "$lib/components/ui/switch";
+    import { Progress } from "$lib/components/ui/progress";
+    import { globalConfig } from "$lib/stores/globalConfig.svelte";
+    import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
+    import { featureExtractor } from "$lib/services/featureExtraction";
 
-    let { globalConfig = $bindable<GlobalConfig>(), debouncedSetConfig } =
-        $props<{
-            globalConfig: GlobalConfig;
-            debouncedSetConfig: (key: string, value: string) => void;
-        }>();
+    // Reactive variables to track service readiness
+    let zeroShotReady = $state(false);
+    let featureExtractorReady = $state(false);
+    let zeroShotProgress = $state(0);
+    let featureExtractorProgress = $state(0);
+
+    // Function to check service readiness periodically
+    function checkServiceReadiness() {
+        zeroShotReady = zeroShotClassifier.isWorkerReady();
+        featureExtractorReady = featureExtractor.isWorkerReady();
+        zeroShotProgress = zeroShotClassifier.getProgress();
+        featureExtractorProgress = featureExtractor.getProgress();
+    }
+
+    // Check readiness on component mount and periodically
+    $effect(() => {
+        checkServiceReadiness();
+        const interval = setInterval(checkServiceReadiness, 500);
+        return () => clearInterval(interval);
+    });
 </script>
 
 <Card.Root>
@@ -28,7 +46,7 @@
                 type="single"
                 bind:value={globalConfig.provider}
                 onValueChange={(v) => {
-                    if (v) debouncedSetConfig("provider", v);
+                    if (v) globalConfig.debounceSaveConfig("provider", v);
                 }}
             >
                 <Select.Trigger id="provider" placeholder="Select a provider"
@@ -53,7 +71,10 @@
                 placeholder="Enter your API key..."
                 bind:value={globalConfig.api_key}
                 oninput={(e) =>
-                    debouncedSetConfig("api_key", e.currentTarget.value)}
+                    globalConfig.debounceSaveConfig(
+                        "api_key",
+                        e.currentTarget.value,
+                    )}
             />
         </div>
 
@@ -66,7 +87,10 @@
                     placeholder="http://127.0.0.1:1234"
                     bind:value={globalConfig.base_url}
                     oninput={(e) =>
-                        debouncedSetConfig("base_url", e.currentTarget.value)}
+                        globalConfig.debounceSaveConfig(
+                            "base_url",
+                            e.currentTarget.value,
+                        )}
                 />
             </div>
         {/if}
@@ -79,7 +103,10 @@
                 placeholder="e.g., qwen/qwen2.5-vl-7b"
                 bind:value={globalConfig.model}
                 oninput={(e) =>
-                    debouncedSetConfig("model", e.currentTarget.value)}
+                    globalConfig.debounceSaveConfig(
+                        "model",
+                        e.currentTarget.value,
+                    )}
             />
         </div>
 
@@ -91,7 +118,10 @@
                     id="auto-screenshot"
                     bind:checked={globalConfig.auto_screenshot}
                     onCheckedChange={(checked) =>
-                        debouncedSetConfig("auto_screenshot", String(checked))}
+                        globalConfig.debounceSaveConfig(
+                            "auto_screenshot",
+                            String(checked),
+                        )}
                 />
                 <Label for="auto-screenshot" class="flex flex-col">
                     <span>Auto-Screenshot</span>
@@ -109,7 +139,7 @@
                         max={20}
                         step={1}
                         onValueChange={(value) =>
-                            debouncedSetConfig(
+                            globalConfig.debounceSaveConfig(
                                 "screenshot_delay",
                                 String(value),
                             )}
@@ -122,4 +152,90 @@
             </div>
         </div>
     </Card.Content>
+
+    <Card.Content>
+        <div class="flex flex-col gap-y-">
+            <div class="space-y-2">
+                <Label>AI Services Status</Label>
+
+                <!-- Zero Shot Classifier Status -->
+                <div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-medium"
+                            >Zero Shot Classifier</span
+                        >
+                        {#if zeroShotReady}
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class="h-2 w-2 bg-green-500 rounded-full"
+                                ></div>
+                                <span class="text-sm text-green-600">Ready</span
+                                >
+                            </div>
+                        {:else}
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class="h-2 w-2 bg-yellow-500 rounded-full animate-pulse"
+                                ></div>
+                                <span class="text-sm text-yellow-600"
+                                    >Loading...</span
+                                >
+                            </div>
+                        {/if}
+                    </div>
+                    {#if zeroShotReady}
+                        <span class="text-xs text-muted-foreground">
+                            {zeroShotClassifier.getCurrentModel()}
+                        </span>
+                    {:else}
+                        <div class="mt-2">
+                            <Progress
+                                value={zeroShotProgress}
+                                class="w-full h-2"
+                            />
+                        </div>
+                    {/if}
+                </div>
+
+                <!-- Feature Extractor Status -->
+                <div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-medium"
+                            >Feature Extractor</span
+                        >
+                        {#if featureExtractorReady}
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class="h-2 w-2 bg-green-500 rounded-full"
+                                ></div>
+                                <span class="text-sm text-green-600">Ready</span
+                                >
+                            </div>
+                        {:else}
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class="h-2 w-2 bg-yellow-500 rounded-full animate-pulse"
+                                ></div>
+                                <span class="text-sm text-yellow-600"
+                                    >Loading...</span
+                                >
+                            </div>
+                        {/if}
+                    </div>
+                    {#if featureExtractorReady}
+                        <span class="text-xs text-muted-foreground">
+                            {featureExtractor.getCurrentModel()}
+                        </span>
+                    {:else}
+                        <div class="mt-2">
+                            <Progress
+                                value={featureExtractorProgress}
+                                class="w-full h-2"
+                            />
+                        </div>
+                    {/if}
+                </div>
+            </div>
+        </div></Card.Content
+    >
 </Card.Root>

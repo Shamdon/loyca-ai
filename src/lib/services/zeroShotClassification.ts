@@ -15,14 +15,16 @@ export class ZeroShotClassificationService {
   private worker: Worker | null = null;
   private isReady = false;
   private currentModel: string | null = null;
-  private loadingCallback?: (loadingInfo: any) => void;
   private dtype: string | null = null;
+  private progress: number = 0;
 
-  async initWorker(
-    model: string = "MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33",
-    dtype: string = "q8",
-    onLoading?: (loadingInfo: any) => void,
-  ) {
+  async initWorker({
+    model = "MoritzLaurer/deberta-v3-xsmall-zeroshot-v1.1-all-33",
+    dtype = "q8",
+  }: {
+    model?: string;
+    dtype?: string;
+  } = {}) {
     // If worker exists and same model is loaded, return early
     if (
       this.worker &&
@@ -41,8 +43,6 @@ export class ZeroShotClassificationService {
       this.cleanup();
     }
 
-    this.loadingCallback = onLoading;
-
     this.worker = new Worker("/zero-shot-clf-worker.js", {
       type: "module",
     });
@@ -56,11 +56,19 @@ export class ZeroShotClassificationService {
         if (status === "ready") {
           this.isReady = true;
           this.currentModel = model;
+          this.progress = 100;
           resolve();
         } else if (status === "error") {
           reject(new Error(output));
-        } else if (status === "loading" && this.loadingCallback) {
-          this.loadingCallback(output);
+        } else if (status === "loading") {
+          if (
+            output.progress &&
+            typeof output.file === "string" &&
+            output.file.startsWith("onnx")
+          ) {
+            this.progress = output.progress;
+            console.log(this.progress);
+          }
         }
       };
 
@@ -111,8 +119,6 @@ export class ZeroShotClassificationService {
           }
         } else if (status === "error") {
           reject(new Error(output));
-        } else if (status === "loading" && this.loadingCallback) {
-          this.loadingCallback(output);
         }
       };
 
@@ -145,7 +151,6 @@ export class ZeroShotClassificationService {
       this.worker = null;
       this.isReady = false;
       this.currentModel = null;
-      this.loadingCallback = undefined;
       this.dtype = null;
     }
   }
@@ -161,4 +166,10 @@ export class ZeroShotClassificationService {
   getCurrentDtype(): string | null {
     return this.dtype;
   }
+
+  getProgress(): number {
+    return this.progress;
+  }
 }
+
+export const zeroShotClassifier = new ZeroShotClassificationService();

@@ -59,9 +59,6 @@ self.addEventListener("message", async (event) => {
         self.postMessage({ status: "loading", output: x });
       },
     );
-
-    console.log(type, model, dtype);
-
     if (type === "load") {
       self.postMessage({
         status: "ready",

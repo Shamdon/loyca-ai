@@ -416,8 +416,11 @@ async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
 }
 
 #[tauri::command]
-async fn set_config_value(key: &str, value: &str) -> Result<(), String> {
+async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Result<(), String> {
     sql::set_config_value(key, value)?;
+    app_handle
+        .emit("set_config_value", ())
+        .map_err(|e| format!("Failed to emit set_config_value event: {}", e))?;
     Ok(())
 }
 

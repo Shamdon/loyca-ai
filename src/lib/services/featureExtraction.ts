@@ -14,14 +14,16 @@ export class FeatureExtractionService {
   private worker: Worker | null = null;
   private isReady = false;
   private currentModel: string | null = null;
-  private loadingCallback?: (loadingInfo: any) => void;
   private dtype: string | null = null;
+  private progress: number = 0;
 
-  async initWorker(
-    model: string = "onnx-community/all-MiniLM-L6-v2-ONNX",
-    dtype: string = "q4",
-    onLoading?: (loadingInfo: any) => void,
-  ) {
+  async initWorker({
+    model = "onnx-community/all-MiniLM-L6-v2-ONNX",
+    dtype = "q4",
+  }: {
+    model?: string;
+    dtype?: string;
+  } = {}) {
     // If worker exists and same model is loaded, return early
     if (
       this.worker &&
@@ -40,8 +42,6 @@ export class FeatureExtractionService {
       this.cleanup();
     }
 
-    this.loadingCallback = onLoading;
-
     this.worker = new Worker("/feature-extraction-worker.js", {
       type: "module",
     });
@@ -57,8 +57,14 @@ export class FeatureExtractionService {
           resolve();
         } else if (status === "error") {
           reject(new Error(output));
-        } else if (status === "loading" && this.loadingCallback) {
-          this.loadingCallback(output);
+        } else if (status === "loading") {
+          if (
+            output.progress &&
+            typeof output.file === "string" &&
+            output.file.startsWith("onnx")
+          ) {
+            this.progress = output.progress;
+          }
         }
       };
 
@@ -102,8 +108,6 @@ export class FeatureExtractionService {
           }
         } else if (status === "error") {
           reject(new Error(output));
-        } else if (status === "loading" && this.loadingCallback) {
-          this.loadingCallback(output);
         }
       };
 
@@ -133,7 +137,6 @@ export class FeatureExtractionService {
       this.worker = null;
       this.isReady = false;
       this.currentModel = null;
-      this.loadingCallback = undefined;
     }
   }
 
@@ -148,4 +151,10 @@ export class FeatureExtractionService {
   getCurrentDtype(): string | null {
     return this.dtype;
   }
+
+  getProgress(): number {
+    return this.progress;
+  }
 }
+
+export const featureExtractor = new FeatureExtractionService();
