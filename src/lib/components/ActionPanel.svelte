@@ -2,13 +2,7 @@
     import { Button } from "$lib/components/ui/button";
     import * as Card from "$lib/components/ui/card";
 
-    import {
-        Camera,
-        Monitor,
-        Sparkles,
-        Trash2,
-        AppWindow,
-    } from "lucide-svelte";
+    import { Monitor, AppWindow } from "lucide-svelte";
 
     let { onTakeScreenshot } = $props<{
         onTakeScreenshot: (mode: "fullscreen" | "window") => void;

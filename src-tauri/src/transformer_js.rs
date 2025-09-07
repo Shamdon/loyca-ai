@@ -9,7 +9,7 @@ pub async fn zero_shot_classification(result: ZeroShotClassificationResult) -> R
 }
 
 pub async fn emit_zero_shot_classification(
-    app_handle: AppHandle,
+    app_handle: &AppHandle,
     text: String,
     labels: Vec<String>,
 ) -> Result<(), String> {

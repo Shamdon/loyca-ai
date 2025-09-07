@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { WindowInfo } from "$lib/types";
+    import type { Screenshot, WindowInfo } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
     import { onMount } from "svelte";
     import ConfigForm from "$lib/components/ConfigForm.svelte";
@@ -12,10 +12,13 @@
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
     import { X } from "lucide-svelte";
 
-    let selectedImagePath = $state("");
-    let selectedImagePreview = $state("");
-    let error = $state("");
-    let lastWindowInfo = $state<WindowInfo | null>(null);
+    let screenshot = $state<Screenshot>({
+        imageId: -1,
+        imagePreview: "",
+        imagePath: "",
+        error: "",
+        windowInfo: null,
+    });
 
     let activeSection = $state("configuration");
     let showCloseModal = $state(false);
@@ -120,26 +123,15 @@
                         <div class="space-y-6">
                             <ActionPanel
                                 onTakeScreenshot={(mode) => {
-                                    takeScreenshot(mode).then((screenshot) => {
-                                        selectedImagePath =
-                                            screenshot.selectedImagePath;
-                                        selectedImagePreview =
-                                            screenshot.selectedImagePreview;
-                                        lastWindowInfo =
-                                            screenshot.lastWindowInfo;
-                                        error = screenshot.error;
+                                    takeScreenshot(mode).then((s) => {
+                                        screenshot = s;
                                     });
                                 }}
                             />
                         </div>
 
                         <div class="lg:sticky lg:top-8">
-                            <ResultDisplay
-                                {error}
-                                {selectedImagePreview}
-                                {selectedImagePath}
-                                {lastWindowInfo}
-                            />
+                            <ResultDisplay {screenshot} />
                         </div>
                     </div>
                 </div>

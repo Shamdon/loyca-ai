@@ -50,7 +50,10 @@ async fn get_window_info() -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<String, String> {
+async fn take_screenshot(
+    app_handle: AppHandle,
+    screen_type: String,
+) -> Result<(String, i64), String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
         .map_err(|e| format!("Failed to activate screenshot guard: {}", e))?;
@@ -81,6 +84,7 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
     };
 
     let data_url = utils::image_to_url(image)?;
+    let mut image_id: i64 = -1;
 
     if let Some(window_info) = window_info_opt {
         match sql::add_window_info(sql::sql_types::WindowInfoData {
@@ -94,17 +98,18 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
             created_at: chrono::Utc::now(),
         }) {
             Ok(id) => {
+                image_id = id;
                 #[cfg(debug_assertions)]
                 println!("Analyzing image...");
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    let text = "Nice! I've always wanted to try it out. I'm excited to see what it can do.".to_string();
-                    let labels = vec!["positive".to_string(), "negative".to_string()];
+                    // let text = "Nice! I've always wanted to try it out. I'm excited to see what it can do.".to_string();
+                    // let labels = vec!["positive".to_string(), "negative".to_string()];
 
-                    transformer_js::emit_zero_shot_classification(app_handle, text, labels)
-                        .await
-                        .unwrap();
+                    // transformer_js::emit_zero_shot_classification(&app_handle, text, labels)
+                    //     .await
+                    //     .unwrap();
 
                     let llm_response = image_analysis::analyze_image().await;
 
@@ -117,6 +122,15 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
                                 utils::extract_xml_tag_content(&summary, "description"),
                                 utils::extract_xml_tag_content(&summary, "intention"),
                             ) {
+
+                                let payload = serde_json::json!({
+                                    "description": description.clone(),
+                                    "user_intention": user_intention.clone(),
+                                    "error": ""
+                                });
+                                app_handle
+                                    .emit("llm-response", payload)
+                                    .map_err(|e| format!("Failed to emit cancellation event: {}", e)).unwrap();
                                 let _ =
                                     sql::update_llm_window_info(id, &description, &user_intention);
                             }
@@ -124,6 +138,16 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
                         Err(e) => {
                             #[cfg(debug_assertions)]
                             println!("LLM error: {}", e);
+
+                            let payload = serde_json::json!({
+                                "description": "",
+                                "user_intention": "",
+                                "error": format!("{}", e)
+                            });
+
+                            app_handle
+                                .emit("llm-response", payload)
+                                .map_err(|e| format!("Failed to emit cancellation event: {}", e)).unwrap();
                         }
                     }
                 });
@@ -138,7 +162,7 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
         }
     }
 
-    Ok(data_url)
+    Ok((data_url, image_id))
 }
 
 #[tauri::command]

@@ -7,3 +7,11 @@ export interface WindowInfo {
   width: number;
   height: number;
 }
+
+export interface Screenshot {
+  imageId: number;
+  imagePreview: string;
+  imagePath: string;
+  error: string;
+  windowInfo: WindowInfo | null;
+}
