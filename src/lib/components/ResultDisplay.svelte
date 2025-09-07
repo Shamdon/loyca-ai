@@ -6,8 +6,7 @@
     import { onMount } from "svelte";
     import { listen } from "@tauri-apps/api/event";
 
-    let { error, screenshot } = $props<{
-        error: string;
+    let { screenshot } = $props<{
         screenshot: Screenshot;
     }>();
 
@@ -38,11 +37,11 @@
         >
     </Card.Header>
     <Card.Content class="space-y-4">
-        {#if error}
+        {#if screenshot.error}
             <Alert.Root variant="destructive">
                 <Terminal class="h-4 w-4" />
                 <Alert.Title>Error</Alert.Title>
-                <Alert.Description>{error}</Alert.Description>
+                <Alert.Description>{screenshot.error}</Alert.Description>
             </Alert.Root>
         {/if}
 
