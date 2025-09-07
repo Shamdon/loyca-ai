@@ -6,7 +6,7 @@
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import ResultDisplay from "$lib/components/ResultDisplay.svelte";
     import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
-    import { featureExtractor } from "$lib/services/featureExtraction";
+    // import { featureExtractor } from "$lib/services/featureExtraction";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
     import Button from "$lib/components/ui/button/button.svelte";
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
@@ -34,7 +34,7 @@
 
         await Promise.all([
             zeroShotClassifier.initWorker(),
-            featureExtractor.initWorker(),
+            // featureExtractor.initWorker(),
         ]);
     });
 </script>

@@ -10,18 +10,19 @@
     import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { featureExtractor } from "$lib/services/featureExtraction";
 
-    // Reactive variables to track service readiness
     let zeroShotReady = $state(false);
-    let featureExtractorReady = $state(false);
     let zeroShotProgress = $state(0);
-    let featureExtractorProgress = $state(0);
+
+    // let featureExtractorReady = $state(false);
+    // let featureExtractorProgress = $state(0);
 
     // Function to check service readiness periodically
     function checkServiceReadiness() {
         zeroShotReady = zeroShotClassifier.isWorkerReady();
-        featureExtractorReady = featureExtractor.isWorkerReady();
         zeroShotProgress = zeroShotClassifier.getProgress();
-        featureExtractorProgress = featureExtractor.getProgress();
+
+        // featureExtractorReady = featureExtractor.isWorkerReady();
+        // featureExtractorProgress = featureExtractor.getProgress();
     }
 
     // Check readiness on component mount and periodically
@@ -198,7 +199,7 @@
                 </div>
 
                 <!-- Feature Extractor Status -->
-                <div>
+                <!-- <div>
                     <div class="flex justify-between items-center">
                         <span class="text-sm font-medium"
                             >Feature Extractor</span
@@ -234,7 +235,7 @@
                             />
                         </div>
                     {/if}
-                </div>
+                </div> -->
             </div>
         </div></Card.Content
     >
