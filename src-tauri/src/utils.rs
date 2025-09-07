@@ -5,6 +5,8 @@ use screenshots::image::{self, DynamicImage, GenericImageView, ImageBuffer, Imag
 use std::fs;
 use std::io::prelude::*;
 use std::io::Cursor;
+use tauri::path::BaseDirectory;
+use tauri::{AppHandle, Manager};
 
 /// Converts an image to a data URL with automatic resizing and JPEG compression.
 pub fn image_to_url(image: ImageBuffer<Rgba<u8>, Vec<u8>>) -> Result<String, String> {
@@ -88,4 +90,12 @@ pub fn decompress_string(compressed_data: &[u8]) -> Result<String, String> {
         .map_err(|e| format!("Failed to decompress data: {}", e))?;
     String::from_utf8(decompressed)
         .map_err(|e| format!("Failed to convert decompressed data to string: {}", e))
+}
+
+pub fn resolve_resource(app_handle: &AppHandle, filename: &str) -> Result<String, String> {
+    app_handle
+        .path()
+        .resolve(filename, BaseDirectory::Resource)
+        .map_err(|e| format!("Failed to resolve resource: {}", e))
+        .map(|p| p.to_string_lossy().to_string())
 }

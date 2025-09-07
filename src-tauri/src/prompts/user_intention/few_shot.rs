@@ -1,3 +1,5 @@
+use tauri::AppHandle;
+
 use crate::types::*;
 use crate::utils;
 
@@ -8,7 +10,7 @@ Your answer must use <description> tags for the description process, while the u
 }
 
 /// Returns few-shot example messages for user intention detection
-pub fn get_few_shot_messages() -> Result<Vec<Message>, String> {
+pub fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String> {
     let mut messages = Vec::new();
 
     // System message
@@ -22,6 +24,8 @@ pub fn get_few_shot_messages() -> Result<Vec<Message>, String> {
     });
 
     // Example 1: Code Editor
+    let code_editor_path =
+        utils::resolve_resource(app_handle, "assets/screenshot_examples/code-editor.png")?;
     messages.push(Message {
         role: "user".to_string(),
         content: vec![
@@ -34,7 +38,7 @@ pub fn get_few_shot_messages() -> Result<Vec<Message>, String> {
                 content_type: "image_url".to_string(),
                 text: None,
                 image_url: Some(ImageUrl {
-                    url: utils::image_path_to_url("src/prompts/user_intention/code-editor.png")?,
+                    url: utils::image_path_to_url(code_editor_path.as_str())?,
                 }),
             },
         ],
@@ -53,6 +57,7 @@ The screenshot shows a Rust project inside Zed editor. The user has opened a fil
     });
 
     // Example 2: Reddit Browser
+    let reddit_path = utils::resolve_resource(app_handle, "assets/screenshot_examples/reddit.png")?;
     messages.push(Message {
         role: "user".to_string(),
         content: vec![
@@ -65,7 +70,7 @@ The screenshot shows a Rust project inside Zed editor. The user has opened a fil
                 content_type: "image_url".to_string(),
                 text: None,
                 image_url: Some(ImageUrl {
-                    url: utils::image_path_to_url("src/prompts/user_intention/reddit.png")?,
+                    url: utils::image_path_to_url(reddit_path.as_str())?,
                 }),
             },
         ],

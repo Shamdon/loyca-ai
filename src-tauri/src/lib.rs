@@ -110,7 +110,7 @@ async fn take_screenshot(
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    let llm_response = image_analysis::analyze_image().await;
+                    let llm_response = image_analysis::analyze_image(&app_handle).await;
 
                     match llm_response {
                         Ok(summary) => {

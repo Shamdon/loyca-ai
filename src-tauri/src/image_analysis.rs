@@ -1,7 +1,8 @@
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql};
+use tauri::AppHandle;
 
-pub async fn analyze_image() -> Result<String, String> {
+pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
     let global_config = sql::get_config()?;
 
     let two_latest_window_info = sql::get_latest_n_window_info_with_screenshots(2)?;
@@ -20,10 +21,10 @@ pub async fn analyze_image() -> Result<String, String> {
         #[cfg(debug_assertions)]
         println!("Debug: Same window detected - using history instead of few-shot");
 
-        prompts::user_intention::get_few_shot_messages()?
+        prompts::user_intention::get_few_shot_messages(app_handle)?
         // prompts::user_intention::get_history_messages(window_info.app_pid)?
     } else {
-        prompts::user_intention::get_few_shot_messages()?
+        prompts::user_intention::get_few_shot_messages(app_handle)?
     };
 
     let mut formated_prompt = format!(
