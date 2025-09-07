@@ -74,3 +74,12 @@ pub struct WindowInfo {
     pub width: u32,
     pub height: u32,
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ZeroShotClassificationResult {
+    pub text: String,
+    pub labels: Vec<String>,
+    pub scores: Vec<f32>,
+    pub error: Option<String>,
+    pub index: usize,
+}

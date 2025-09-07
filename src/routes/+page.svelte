@@ -36,17 +36,6 @@
             zeroShotClassifier.initWorker(),
             featureExtractor.initWorker(),
         ]);
-
-        const results = await zeroShotClassifier.classify(
-            ["horrible experience"],
-            ["positive", "negative"],
-        );
-        console.log("RESULT", results);
-
-        const feature = await featureExtractor.extractSingleFeature(
-            "horrible experience",
-        );
-        console.log("FEATURES", feature);
     });
 </script>
 

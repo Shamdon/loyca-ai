@@ -10,6 +10,7 @@ mod constants;
 mod image_analysis;
 mod prompts;
 mod sql;
+mod transformer_js;
 mod types;
 mod utils;
 mod window_manager;
@@ -49,7 +50,7 @@ async fn get_window_info() -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn take_screenshot(screen_type: String) -> Result<String, String> {
+async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
         .map_err(|e| format!("Failed to activate screenshot guard: {}", e))?;
@@ -98,6 +99,13 @@ async fn take_screenshot(screen_type: String) -> Result<String, String> {
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
+                    let text = "Nice! I've always wanted to try it out. I'm excited to see what it can do.".to_string();
+                    let labels = vec!["positive".to_string(), "negative".to_string()];
+
+                    transformer_js::emit_zero_shot_classification(app_handle, text, labels)
+                        .await
+                        .unwrap();
+
                     let llm_response = image_analysis::analyze_image().await;
 
                     match llm_response {
@@ -466,6 +474,8 @@ pub fn run() {
             create_main_window,
             close_app,
             resize_avatar_window,
+            // Transformer.js (Handled by frontend)
+            transformer_js::zero_shot_classification,
             // window_manager
             window_manager::get_active_window_info,
             // sql

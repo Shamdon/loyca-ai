@@ -4,11 +4,12 @@
     import { listen } from "@tauri-apps/api/event";
     import { MessageProcessor } from "$lib/utils/messageProcessor";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
-    import ChatCloud from "$lib/components/avatar/ChatCloud.svelte"; // Ensure this path is correct
+    import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
     import { Settings } from "lucide-svelte";
     import { fade } from "svelte/transition";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
+    import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -138,6 +139,9 @@
     }
 
     onMount(async () => {
+        // Initialize the zero-shot classification worker for this window
+        await zeroShotClassifier.initWorker();
+
         const unlistenChunk = await listen<string>("call-chunk", (event) => {
             if (!isMessageVisible) {
                 isMessageVisible = true;
@@ -165,6 +169,18 @@
                 await globalConfig.loadConfig();
             },
         );
+
+        const unlistenZeroShotClassification = await listen<{
+            text: string;
+            labels: string[];
+        }>("zero_shot_classification", async (event) => {
+            const { text, labels } = event.payload;
+            const result = await zeroShotClassifier.classifySingle(
+                text,
+                labels,
+            );
+            await invoke("zero_shot_classification", { result });
+        });
 
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
