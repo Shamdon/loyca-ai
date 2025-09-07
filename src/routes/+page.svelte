@@ -8,6 +8,9 @@
     import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { featureExtractor } from "$lib/services/featureExtraction";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
+    import Button from "$lib/components/ui/button/button.svelte";
+    import CloseAppModal from "$lib/components/CloseAppModal.svelte";
+    import { X } from "lucide-svelte";
 
     let selectedImagePath = $state("");
     let selectedImagePreview = $state("");
@@ -15,6 +18,11 @@
     let lastWindowInfo = $state<WindowInfo | null>(null);
 
     let activeSection = $state("configuration");
+    let showCloseModal = $state(false);
+
+    function openCloseModal() {
+        showCloseModal = true;
+    }
 
     // Lifecycle and Listeners
     onMount(async () => {
@@ -46,33 +54,43 @@
     <!-- Left Sidebar -->
     <div class="w-64 bg-gray-100 border-r border-gray-200 flex flex-col">
         <div class="p-4 border-b border-gray-200">
-            <h1 class="text-2xl font-bold text-primary">Loyca.ai</h1>
+            <div class="flex items-center justify-between mb-2">
+                <h1 class="text-2xl font-bold text-primary">Loyca.ai</h1>
+                <Button
+                    variant="outline"
+                    onclick={openCloseModal}
+                    class="hover:bg-red-500"
+                >
+                    <X class="w-4 h-4" />
+                    Close App
+                </Button>
+            </div>
             <p class="text-sm text-muted-foreground">Your AI companion</p>
         </div>
 
         <nav class="flex-1 p-4">
             <ul class="space-y-2">
                 <li>
-                    <button
-                        class="w-full text-left px-4 py-2 rounded-md hover:bg-gray-200 {activeSection ===
-                        'configuration'
-                            ? 'bg-gray-200 font-medium'
-                            : ''}"
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "configuration"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
                         onclick={() => (activeSection = "configuration")}
                     >
                         Configuration
-                    </button>
+                    </Button>
                 </li>
                 <li>
-                    <button
-                        class="w-full text-left px-4 py-2 rounded-md hover:bg-gray-200 {activeSection ===
-                        'testing'
-                            ? 'bg-gray-200 font-medium'
-                            : ''}"
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "testing"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
                         onclick={() => (activeSection = "testing")}
                     >
                         Testing
-                    </button>
+                    </Button>
                 </li>
             </ul>
         </nav>
@@ -140,3 +158,8 @@
         </div>
     </div>
 </main>
+
+<CloseAppModal
+    bind:open={showCloseModal}
+    onOpenChange={(open) => (showCloseModal = open)}
+/>

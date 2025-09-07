@@ -380,6 +380,25 @@ async fn create_main_window(app_handle: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn close_app(app_handle: AppHandle) -> Result<(), String> {
+    // Close avatar window if it exists
+    if let Some(avatar_window) = app_handle.get_webview_window("avatar") {
+        avatar_window
+            .close()
+            .map_err(|e| format!("Failed to close avatar window: {}", e))?;
+    }
+
+    // Close main window if it exists
+    if let Some(main_window) = app_handle.get_webview_window("main") {
+        main_window
+            .close()
+            .map_err(|e| format!("Failed to close main window: {}", e))?;
+    }
+
+    Ok(())
+}
+
+#[tauri::command]
 fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Result<(), String> {
     let scale_factor = window.scale_factor().map_err(|e| e.to_string())?;
 
@@ -445,6 +464,7 @@ pub fn run() {
             take_screenshot,
             create_avatar_window,
             create_main_window,
+            close_app,
             resize_avatar_window,
             // window_manager
             window_manager::get_active_window_info,
