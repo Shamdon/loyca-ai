@@ -5,6 +5,7 @@ use screenshots::Screen;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio_util::sync::CancellationToken;
+use transformer_js::ClassificationManager;
 
 mod constants;
 mod image_analysis;
@@ -102,15 +103,13 @@ async fn take_screenshot(
                 #[cfg(debug_assertions)]
                 println!("Analyzing image...");
 
+                let classification_manager =
+                    app_handle.state::<ClassificationManager>().inner().clone();
+
+                let data_url_clone = data_url.clone();
+
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    // let text = "Nice! I've always wanted to try it out. I'm excited to see what it can do.".to_string();
-                    // let labels = vec!["positive".to_string(), "negative".to_string()];
-
-                    // transformer_js::emit_zero_shot_classification(&app_handle, text, labels)
-                    //     .await
-                    //     .unwrap();
-
                     let llm_response = image_analysis::analyze_image().await;
 
                     match llm_response {
@@ -122,15 +121,50 @@ async fn take_screenshot(
                                 utils::extract_xml_tag_content(&summary, "description"),
                                 utils::extract_xml_tag_content(&summary, "intention"),
                             ) {
+                                // Use the classification manager to emit and wait for result
+                                let labels = vec![
+                                    "terminal".to_string(),
+                                    "code editor".to_string(),
+                                    "browser".to_string(),
+                                    "other".to_string(),
+                                ];
 
-                                let payload = serde_json::json!({
-                                    "description": description.clone(),
-                                    "user_intention": user_intention.clone(),
-                                    "error": ""
-                                });
-                                app_handle
-                                    .emit("llm-response", payload)
-                                    .map_err(|e| format!("Failed to emit cancellation event: {}", e)).unwrap();
+                                match classification_manager
+                                    .request_and_wait(&app_handle, description.clone(), labels)
+                                    .await
+                                {
+                                    Ok(result) => {
+                                        // Now you have the classification result
+                                        let best_label = &result.labels[result.index];
+                                        let best_score = result.scores[result.index];
+
+                                        #[cfg(debug_assertions)]
+                                        println!(
+                                            "Window classified as: {} (score: {})",
+                                            best_label, best_score
+                                        );
+
+                                        let payload = serde_json::json!({
+                                            "description": description,
+                                            "userIntention": user_intention,
+                                            "label": best_label,
+                                            "score": best_score,
+                                            "imagePreview": &data_url_clone,
+                                            "error": ""
+                                        });
+                                        app_handle
+                                            .emit("llm-response", payload)
+                                            .map_err(|e| {
+                                                format!("Failed to emit cancellation event: {}", e)
+                                            })
+                                            .unwrap();
+                                    }
+                                    Err(e) => {
+                                        #[cfg(debug_assertions)]
+                                        println!("Classification failed: {}", e);
+                                    }
+                                }
+
                                 let _ =
                                     sql::update_llm_window_info(id, &description, &user_intention);
                             }
@@ -141,13 +175,17 @@ async fn take_screenshot(
 
                             let payload = serde_json::json!({
                                 "description": "",
-                                "user_intention": "",
+                                "userIntention": "",
+                                "label": "",
+                                "score": 0.0,
+                                "imagePreview": &data_url_clone,
                                 "error": format!("{}", e)
                             });
 
                             app_handle
                                 .emit("llm-response", payload)
-                                .map_err(|e| format!("Failed to emit cancellation event: {}", e)).unwrap();
+                                .map_err(|e| format!("Failed to emit cancellation event: {}", e))
+                                .unwrap();
                         }
                     }
                 });
@@ -478,9 +516,7 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
-        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             if let Err(e) = sql::init(app) {
                 eprintln!("Failed to initialize database: {}", e);
@@ -489,6 +525,7 @@ pub fn run() {
             sql::delete_windows_info_older_than(0).ok(); // Clear all
             Ok(())
         })
+        .manage(ClassificationManager::new())
         .invoke_handler(tauri::generate_handler![
             call_model,
             stop_model,

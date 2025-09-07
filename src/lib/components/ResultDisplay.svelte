@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Screenshot } from "$lib/types";
+    import { type LlmResponse, type Screenshot } from "$lib/types";
     import * as Card from "$lib/components/ui/card";
     import * as Alert from "$lib/components/ui/alert";
     import { Terminal } from "lucide-svelte";
@@ -11,21 +11,23 @@
         screenshot: Screenshot;
     }>();
 
-    let llmDescription = $state("");
-    let llmUserIntention = $state("");
-    let llmError = $state("");
+    let llmResponse = $state<LlmResponse>({
+        description: "",
+        userIntention: "",
+        label: "",
+        score: 0,
+        error: "",
+        imagePreview: "",
+    });
 
     onMount(async () => {
-        const unlistenLLMResponse = await listen<{
-            description: string;
-            user_intention: string;
-            error: string;
-        }>("llm-response", async (event) => {
-            const { description, user_intention, error } = event.payload;
-            llmDescription = description;
-            llmUserIntention = user_intention;
-            llmError = error || "";
-        });
+        const unlistenLLMResponse = await listen<LlmResponse>(
+            "llm-response",
+            async (event) => {
+                llmResponse = event.payload;
+                screenshot.imagePreview = llmResponse.imagePreview;
+            },
+        );
     });
 </script>
 
@@ -68,31 +70,41 @@
             </div>
         {/if}
 
-        {#if llmError}
+        {#if llmResponse.error}
             <Alert.Root variant="destructive">
                 <Terminal class="h-4 w-4" />
                 <Alert.Title>LLM Error</Alert.Title>
-                <Alert.Description>{llmError}</Alert.Description>
+                <Alert.Description>{llmResponse.error}</Alert.Description>
             </Alert.Root>
         {:else}
-            {#if llmDescription}
+            {#if llmResponse.description}
                 <div class="space-y-2">
                     <div class="font-semibold text-sm">Description:</div>
                     <div
                         class="text-sm text-muted-foreground p-3 bg-muted rounded-md"
                     >
-                        {llmDescription}
+                        {llmResponse.description}
                     </div>
                 </div>
             {/if}
 
-            {#if llmUserIntention}
+            {#if llmResponse.userIntention}
                 <div class="space-y-2">
                     <div class="font-semibold text-sm">User Intention:</div>
                     <div
                         class="text-sm text-muted-foreground p-3 bg-muted rounded-md"
                     >
-                        {llmUserIntention}
+                        {llmResponse.userIntention}
+                    </div>
+                </div>
+            {/if}
+            {#if llmResponse.label && llmResponse.score}
+                <div class="space-y-2">
+                    <div class="font-semibold text-sm">Label:</div>
+                    <div
+                        class="text-sm text-muted-foreground p-3 bg-muted rounded-md"
+                    >
+                        {llmResponse.label} ({llmResponse.score})
                     </div>
                 </div>
             {/if}

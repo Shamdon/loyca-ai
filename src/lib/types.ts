@@ -15,3 +15,12 @@ export interface Screenshot {
   error: string;
   windowInfo: WindowInfo | null;
 }
+
+export interface LlmResponse {
+  description: string;
+  userIntention: string;
+  label: string;
+  score: number;
+  error: string;
+  imagePreview: string;
+}

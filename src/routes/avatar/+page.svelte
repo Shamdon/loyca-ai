@@ -171,15 +171,17 @@
         );
 
         const unlistenZeroShotClassification = await listen<{
+            id: string;
             text: string;
             labels: string[];
-        }>("zero_shot_classification", async (event) => {
-            const { text, labels } = event.payload;
+        }>("zero-shot-classification", async (event) => {
+            const { id, text, labels } = event.payload;
             const result = await zeroShotClassifier.classifySingle(
                 text,
                 labels,
             );
-            await invoke("zero_shot_classification", { result });
+
+            await invoke("zero_shot_classification", { id, result });
         });
 
         const demoMessage = MessageProcessor.createDemoMessage();
