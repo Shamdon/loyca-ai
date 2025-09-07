@@ -164,7 +164,7 @@
         });
 
         const unlistenSetConfigValue = await listen(
-            "set_config_value",
+            "set-config-value",
             async () => {
                 await globalConfig.loadConfig();
             },

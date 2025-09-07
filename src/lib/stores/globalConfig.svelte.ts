@@ -43,6 +43,20 @@ export class GlobalConfig {
 
   async debounceSaveConfig(key: string, value: string) {
     await debouncedSetConfig(key, value);
+
+    if (key == "provider") {
+      if (value == "openrouter") {
+        await invoke("set_config_value", {
+          key: "base_url",
+          value: "https://openrouter.ai/api",
+        });
+      } else if (value == "openai-compatible") {
+        await invoke("set_config_value", {
+          key: "base_url",
+          value: this.base_url,
+        });
+      }
+    }
   }
 }
 
