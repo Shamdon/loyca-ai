@@ -91,8 +91,8 @@ async fn take_screenshot(
 
     if let Some(window_info) = window_info_opt {
         match sql::add_window_info(sql::sql_types::WindowInfoData {
-            title: window_info.title,
-            process_name: window_info.process_name,
+            title: window_info.title.clone(),
+            process_name: window_info.process_name.clone(),
             app_pid: window_info.pid,
             screenshot_url: Some(data_url.clone()),
             focus_time: 0,
@@ -111,30 +111,41 @@ async fn take_screenshot(
                     app_handle.state::<ClassificationManager>().inner().clone();
 
                 let data_url_clone = data_url.clone();
+                let is_loyca: bool = window_info.process_name.contains("loyca");
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    let llm_response = image_analysis::analyze_image(&app_handle).await;
+                    let response = image_analysis::analyze_image(&app_handle).await;
 
-                    match llm_response {
-                        Ok(summary) => {
+                    match response {
+                        Ok((llm_response, latest_window_info)) => {
                             #[cfg(debug_assertions)]
-                            println!("LLM response: {}", summary);
+                            println!("LLM response: {}", llm_response);
 
                             if let (Some(description), Some(keywords)) = (
-                                utils::extract_xml_tag_content(&summary, "description"),
-                                utils::extract_xml_tag_content(&summary, "keywords"),
+                                utils::extract_xml_tag_content(&llm_response, "description"),
+                                utils::extract_xml_tag_content(&llm_response, "keywords"),
                             ) {
-                                // Use the classification manager to emit and wait for result
-                                let labels = vec![
-                                    "terminal".to_string(),
-                                    "code editor".to_string(),
-                                    "browser".to_string(),
-                                    "other".to_string(),
-                                ];
+                                #[cfg(debug_assertions)]
+                                println!(
+                                    "Prev clf: {} ({})",
+                                    latest_window_info
+                                        .clf_label
+                                        .unwrap_or("Unknown".to_string()),
+                                    latest_window_info.clf_confidence.unwrap_or(0.0)
+                                );
 
+                                let labels = constants::WINDOW_LABELS
+                                    .iter()
+                                    .map(|s| s.to_string())
+                                    .collect();
                                 match classification_manager
-                                    .request_and_wait(&app_handle, description.clone(), labels)
+                                    .request_and_wait(
+                                        &app_handle,
+                                        description.clone(),
+                                        labels,
+                                        is_loyca,
+                                    )
                                     .await
                                 {
                                     Ok(result) => {

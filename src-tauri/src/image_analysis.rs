@@ -1,30 +1,32 @@
+use crate::sql::sql_types::WindowInfoData;
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql};
 use tauri::AppHandle;
 
-pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
+pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfoData), String> {
     let global_config = sql::get_config()?;
 
     let two_latest_window_info = sql::get_latest_n_window_info_with_screenshots(2)?;
 
-    let mut is_same_window = false;
+    // let mut is_same_window = false;
 
-    if two_latest_window_info.len() > 1 {
-        let latest_window_info = &two_latest_window_info[0];
-        let previous_window_info = &two_latest_window_info[1];
-        is_same_window = latest_window_info.app_pid == previous_window_info.app_pid;
-    }
+    // if two_latest_window_info.len() > 1 {
+    //     let latest_window_info = &two_latest_window_info[0];
+    //     let previous_window_info = &two_latest_window_info[1];
+    //     is_same_window = latest_window_info.app_pid == previous_window_info.app_pid;
+    // }
 
     let window_info = two_latest_window_info[0].clone();
 
-    let mut messages = if is_same_window {
-        #[cfg(debug_assertions)]
-        println!("Debug: Same window detected - using history instead of few-shot");
+    // let mut messages = if is_same_window {
+    //     #[cfg(debug_assertions)]
+    //     println!("Debug: Same window detected - using history instead of few-shot");
 
-        prompts::get_few_shot_messages(app_handle)?
-    } else {
-        prompts::get_few_shot_messages(app_handle)?
-    };
+    //     prompts::get_few_shot_messages(app_handle)?
+    // } else {
+    //     prompts::get_few_shot_messages(app_handle)?
+    // };
+    let mut messages = prompts::get_few_shot_messages(app_handle)?;
 
     let mut formated_prompt = format!(
         "This application whose process name is \"{}\" has the following title: \"{}\"",
@@ -34,7 +36,7 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
         " Extract keywords. Don't forget to use <description> and <keywords> tags separately.",
     );
 
-    match window_info.screenshot_url {
+    match &window_info.screenshot_url {
         Some(path) => {
             messages.push(Message {
                 role: "user".to_string(),
@@ -47,7 +49,7 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
                     Content {
                         content_type: "image_url".to_string(),
                         text: None,
-                        image_url: Some(ImageUrl { url: path }),
+                        image_url: Some(ImageUrl { url: path.clone() }),
                     },
                 ],
             });
@@ -57,14 +59,12 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
         }
     }
 
-    // Prepare the request
     let request_body = LLMRequest {
         stream: Some(false),
         model: Some(global_config.model),
         messages: messages,
     };
 
-    // Make the API call
     let client = reqwest::Client::new();
     let mut full_url = global_config.base_url;
     full_url.push_str("/v1/chat/completions");
@@ -92,7 +92,7 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
         .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
 
     if let Some(choice) = api_response.choices.first() {
-        Ok(choice.message.content.clone())
+        Ok((choice.message.content.clone(), window_info))
     } else {
         Err("No response content received from API".to_string())
     }

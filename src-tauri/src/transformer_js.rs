@@ -25,7 +25,19 @@ impl ClassificationManager {
         app_handle: &AppHandle,
         text: String,
         labels: Vec<String>,
+        is_loyca: bool,
     ) -> Result<ZeroShotClassificationResult, String> {
+        if is_loyca {
+            // return immediate result
+            return Ok(ZeroShotClassificationResult {
+                text,
+                labels: vec!["loyca.ai".to_string()],
+                scores: vec![1.0],
+                error: None,
+                index: 0,
+            });
+        }
+
         // Generate a unique ID for this request
         let request_id = Uuid::new_v4().to_string();
 
