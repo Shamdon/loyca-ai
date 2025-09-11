@@ -206,10 +206,10 @@
                     Number(globalConfig.screenshot_delay) * 1000;
                 const timeSinceLastCheck = now % screenshotDelay;
 
-                // If we're within 100ms of a screenshot, skip this execution
+                // If we're within 500ms of a screenshot, skip this execution
                 if (
-                    timeSinceLastCheck < 100 ||
-                    timeSinceLastCheck > screenshotDelay - 100
+                    timeSinceLastCheck < 500 ||
+                    timeSinceLastCheck > screenshotDelay - 500
                 ) {
                     return;
                 }
@@ -231,13 +231,9 @@
         if (globalConfig.auto_screenshot) {
             autoScreenshotInterval = setInterval(
                 async () => {
-                    if (isExecutingScheduledTask) return;
-
                     try {
-                        isExecutingScheduledTask = true;
                         await takeScreenshot("window");
                     } finally {
-                        isExecutingScheduledTask = false;
                     }
                 },
                 Number(globalConfig.screenshot_delay) * 1000,

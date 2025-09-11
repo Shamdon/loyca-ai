@@ -19,8 +19,7 @@ export interface Screenshot {
 export interface LlmResponse {
   description: string;
   keywords: string;
-  label: string;
-  score: number;
+  category: string;
   error: string;
   imagePreview: string;
 }

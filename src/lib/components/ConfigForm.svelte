@@ -8,7 +8,7 @@
     import { Progress } from "$lib/components/ui/progress";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
-    import { featureExtractor } from "$lib/services/featureExtraction";
+    // import { featureExtractor } from "$lib/services/featureExtraction";
 
     let zeroShotReady = $state(false);
     let zeroShotProgress = $state(0);

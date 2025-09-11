@@ -33,7 +33,7 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
         window_info.process_name, window_info.title
     );
     formated_prompt.push_str(
-        " Extract keywords. Don't forget to use <description> and <keywords> tags separately.",
+        " Extract keywords. Don't forget to use <description>, <keywords>, and <category> tags separately.",
     );
 
     match &window_info.screenshot_url {

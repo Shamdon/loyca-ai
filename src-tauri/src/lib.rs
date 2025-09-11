@@ -33,8 +33,7 @@ async fn get_window_info() -> Result<String, String> {
         focus_time: 0,
         llm_description: None,
         llm_keywords: None,
-        clf_label: None,
-        clf_confidence: None,
+        llm_category: None,
         created_at: chrono::Utc::now(),
     }) {
         Ok(id) => {
@@ -98,8 +97,7 @@ async fn take_screenshot(
             focus_time: 0,
             llm_description: None,
             llm_keywords: None,
-            clf_label: None,
-            clf_confidence: None,
+            llm_category: None,
             created_at: chrono::Utc::now(),
         }) {
             Ok(id) => {
@@ -107,93 +105,42 @@ async fn take_screenshot(
                 #[cfg(debug_assertions)]
                 println!("Analyzing image...");
 
-                let classification_manager =
-                    app_handle.state::<ClassificationManager>().inner().clone();
-
                 let data_url_clone = data_url.clone();
-                let is_loyca: bool = window_info.process_name.contains("loyca");
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
                     let response = image_analysis::analyze_image(&app_handle).await;
 
                     match response {
-                        Ok((llm_response, latest_window_info)) => {
+                        Ok((llm_response, _)) => {
                             #[cfg(debug_assertions)]
                             println!("LLM response: {}", llm_response);
 
-                            if let (Some(description), Some(keywords)) = (
+                            if let (Some(description), Some(keywords), Some(category)) = (
                                 utils::extract_xml_tag_content(&llm_response, "description"),
                                 utils::extract_xml_tag_content(&llm_response, "keywords"),
+                                utils::extract_xml_tag_content(&llm_response, "category"),
                             ) {
-                                #[cfg(debug_assertions)]
-                                println!(
-                                    "Prev clf: {} ({})",
-                                    latest_window_info
-                                        .clf_label
-                                        .unwrap_or("Unknown".to_string()),
-                                    latest_window_info.clf_confidence.unwrap_or(0.0)
+                                let payload = serde_json::json!({
+                                    "description": description,
+                                    "keywords": keywords,
+                                    "category": category,
+                                    "imagePreview": &data_url_clone,
+                                    "error": ""
+                                });
+                                app_handle
+                                    .emit("llm-response", payload)
+                                    .map_err(|e| {
+                                        format!("Failed to emit cancellation event: {}", e)
+                                    })
+                                    .unwrap();
+
+                                let _ = sql::update_llm_window_info(
+                                    id,
+                                    &description,
+                                    &keywords,
+                                    &category,
                                 );
-
-                                let labels = constants::WINDOW_LABELS
-                                    .iter()
-                                    .map(|s| s.to_string())
-                                    .collect();
-                                match classification_manager
-                                    .request_and_wait(
-                                        &app_handle,
-                                        description.clone(),
-                                        labels,
-                                        is_loyca,
-                                    )
-                                    .await
-                                {
-                                    Ok(result) => {
-                                        // Now you have the classification result
-                                        let best_label = &result.labels[result.index];
-                                        let best_score = result.scores[result.index];
-
-                                        #[cfg(debug_assertions)]
-                                        println!(
-                                            "Window classified as: {} (score: {})",
-                                            best_label, best_score
-                                        );
-
-                                        let payload = serde_json::json!({
-                                            "description": description,
-                                            "keywords": keywords,
-                                            "label": best_label,
-                                            "score": best_score,
-                                            "imagePreview": &data_url_clone,
-                                            "error": ""
-                                        });
-                                        app_handle
-                                            .emit("llm-response", payload)
-                                            .map_err(|e| {
-                                                format!("Failed to emit cancellation event: {}", e)
-                                            })
-                                            .unwrap();
-
-                                        let _ = sql::update_llm_window_info(
-                                            id,
-                                            &description,
-                                            &keywords,
-                                            &best_label,
-                                            best_score,
-                                        );
-                                    }
-                                    Err(e) => {
-                                        #[cfg(debug_assertions)]
-                                        println!("Classification failed: {}", e);
-                                        let _ = sql::update_llm_window_info(
-                                            id,
-                                            &description,
-                                            &keywords,
-                                            "",
-                                            0.0,
-                                        );
-                                    }
-                                }
                             }
                         }
                         Err(e) => {
@@ -203,8 +150,7 @@ async fn take_screenshot(
                             let payload = serde_json::json!({
                                 "description": "",
                                 "keywords": "",
-                                "label": "",
-                                "score": 0.0,
+                                "category": "",
                                 "imagePreview": &data_url_clone,
                                 "error": format!("{}", e)
                             });

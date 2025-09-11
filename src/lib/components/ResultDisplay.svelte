@@ -13,7 +13,7 @@
     let llmResponse = $state<LlmResponse>({
         description: "",
         keywords: "",
-        label: "",
+        category: "",
         score: 0,
         error: "",
         imagePreview: "",
@@ -97,13 +97,13 @@
                     </div>
                 </div>
             {/if}
-            {#if llmResponse.label && llmResponse.score}
+            {#if llmResponse.category}
                 <div class="space-y-2">
-                    <div class="font-semibold text-sm">Label:</div>
+                    <div class="font-semibold text-sm">Category:</div>
                     <div
                         class="text-sm text-muted-foreground p-3 bg-muted rounded-md"
                     >
-                        {llmResponse.label} ({llmResponse.score})
+                        {llmResponse.category}
                     </div>
                 </div>
             {/if}

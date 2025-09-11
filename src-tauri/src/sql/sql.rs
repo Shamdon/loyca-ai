@@ -50,9 +50,7 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             cumulative_focus_time INTEGER NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            llm_summary TEXT,
-            clf_label TEXT,
-            clf_confidence REAL
+            llm_summary TEXT
         )",
         (),
     )?;
@@ -66,6 +64,7 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             screenshot_data BLOB,
             llm_description TEXT,
             llm_keywords TEXT,
+            llm_category TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (app_pid) REFERENCES apps(pid)
         )",
@@ -290,8 +289,7 @@ pub fn update_llm_window_info(
     id: i64,
     description: &str,
     keywords: &str,
-    label: &str,
-    label_confidence: f32,
+    category: &str,
 ) -> Result<(), DataError> {
     let conn_mutex = DB
         .get()
@@ -300,15 +298,8 @@ pub fn update_llm_window_info(
     let conn = conn_mutex.lock().unwrap();
 
     conn.execute(
-        "UPDATE windows_info SET llm_description = ?, llm_keywords = ? WHERE id = ?",
-        rusqlite::params![description, keywords, id],
-    )?;
-
-    // we need the pid instead of the id
-    conn.execute(
-        "UPDATE apps SET clf_label = ?, clf_confidence = ?
-        WHERE pid IN (SELECT pid FROM windows_info WHERE id = ? LIMIT 1)",
-        rusqlite::params![label, label_confidence, id],
+        "UPDATE windows_info SET llm_description = ?, llm_keywords = ?, llm_category = ? WHERE id = ?",
+        rusqlite::params![description, keywords, category, id],
     )?;
 
     Ok(())
@@ -368,10 +359,9 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             screenshot_data,
             llm_description,
             llm_keywords,
-            a.clf_label,
-            a.clf_confidence,
-            wi.created_at,
-            a.focus_time
+            llm_category,
+            a.focus_time,
+            wi.created_at
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
          WHERE app_pid = ?",
@@ -392,10 +382,9 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
             llm_keywords: row.get(5)?,
-            clf_label: row.get(6)?,
-            clf_confidence: row.get(7)?,
+            llm_category: row.get(6)?,
+            focus_time: row.get(7)?,
             created_at,
-            focus_time: row.get(9)?,
         })
     })?;
 
@@ -428,10 +417,9 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
             screenshot_data,
             llm_description,
             llm_keywords,
-            a.clf_label,
-            a.clf_confidence,
-            wi.created_at,
-            a.focus_time
+            llm_category,
+            a.focus_time,
+            wi.created_at
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
          WHERE wi.screenshot_data IS NOT NULL
@@ -453,10 +441,9 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
             screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
             llm_keywords: row.get(5)?,
-            clf_label: row.get(6)?,
-            clf_confidence: row.get(7)?,
+            llm_category: row.get(6)?,
+            focus_time: row.get(7)?,
             created_at,
-            focus_time: row.get(9)?,
         })
     })?;
 
@@ -480,10 +467,9 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
             screenshot_data,
             llm_description,
             llm_keywords,
-            a.clf_label,
-            a.clf_confidence,
-            wi.created_at,
-            a.focus_time
+            llm_category,
+            a.focus_time,
+            wi.created_at
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
          ORDER BY wi.created_at DESC LIMIT 1",
@@ -504,10 +490,9 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
             screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
             llm_keywords: row.get(5)?,
-            clf_label: row.get(6)?,
-            clf_confidence: row.get(7)?,
+            llm_category: row.get(6)?,
+            focus_time: row.get(7)?,
             created_at,
-            focus_time: row.get(9)?,
         })
     })?;
 

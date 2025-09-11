@@ -11,10 +11,6 @@ pub struct AppData {
     pub updated_at: chrono::DateTime<chrono::Utc>,
     #[serde(default)]
     pub llm_summary: Option<String>,
-    #[serde(default)]
-    pub clf_label: Option<String>,
-    #[serde(default)]
-    pub clf_confidence: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -29,9 +25,7 @@ pub struct WindowInfoData {
     #[serde(default)]
     pub llm_keywords: Option<String>,
     #[serde(default)]
-    pub clf_label: Option<String>,
-    #[serde(default)]
-    pub clf_confidence: Option<f32>,
+    pub llm_category: Option<String>,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
