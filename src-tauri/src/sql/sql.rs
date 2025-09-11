@@ -264,7 +264,9 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
                 );
             }
         }
-        Err(_) => {}
+        Err(err) => {
+            println!("Error in add_window_info: {}", err);
+        }
     }
 
     let screenshot_data = window
@@ -376,11 +378,13 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
     )?;
 
     let window_info_data_iter = stmt.query_map([pid], |row| {
-        let created_at_str: String = row.get(6)?;
+        let created_at_str: String = row.get(8)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Vec<u8> = row.get(3)?;
-        let screenshot_url: String =
-            crate::utils::decompress_string(&screenshot_data).unwrap_or("".to_string());
+        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_url: String = screenshot_data
+            .as_ref()
+            .and_then(|data| crate::utils::decompress_string(data).ok())
+            .unwrap_or("".to_string());
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
@@ -391,7 +395,7 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             clf_label: row.get(6)?,
             clf_confidence: row.get(7)?,
             created_at,
-            focus_time: row.get(8)?,
+            focus_time: row.get(9)?,
         })
     })?;
 
@@ -437,9 +441,11 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
     let window_info_data_iter = stmt.query_map([n], |row| {
         let created_at_str: String = row.get(8)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Vec<u8> = row.get(3)?;
-        let screenshot_url: String =
-            crate::utils::decompress_string(&screenshot_data).unwrap_or("".to_string());
+        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_url: String = screenshot_data
+            .as_ref()
+            .and_then(|data| crate::utils::decompress_string(data).ok())
+            .unwrap_or("".to_string());
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
@@ -486,9 +492,11 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
     let window_info_data = stmt.query_row([], |row| {
         let created_at_str: String = row.get(8)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Vec<u8> = row.get(3)?;
-        let screenshot_url: String =
-            crate::utils::decompress_string(&screenshot_data).unwrap_or("".to_string());
+        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_url: String = screenshot_data
+            .as_ref()
+            .and_then(|data| crate::utils::decompress_string(data).ok())
+            .unwrap_or("".to_string());
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
