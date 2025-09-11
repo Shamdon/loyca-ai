@@ -6,6 +6,7 @@ use crate::{
 use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::Connection;
+use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 use tauri::{App, Manager};
@@ -27,10 +28,8 @@ pub fn init(app: &App) -> Result<(), DataError> {
     #[cfg(debug_assertions)]
     println!("Database path: {}", db_path.display());
 
-    // Open the connection to the SQLite database file.
     let conn = Connection::open(&db_path)?;
 
-    // Set up the database schema (tables, etc.).
     setup_database(&conn)?;
 
     // Store the connection in our static variable for later use.
@@ -114,73 +113,41 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         .unwrap();
     let conn = conn_mutex.lock().unwrap();
 
-    let api_key = conn
-        .query_row(
-            "SELECT value FROM config WHERE key = 'api_key'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_default();
+    // Get all config values in a single query
+    let mut stmt = conn.prepare("SELECT key, value FROM config")?;
+    let config_iter = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    })?;
 
-    let base_url = conn
-        .query_row(
-            "SELECT value FROM config WHERE key = 'base_url'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or(constants::BASE_URL.to_string());
+    let mut config_map: HashMap<String, String> = HashMap::new();
+    for item in config_iter {
+        let (key, value) = item?;
+        config_map.insert(key, value);
+    }
 
-    let model = conn
-        .query_row("SELECT value FROM config WHERE key = 'model'", [], |row| {
-            row.get::<_, String>(0)
-        })
-        .unwrap_or(constants::MODEL_NAME.to_string());
-
-    let provider = conn
-        .query_row(
-            "SELECT value FROM config WHERE key = 'provider'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_default();
-
-    let auto_screenshot = conn
-        .query_row(
-            "SELECT value FROM config WHERE key = 'auto_screenshot'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_default();
-
-    let screenshot_delay = conn
-        .query_row(
-            "SELECT value FROM config WHERE key = 'screenshot_delay'",
-            [],
-            |row| row.get::<_, String>(0),
-        )
-        .unwrap_or_default();
+    let get_value =
+        |key: &str, default: String| -> String { config_map.get(key).cloned().unwrap_or(default) };
 
     Ok(GlobalConfig {
-        api_key,
-        base_url,
-        model,
-        provider,
-        auto_screenshot,
-        screenshot_delay,
+        api_key: get_value("api_key", String::new()),
+        base_url: get_value("base_url", constants::BASE_URL.to_string()),
+        model: get_value("model", constants::MODEL_NAME.to_string()),
+        provider: get_value("provider", String::new()),
+        auto_screenshot: get_value("auto_screenshot", String::new()),
+        screenshot_delay: get_value("screenshot_delay", String::new()),
     })
 }
 
 /// Set the value of a config key
 pub fn set_config_value(key: &str, value: &str) -> Result<(), DataError> {
-    // Validate that the key is a valid GlobalConfig attribute
-    match key {
-        "api_key" | "base_url" | "model" | "provider" | "auto_screenshot" | "screenshot_delay" => {}
-        _ => {
-            return Err(DataError::InvalidKey(format!(
-                "Invalid config key '{}'. Valid keys are: api_key, base_url, model, provider, auto_screenshot, screenshot_delay",
-                key
-            )))
-        }
+    let valid_keys = GlobalConfig::valid_keys();
+
+    if !valid_keys.contains(&key) {
+        return Err(DataError::InvalidKey(format!(
+            "Invalid config key '{}'. Valid keys are: {}",
+            key,
+            valid_keys.join(", ")
+        )));
     }
 
     let conn_mutex = DB

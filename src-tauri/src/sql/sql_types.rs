@@ -12,7 +12,9 @@ pub struct AppData {
     #[serde(default)]
     pub llm_summary: Option<String>,
     #[serde(default)]
-    pub llm_classification: Option<String>,
+    pub clf_label: Option<String>,
+    #[serde(default)]
+    pub clf_confidence: Option<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -51,4 +53,17 @@ pub struct GlobalConfig {
     pub provider: String,
     pub auto_screenshot: String,
     pub screenshot_delay: String,
+}
+
+impl GlobalConfig {
+    pub fn valid_keys() -> &'static [&'static str] {
+        &[
+            "api_key",
+            "base_url",
+            "model",
+            "provider",
+            "auto_screenshot",
+            "screenshot_delay",
+        ]
+    }
 }
