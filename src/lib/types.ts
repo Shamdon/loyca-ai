@@ -18,7 +18,7 @@ export interface Screenshot {
 
 export interface LlmResponse {
   description: string;
-  userIntention: string;
+  keywords: string;
   label: string;
   score: number;
   error: string;

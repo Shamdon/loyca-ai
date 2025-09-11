@@ -80,6 +80,5 @@ pub async fn zero_shot_classification(
     state: tauri::State<'_, ClassificationManager>,
 ) -> Result<(), String> {
     println!("Zero-shot classification received for ID: {}", id);
-    println!("Result: {:?}", result);
     state.handle_response(id, result).await
 }

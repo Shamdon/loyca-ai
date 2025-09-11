@@ -4,12 +4,13 @@ use crate::types::*;
 use crate::utils;
 
 fn get_system_prompt() -> String {
-    r#"You are an AI assistant which main goal is to describe what the user is doing based on computer screenshots. For each screenshot, think deeply why the user is doing that and then describe what the user is trying to do.
+    r#"You are an AI assistant whose main goal is to describe what the user is doing based on computer screenshots.
+For each screenshot, think deeply about what is shown, provide a description, and then extract the most relevant keywords.
 
-Your answer must use <description> tags for the description process, while the user intention must be between <intention> tags."#.to_string()
+Your answer must use <description> tags for the description process, while the extracted keywords must be between <keywords> tags."#.to_string()
 }
 
-/// Returns few-shot example messages for user intention detection
+/// Returns few-shot example messages for keyword extraction
 pub fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String> {
     let mut messages = Vec::new();
 
@@ -31,7 +32,7 @@ pub fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, Str
         content: vec![
             Content {
                 content_type: "text".to_string(),
-                text: Some("This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". What is the user trying to do?".to_string()),
+                text: Some("This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string()),
                 image_url: None,
             },
             Content {
@@ -49,9 +50,11 @@ pub fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, Str
         content: vec![Content {
             content_type: "text".to_string(),
             text: Some(r#"<description>
-The screenshot shows a Rust project inside Zed editor. The user has opened a file sql.rs within the src-tauri/src/sql directory. The code is setting up a SQLite database connection for a Tauri app. The implementation uses OnceCell<Mutex<Connection>> to create a thread-safe, lazily-initialized singleton database connection. The init function initializes the database: it checks if the connection is already set, retrieves the app's data directory, opens a SQLite database file (sqlite.db), sets up tables via setup_database, and stores the connection in the static DB. This suggests the user is working on integrating SQLite persistence in a Tauri desktop app, ensuring safe global access to the connection.
+The screenshot shows a Rust project inside Zed editor. The user has opened a file sql.rs within the src-tauri/src/sql directory.
+The code sets up a SQLite database connection for a Tauri app using OnceCell<Mutex<Connection>> for a thread-safe singleton.
+The init function initializes the database, retrieves the app's data directory, opens sqlite.db, and runs setup_database.
 </description>
-<intention>Implementing a thread-safe, lazily-initialized SQLite database connection for a Tauri desktop application in Rust using Zed editor.</intention>"#.to_string()),
+<keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>"#.to_string()),
             image_url: None,
         }],
     });
@@ -63,7 +66,7 @@ The screenshot shows a Rust project inside Zed editor. The user has opened a fil
         content: vec![
             Content {
                 content_type: "text".to_string(),
-                text: Some("This application whose process name is \"zen\" has the following title: \"Reddit - Zen Browser\". What is the user trying to do?".to_string()),
+                text: Some("This application whose process name is \"zen\" has the following title: \"Reddit - Zen Browser\". Extract keywords.".to_string()),
                 image_url: None,
             },
             Content {
@@ -81,9 +84,10 @@ The screenshot shows a Rust project inside Zed editor. The user has opened a fil
         content: vec![Content {
             content_type: "text".to_string(),
             text: Some(r#"<description>
-The screenshot shows a Reddit post featuring an image and text that humorously suggests something dramatic, like a fire or explosion, has occurred at a fast-food restaurant with the caption "Somebody beat the game." This type of content often goes viral on social media platforms due to its unexpected nature. Given the user's prolonged engagement with this application (Reddit), it is likely they are browsing and reading various posts for entertainment or information.
+The screenshot shows a Reddit post with an image and humorous caption suggesting a dramatic event at a fast-food restaurant.
+The user is browsing Reddit posts for entertainment and information.
 </description>
-<intention>Browsing Reddit to engage with entertaining and possibly informative content.</intention>"#.to_string()),
+<keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>"#.to_string()),
             image_url: None,
         }],
     });

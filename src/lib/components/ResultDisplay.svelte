@@ -12,7 +12,7 @@
 
     let llmResponse = $state<LlmResponse>({
         description: "",
-        userIntention: "",
+        keywords: "",
         label: "",
         score: 0,
         error: "",
@@ -87,13 +87,13 @@
                 </div>
             {/if}
 
-            {#if llmResponse.userIntention}
+            {#if llmResponse.keywords}
                 <div class="space-y-2">
-                    <div class="font-semibold text-sm">User Intention:</div>
+                    <div class="font-semibold text-sm">Keywords:</div>
                     <div
                         class="text-sm text-muted-foreground p-3 bg-muted rounded-md"
                     >
-                        {llmResponse.userIntention}
+                        {llmResponse.keywords}
                     </div>
                 </div>
             {/if}

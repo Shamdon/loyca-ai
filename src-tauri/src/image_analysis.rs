@@ -21,17 +21,18 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<String, String> {
         #[cfg(debug_assertions)]
         println!("Debug: Same window detected - using history instead of few-shot");
 
-        prompts::user_intention::get_few_shot_messages(app_handle)?
-        // prompts::user_intention::get_history_messages(window_info.app_pid)?
+        prompts::get_few_shot_messages(app_handle)?
     } else {
-        prompts::user_intention::get_few_shot_messages(app_handle)?
+        prompts::get_few_shot_messages(app_handle)?
     };
 
     let mut formated_prompt = format!(
         "This application whose process name is \"{}\" has the following title: \"{}\"",
         window_info.process_name, window_info.title
     );
-    formated_prompt.push_str(" What is the user trying to do? Don't forget to use <description> and <intention> tags separately.");
+    formated_prompt.push_str(
+        " Extract keywords. Don't forget to use <description> and <keywords> tags separately.",
+    );
 
     match window_info.screenshot_url {
         Some(path) => {

@@ -52,7 +52,8 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             llm_summary TEXT,
-            llm_classification TEXT
+            clf_label TEXT,
+            clf_confidence REAL
         )",
         (),
     )?;
@@ -65,7 +66,7 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             process_name TEXT NOT NULL,
             screenshot_data BLOB,
             llm_description TEXT,
-            llm_user_intention TEXT,
+            llm_keywords TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (app_pid) REFERENCES apps(pid)
         )",
@@ -81,6 +82,15 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (from_pid) REFERENCES apps(pid),
             FOREIGN KEY (to_pid) REFERENCES apps(pid)
+        )",
+        (),
+    )?;
+
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS user_intention_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            llm_user_intention TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )",
         (),
     )?;
@@ -306,12 +316,13 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
 }
 
 /* Update the LLM summary for a given window ID
- * Example: update_llm_user_intention(123, "New summary")
  */
 pub fn update_llm_window_info(
     id: i64,
     description: &str,
-    intention: &str,
+    keywords: &str,
+    label: &str,
+    label_confidence: f32,
 ) -> Result<(), DataError> {
     let conn_mutex = DB
         .get()
@@ -320,8 +331,15 @@ pub fn update_llm_window_info(
     let conn = conn_mutex.lock().unwrap();
 
     conn.execute(
-        "UPDATE windows_info SET llm_description = ?, llm_user_intention = ? WHERE id = ?",
-        rusqlite::params![description, intention, id],
+        "UPDATE windows_info SET llm_description = ?, llm_keywords = ? WHERE id = ?",
+        rusqlite::params![description, keywords, id],
+    )?;
+
+    // we need the pid instead of the id
+    conn.execute(
+        "UPDATE apps SET clf_label = ?, clf_confidence = ?
+        WHERE pid IN (SELECT pid FROM windows_info WHERE id = ? LIMIT 1)",
+        rusqlite::params![label, label_confidence, id],
     )?;
 
     Ok(())
@@ -380,7 +398,9 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             app_pid,
             screenshot_data,
             llm_description,
-            llm_user_intention,
+            llm_keywords,
+            a.clf_label,
+            a.clf_confidence,
             wi.created_at,
             a.focus_time
          FROM windows_info wi
@@ -400,9 +420,11 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             app_pid: row.get(2)?,
             screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
-            llm_user_intention: row.get(5)?,
+            llm_keywords: row.get(5)?,
+            clf_label: row.get(6)?,
+            clf_confidence: row.get(7)?,
             created_at,
-            focus_time: row.get(7)?,
+            focus_time: row.get(8)?,
         })
     })?;
 
@@ -434,7 +456,9 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
             app_pid,
             screenshot_data,
             llm_description,
-            llm_user_intention,
+            llm_keywords,
+            a.clf_label,
+            a.clf_confidence,
             wi.created_at,
             a.focus_time
          FROM windows_info wi
@@ -444,7 +468,7 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
     )?;
 
     let window_info_data_iter = stmt.query_map([n], |row| {
-        let created_at_str: String = row.get(6)?;
+        let created_at_str: String = row.get(8)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         let screenshot_data: Vec<u8> = row.get(3)?;
         let screenshot_url: String =
@@ -455,9 +479,11 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
             app_pid: row.get(2)?,
             screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
-            llm_user_intention: row.get(5)?,
+            llm_keywords: row.get(5)?,
+            clf_label: row.get(6)?,
+            clf_confidence: row.get(7)?,
             created_at,
-            focus_time: row.get(7)?,
+            focus_time: row.get(9)?,
         })
     })?;
 
@@ -480,7 +506,9 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
             app_pid,
             screenshot_data,
             llm_description,
-            llm_user_intention,
+            llm_keywords,
+            a.clf_label,
+            a.clf_confidence,
             wi.created_at,
             a.focus_time
          FROM windows_info wi
@@ -489,7 +517,7 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
     )?;
 
     let window_info_data = stmt.query_row([], |row| {
-        let created_at_str: String = row.get(6)?;
+        let created_at_str: String = row.get(8)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         let screenshot_data: Vec<u8> = row.get(3)?;
         let screenshot_url: String =
@@ -500,9 +528,11 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
             app_pid: row.get(2)?,
             screenshot_url: Some(screenshot_url),
             llm_description: row.get(4)?,
-            llm_user_intention: row.get(5)?,
+            llm_keywords: row.get(5)?,
+            clf_label: row.get(6)?,
+            clf_confidence: row.get(7)?,
             created_at,
-            focus_time: row.get(7)?,
+            focus_time: row.get(9)?,
         })
     })?;
 

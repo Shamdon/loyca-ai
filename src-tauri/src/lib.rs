@@ -32,7 +32,9 @@ async fn get_window_info() -> Result<String, String> {
         screenshot_url: None,
         focus_time: 0,
         llm_description: None,
-        llm_user_intention: None,
+        llm_keywords: None,
+        clf_label: None,
+        clf_confidence: None,
         created_at: chrono::Utc::now(),
     }) {
         Ok(id) => {
@@ -95,7 +97,9 @@ async fn take_screenshot(
             screenshot_url: Some(data_url.clone()),
             focus_time: 0,
             llm_description: None,
-            llm_user_intention: None,
+            llm_keywords: None,
+            clf_label: None,
+            clf_confidence: None,
             created_at: chrono::Utc::now(),
         }) {
             Ok(id) => {
@@ -117,9 +121,9 @@ async fn take_screenshot(
                             #[cfg(debug_assertions)]
                             println!("LLM response: {}", summary);
 
-                            if let (Some(description), Some(user_intention)) = (
+                            if let (Some(description), Some(keywords)) = (
                                 utils::extract_xml_tag_content(&summary, "description"),
-                                utils::extract_xml_tag_content(&summary, "intention"),
+                                utils::extract_xml_tag_content(&summary, "keywords"),
                             ) {
                                 // Use the classification manager to emit and wait for result
                                 let labels = vec![
@@ -146,7 +150,7 @@ async fn take_screenshot(
 
                                         let payload = serde_json::json!({
                                             "description": description,
-                                            "userIntention": user_intention,
+                                            "keywords": keywords,
                                             "label": best_label,
                                             "score": best_score,
                                             "imagePreview": &data_url_clone,
@@ -158,15 +162,27 @@ async fn take_screenshot(
                                                 format!("Failed to emit cancellation event: {}", e)
                                             })
                                             .unwrap();
+
+                                        let _ = sql::update_llm_window_info(
+                                            id,
+                                            &description,
+                                            &keywords,
+                                            &best_label,
+                                            best_score,
+                                        );
                                     }
                                     Err(e) => {
                                         #[cfg(debug_assertions)]
                                         println!("Classification failed: {}", e);
+                                        let _ = sql::update_llm_window_info(
+                                            id,
+                                            &description,
+                                            &keywords,
+                                            "",
+                                            0.0,
+                                        );
                                     }
                                 }
-
-                                let _ =
-                                    sql::update_llm_window_info(id, &description, &user_intention);
                             }
                         }
                         Err(e) => {
@@ -175,7 +191,7 @@ async fn take_screenshot(
 
                             let payload = serde_json::json!({
                                 "description": "",
-                                "userIntention": "",
+                                "keywords": "",
                                 "label": "",
                                 "score": 0.0,
                                 "imagePreview": &data_url_clone,

@@ -25,7 +25,11 @@ pub struct WindowInfoData {
     #[serde(default)]
     pub llm_description: Option<String>,
     #[serde(default)]
-    pub llm_user_intention: Option<String>,
+    pub llm_keywords: Option<String>,
+    #[serde(default)]
+    pub clf_label: Option<String>,
+    #[serde(default)]
+    pub clf_confidence: Option<f32>,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
