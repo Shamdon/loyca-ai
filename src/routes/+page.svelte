@@ -44,18 +44,10 @@
 
 <main class="flex h-screen">
     <!-- Left Sidebar -->
-    <div class="w-64 bg-gray-100 border-r border-gray-200 flex flex-col">
+    <div class="w-48 bg-gray-100 border-r border-gray-200 flex flex-col">
         <div class="p-4 border-b border-gray-200">
             <div class="flex items-center justify-between mb-2">
                 <h1 class="text-2xl font-bold text-primary">Loyca.ai</h1>
-                <Button
-                    variant="outline"
-                    onclick={openCloseModal}
-                    class="hover:bg-red-500"
-                >
-                    <X class="w-4 h-4" />
-                    Close App
-                </Button>
             </div>
             <p class="text-sm text-muted-foreground">Your AI companion</p>
         </div>
@@ -92,6 +84,14 @@
     <div class="flex-1 flex flex-col overflow-hidden">
         <div class="flex-1 overflow-y-auto p-8">
             {#if activeSection === "configuration"}
+                <Button
+                    variant="outline"
+                    onclick={openCloseModal}
+                    class="hover:bg-red-500 absolute right-8 top-8"
+                >
+                    <X class="w-4 h-4" />
+                    Close App
+                </Button>
                 <div class="max-w-4xl mx-auto space-y-8">
                     <div>
                         <h2 class="text-3xl font-bold tracking-tight mb-2">

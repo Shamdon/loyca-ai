@@ -21,6 +21,8 @@
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
     let autoScreenshotInterval = $state<number | null>(null);
+    let getWindowInfoInterval = $state<number | null>(null);
+    let isExecutingScheduledTask = $state(false);
 
     // --- Constants ---
     const AVATAR_SIZE = 80;
@@ -186,13 +188,58 @@
 
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
+
+        // Start the get_window_info interval
+        startGetWindowInfoInterval();
     });
+
+    // Start get_window_info interval that runs every 5 seconds
+    function startGetWindowInfoInterval() {
+        getWindowInfoInterval = setInterval(async () => {
+            // Check if auto screenshot is about to run or is running
+            if (isExecutingScheduledTask) return;
+
+            // Check if we're close to a screenshot execution time
+            if (globalConfig.auto_screenshot && autoScreenshotInterval) {
+                const now = Date.now();
+                const screenshotDelay =
+                    Number(globalConfig.screenshot_delay) * 1000;
+                const timeSinceLastCheck = now % screenshotDelay;
+
+                // If we're within 100ms of a screenshot, skip this execution
+                if (
+                    timeSinceLastCheck < 100 ||
+                    timeSinceLastCheck > screenshotDelay - 100
+                ) {
+                    return;
+                }
+            }
+
+            try {
+                isExecutingScheduledTask = true;
+                await invoke("get_window_info");
+            } catch (err) {
+                console.error("Failed to get window info:", err);
+            } finally {
+                isExecutingScheduledTask = false;
+            }
+        }, 5000);
+    }
 
     // Toggles and manages the automatic screenshot interval
     function toggleAutoScreenshot() {
         if (globalConfig.auto_screenshot) {
             autoScreenshotInterval = setInterval(
-                () => takeScreenshot("window"),
+                async () => {
+                    if (isExecutingScheduledTask) return;
+
+                    try {
+                        isExecutingScheduledTask = true;
+                        await takeScreenshot("window");
+                    } finally {
+                        isExecutingScheduledTask = false;
+                    }
+                },
                 Number(globalConfig.screenshot_delay) * 1000,
             );
         } else if (autoScreenshotInterval) {
@@ -208,6 +255,9 @@
         return () => {
             if (autoScreenshotInterval) {
                 clearInterval(autoScreenshotInterval);
+            }
+            if (getWindowInfoInterval) {
+                clearInterval(getWindowInfoInterval);
             }
         };
     });

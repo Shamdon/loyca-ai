@@ -112,7 +112,7 @@
         </div>
 
         <div
-            class="flex flex-row items-center justify-center space-x-2 rounded-lg border p-4"
+            class="flex flex-col gap-y-4 md:flex-row items-center justify-center space-x-2 rounded-lg border p-4"
         >
             <div class="flex">
                 <Switch
@@ -136,7 +136,7 @@
                     <Slider
                         type="single"
                         bind:value={globalConfig.screenshot_delay}
-                        min={1}
+                        min={10}
                         max={20}
                         step={1}
                         onValueChange={(value) =>
@@ -145,7 +145,7 @@
                                 String(value),
                             )}
                     />
-                    {globalConfig.screenshot_delay}
+                    {globalConfig.screenshot_delay} sec
                 </div>
                 <Label for="screenshot-delay" class="flex flex-col">
                     <span>Screenshot Delay</span>
