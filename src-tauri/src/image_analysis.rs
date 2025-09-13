@@ -3,20 +3,22 @@ use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql, utils};
 use tauri::AppHandle;
 
-pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfoData), String> {
+pub async fn analyze_image(
+    app_handle: &AppHandle,
+    window_info: &WindowInfoData,
+) -> Result<String, String> {
     let global_config = sql::get_config()?;
 
     // TODO: This function could get the pid directly and immediately compare the screenshots
-    let two_latest_window_info = sql::get_latest_n_window_info_with_screenshots(2)?;
+    let latest_window_info = sql::get_window_info_by_pid(window_info.app_pid, 1)?;
 
-    if two_latest_window_info.len() > 1 {
-        let latest_window_info = &two_latest_window_info[0];
-        let previous_window_info = &two_latest_window_info[1];
+    if latest_window_info.len() == 1 {
+        let latest_window_info = &latest_window_info[0];
 
-        if latest_window_info.app_pid == previous_window_info.app_pid {
+        if latest_window_info.app_pid == window_info.app_pid {
             if let (Some(screenshot_url), Some(previous_screenshot_url)) = (
                 latest_window_info.screenshot_url.clone(),
-                previous_window_info.screenshot_url.clone(),
+                window_info.screenshot_url.clone(),
             ) {
                 // RMS similarity over RGB
                 // If both images are not of the same size, this throws an error
@@ -24,39 +26,15 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
                     .unwrap_or(0.0);
 
                 if similarity > 0.85 {
-                    let window_infos = sql::get_window_info_by_pid(latest_window_info.app_pid)?;
+                    let time_difference =
+                        (window_info.created_at - latest_window_info.created_at).as_seconds_f32();
 
-                    let last_with_description: Vec<_> = window_infos
-                        .into_iter()
-                        .filter(|info| info.llm_description.is_some())
-                        .rev()
-                        .take(1)
-                        .collect();
-
-                    if !last_with_description.is_empty() {
-                        let last_window_info_with_description = last_with_description[0].clone();
-
-                        let time_difference = (latest_window_info.created_at
-                            - last_window_info_with_description.created_at)
-                            .as_seconds_f32();
-
-                        // if is similar and has passed less than 30 seconds, avoid reprocessing
-                        if time_difference < 30.0 {
-                            let old_response = format!(
-                                "<description>{}</description>\n<keywords>{}</keywords>\n<category>{}</category>",
-                                last_window_info_with_description.llm_description.unwrap_or_default(),
-                                last_window_info_with_description.llm_keywords.unwrap_or_default(),
-                                last_window_info_with_description.llm_category.unwrap_or_default(),
-                            );
-
-                            #[cfg(debug_assertions)]
-                            println!(
-                                "Debug: Avoiding reprocessing (similarity: {}, {:.2} seconds)",
-                                similarity, time_difference
-                            );
-
-                            return Ok((old_response, latest_window_info.clone()));
-                        }
+                    // if is similar and has passed less than 30 seconds, avoid reprocessing
+                    if time_difference < 30.0 {
+                        return Err(format!(
+                            "Avoiding reprocessing (similarity: {}, {:.2} seconds)",
+                            similarity, time_difference
+                        ));
                     }
                 }
             } else {
@@ -65,7 +43,6 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
         }
     }
 
-    let window_info = two_latest_window_info[0].clone();
     let mut messages = prompts::get_few_shot_messages(app_handle)?;
 
     let mut formated_prompt = format!(
@@ -132,7 +109,7 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
         .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
 
     if let Some(choice) = api_response.choices.first() {
-        Ok((choice.message.content.clone(), window_info))
+        Ok(choice.message.content.clone())
     } else {
         Err("No response content received from API".to_string())
     }

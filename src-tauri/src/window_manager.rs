@@ -1,4 +1,4 @@
-use crate::types::WindowInfo;
+use crate::types::WindowProcessInfo;
 use screenshots::Screen;
 
 #[cfg(target_os = "windows")]
@@ -16,7 +16,7 @@ mod windows {
         GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
     };
 
-    pub fn get_active_window_info() -> Result<WindowInfo, String> {
+    pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
         unsafe {
             let hwnd = GetForegroundWindow();
             if hwnd.is_null() {
@@ -61,7 +61,7 @@ mod windows {
                 "Unknown".to_string()
             };
 
-            Ok(WindowInfo {
+            Ok(WindowProcessInfo {
                 title,
                 process_name,
                 pid: process_id,
@@ -87,7 +87,7 @@ mod macos {
     use core_graphics::image::{CGImageAlphaInfo, CGImageRef};
     use core_graphics::window::{
         kCGWindowImageDefault, kCGWindowListExcludeDesktopElements,
-        kCGWindowListOptionOnScreenOnly, CGWindowID, CGWindowListCopyWindowInfo,
+        kCGWindowListOptionOnScreenOnly, CGWindowID, CGWindowListCopyWindowProcessInfo,
         CGWindowListCreateImage,
     };
     use std::ffi::CStr;
@@ -103,9 +103,9 @@ mod macos {
         static kCGWindowLayer: CFStringRef;
     }
 
-    pub fn get_active_window_info() -> Result<WindowInfo, String> {
+    pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
         unsafe {
-            let window_list = CGWindowListCopyWindowInfo(
+            let window_list = CGWindowListCopyWindowProcessInfo(
                 kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
                 0,
             );
@@ -159,7 +159,7 @@ mod macos {
                         };
 
                         CFRelease(window_list as CFTypeRef);
-                        return Ok(WindowInfo {
+                        return Ok(WindowProcessInfo {
                             title,
                             process_name,
                             pid,
@@ -340,7 +340,7 @@ pub mod linux {
         Unknown,
     }
 
-    pub fn get_active_window_info() -> Result<WindowInfo, String> {
+    pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
         match detect_display_server() {
             DisplayServer::X11 => get_active_window_info_x11(),
             DisplayServer::Wayland => get_active_window_info_wayland(),
@@ -348,7 +348,7 @@ pub mod linux {
         }
     }
 
-    fn get_active_window_info_x11() -> Result<WindowInfo, String> {
+    fn get_active_window_info_x11() -> Result<WindowProcessInfo, String> {
         unsafe {
             let display = XOpenDisplay(ptr::null());
             if display.is_null() {
@@ -448,7 +448,7 @@ pub mod linux {
 
             XCloseDisplay(display);
 
-            Ok(WindowInfo {
+            Ok(WindowProcessInfo {
                 title,
                 process_name: "Unknown".to_string(),
                 pid: 0,
@@ -460,11 +460,11 @@ pub mod linux {
         }
     }
 
-    fn get_active_window_info_wayland() -> Result<WindowInfo, String> {
+    fn get_active_window_info_wayland() -> Result<WindowProcessInfo, String> {
         // For Wayland, we need to use different approaches
         // Try to get window info from compositor-specific commands
 
-        let mut window_info = WindowInfo {
+        let mut window_info = WindowProcessInfo {
             title: "Active Window".to_string(),
             process_name: "Unknown".to_string(),
             pid: 0,
@@ -674,7 +674,7 @@ pub mod linux {
         None
     }
 
-    fn get_gnome_windows_ext_info() -> Option<WindowInfo> {
+    fn get_gnome_windows_ext_info() -> Option<WindowProcessInfo> {
         // Get windows list using Windows extension
         let output = Command::new("gdbus")
             .args([
@@ -804,7 +804,7 @@ pub mod linux {
                         .and_then(|v| v.as_u64())
                         .unwrap_or(1080) as u32;
 
-                    return Some(WindowInfo {
+                    return Some(WindowProcessInfo {
                         title,
                         process_name,
                         pid,
@@ -1022,7 +1022,7 @@ pub mod linux {
 
 // Public API
 #[tauri::command]
-pub fn get_active_window_info() -> Result<WindowInfo, String> {
+pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
     #[cfg(target_os = "windows")]
     return windows::get_active_window_info();
 
@@ -1071,7 +1071,7 @@ pub fn capture_active_window() -> Result<image::RgbaImage, String> {
     let width = window_info.width as u32;
     let height = window_info.height as u32;
 
-    // Capture the window area using the coordinates from WindowInfo
+    // Capture the window area using the coordinates from WindowProcessInfo
     let image = screen.capture_area(x, y, width, height).map_err(|e| {
         format!(
             "Failed to capture window area at ({}, {}) with size {}x{}: {}",

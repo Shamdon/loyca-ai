@@ -2,6 +2,7 @@ use chrono;
 use futures_util::StreamExt;
 use reqwest;
 use screenshots::Screen;
+use serde_json::de;
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio_util::sync::CancellationToken;
@@ -25,17 +26,7 @@ async fn get_window_info() -> Result<String, String> {
     let window_info = window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))?;
 
-    match sql::add_window_info(sql::sql_types::WindowInfoData {
-        title: window_info.title,
-        process_name: window_info.process_name,
-        app_pid: window_info.pid,
-        screenshot_url: None,
-        focus_time: 0,
-        llm_description: None,
-        llm_keywords: None,
-        llm_category: None,
-        created_at: chrono::Utc::now(),
-    }) {
+    match sql::add_app(window_info.pid, &window_info.process_name) {
         Ok(id) => {
             #[cfg(debug_assertions)]
             println!("Debug: Added window info for pid {}", window_info.pid);
@@ -94,28 +85,29 @@ async fn take_screenshot(
     let mut image_id: i64 = -1;
 
     if let Some(window_info) = window_info_opt {
-        match sql::add_window_info(sql::sql_types::WindowInfoData {
-            title: window_info.title.clone(),
-            process_name: window_info.process_name.clone(),
-            app_pid: window_info.pid,
-            screenshot_url: Some(data_url.clone()),
-            focus_time: 0,
-            llm_description: None,
-            llm_keywords: None,
-            llm_category: None,
-            created_at: chrono::Utc::now(),
-        }) {
-            Ok(id) => {
-                image_id = id;
-
+        match sql::add_app(window_info.pid, &window_info.process_name) {
+            Ok(_) => {
                 let data_url_clone = data_url.clone();
+
+                let mut window_info_data = sql::sql_types::WindowInfoData {
+                    title: window_info.title.clone(),
+                    process_name: window_info.process_name.clone(),
+                    app_pid: window_info.pid,
+                    screenshot_url: Some(data_url.clone()),
+                    focus_time: 0,
+                    llm_description: None,
+                    llm_keywords: None,
+                    llm_category: None,
+                    created_at: chrono::Utc::now(),
+                };
 
                 // Spawn the analysis in the background
                 tokio::spawn(async move {
-                    let response = image_analysis::analyze_image(&app_handle).await;
+                    let response =
+                        image_analysis::analyze_image(&app_handle, &window_info_data).await;
 
                     match response {
-                        Ok((llm_response, _)) => {
+                        Ok(llm_response) => {
                             if let (Some(description), Some(keywords), Some(category_raw)) = (
                                 utils::extract_xml_tag_content(&llm_response, "description"),
                                 utils::extract_xml_tag_content(&llm_response, "keywords"),
@@ -145,15 +137,19 @@ async fn take_screenshot(
                                     })
                                     .unwrap();
 
-                                let _ = sql::update_llm_window_info(
-                                    id,
-                                    &description,
-                                    &keywords,
-                                    &category,
-                                );
+                                window_info_data.llm_description = Some(description);
+                                window_info_data.llm_keywords = Some(keywords);
+                                window_info_data.llm_category = Some(category);
+                                image_id = sql::insert_llm_window_info(window_info_data).unwrap();
                             }
                         }
                         Err(e) => {
+                            if e.contains("Avoiding reprocessing") {
+                                #[cfg(debug_assertions)]
+                                println!("{}", e);
+                                return;
+                            }
+
                             #[cfg(debug_assertions)]
                             println!("LLM error: {}", e);
 

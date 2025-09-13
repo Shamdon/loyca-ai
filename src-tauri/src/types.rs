@@ -65,7 +65,7 @@ pub struct AvatarChatMessage {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct WindowInfo {
+pub struct WindowProcessInfo {
     pub title: String,
     pub process_name: String,
     pub pid: u32,

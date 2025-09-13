@@ -2,7 +2,7 @@ use crate::{
     constants,
     sql::{
         sql_errors::DataError,
-        sql_types::{self, GlobalConfig, WindowInfoData},
+        sql_types::{self, AppData, GlobalConfig, WindowInfoData},
     },
 };
 use chrono::{DateTime, TimeZone, Utc};
@@ -53,7 +53,8 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             cumulative_focus_time INTEGER NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            llm_summary TEXT
+            llm_summary TEXT,
+            is_focused BOOLEAN DEFAULT FALSE
         )",
         (),
     )?;
@@ -185,16 +186,11 @@ fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Er
 }
 
 /// --- Public API Functions ---
-/* Add a new window info record to the database
- * Example: add_window_info(WindowInfoData {
- *  title: "Title",
- *  process_name: "Process",
- *  pid: 123,
- *  screenshot_url: "path/to/screenshot.png"
- * })
+/* Add a new app record to the database
+ * Example: add_app(123, "Process")
  */
-pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
-    if window.app_pid == 0 {
+pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
+    if pid == 0 {
         return Err(DataError::InvalidPid(0));
     }
 
@@ -207,25 +203,26 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
     conn.execute(
         "INSERT INTO apps (pid, process_name, focus_time, cumulative_focus_time)
         VALUES (?1, ?2, ?3, ?4) ON CONFLICT(pid) DO NOTHING",
-        rusqlite::params![&window.app_pid, &window.process_name, 0, 0],
+        rusqlite::params![pid, process_name, 1, 0],
     )?;
 
-    let prev_window_info = get_latest_window_info(&conn);
-    match prev_window_info {
-        Ok(prev_window) => {
-            let prev_pid = prev_window.app_pid;
-            let time_delta = (window.created_at - prev_window.created_at)
-                .as_seconds_f64()
-                .round() as i64;
-            if prev_pid == window.app_pid {
+    let now = chrono::Utc::now();
+
+    let latest_app = get_currently_focused_app(&conn);
+    match latest_app {
+        Ok(prev_app) => {
+            let prev_pid = prev_app.pid;
+            let time_delta = (now - prev_app.updated_at).as_seconds_f64().round() as i64;
+            if prev_pid == pid {
                 conn.execute(
                     "UPDATE apps
                      SET
                         focus_time = focus_time + ?1,
                         cumulative_focus_time = cumulative_focus_time + ?1,
-                        updated_at = datetime('now')
+                        updated_at = datetime('now'),
+                        is_focused = TRUE
                      WHERE pid = ?2",
-                    rusqlite::params![time_delta, &window.app_pid],
+                    rusqlite::params![time_delta, pid],
                 )?;
             } else {
                 // transition to new app
@@ -234,11 +231,7 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
                     "
                     INSERT INTO app_transitions (from_pid, to_pid, duration_since_last)
                     VALUES (?1, ?2, ?3)",
-                    rusqlite::params![
-                        prev_window.app_pid,
-                        &window.app_pid,
-                        time_delta + &prev_window.focus_time
-                    ],
+                    rusqlite::params![prev_app.pid, pid, time_delta + &prev_app.focus_time],
                 )?;
 
                 conn.execute(
@@ -246,31 +239,50 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
                      SET
                         focus_time = 0,
                         cumulative_focus_time = cumulative_focus_time + ?1,
-                        updated_at = datetime('now')
+                        is_focused = FALSE
                      WHERE pid = ?2",
-                    rusqlite::params![time_delta, &prev_window.app_pid],
+                    rusqlite::params![time_delta, &prev_app.pid],
                 )?;
 
                 conn.execute(
                     "UPDATE apps
                      SET
                         focus_time = 0,
-                        updated_at = datetime('now')
+                        updated_at = datetime('now'),
+                        is_focused = TRUE
                      WHERE pid = ?1",
-                    rusqlite::params![&window.app_pid],
+                    rusqlite::params![pid],
                 )?;
 
                 #[cfg(debug_assertions)]
-                println!(
-                    "Debug: Transition from {} to {}",
-                    prev_window.app_pid, window.app_pid
-                );
+                println!("Debug: Transition from {} to {}", prev_app.pid, pid);
             }
         }
-        Err(err) => {
-            println!("Error in add_window_info: {}", err);
+        Err(_) => {
+            // No previously focused app, this is the first app
+            conn.execute(
+                "UPDATE apps
+                 SET
+                    focus_time = 0,
+                    updated_at = datetime('now'),
+                    is_focused = TRUE
+                 WHERE pid = ?1",
+                rusqlite::params![pid],
+            )?;
         }
     }
+
+    Ok(pid)
+}
+
+/* Update the LLM summary for a given window ID
+ */
+pub fn insert_llm_window_info(window: WindowInfoData) -> Result<i64, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
 
     let screenshot_data = window
         .screenshot_url
@@ -279,34 +291,26 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
         .and_then(|url| crate::utils::compress_string(url).ok());
 
     conn.execute(
-        "INSERT INTO windows_info (title, app_pid, screenshot_data) VALUES (?1, ?2, ?3)",
-        rusqlite::params![&window.title, &window.app_pid, &screenshot_data],
+        "INSERT INTO windows_info (
+            title,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            &window.title,
+            &window.app_pid,
+            screenshot_data,
+            &window.llm_description,
+            &window.llm_keywords,
+            &window.llm_category
+        ],
     )?;
 
     let id = conn.last_insert_rowid();
     Ok(id)
-}
-
-/* Update the LLM summary for a given window ID
- */
-pub fn update_llm_window_info(
-    id: i64,
-    description: &str,
-    keywords: &str,
-    category: &str,
-) -> Result<(), DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
-
-    conn.execute(
-        "UPDATE windows_info SET llm_description = ?, llm_keywords = ?, llm_category = ? WHERE id = ?",
-        rusqlite::params![description, keywords, category, id],
-    )?;
-
-    Ok(())
 }
 
 /* Delete all rows created before time seconds
@@ -348,7 +352,7 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
 /* Get WindowInfoData from a given window ID
  * Example: get_window_info_by_pid(123)
  */
-pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError> {
+pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData>, DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -368,10 +372,12 @@ pub fn get_window_info_by_pid(pid: u32) -> Result<Vec<WindowInfoData>, DataError
             wi.created_at
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
-         WHERE app_pid = ?",
+         WHERE app_pid = ?
+         ORDER BY wi.created_at DESC
+         LIMIT ?",
     )?;
 
-    let window_info_data_iter = stmt.query_map([pid], |row| {
+    let window_info_data_iter = stmt.query_map([pid, limit], |row| {
         let created_at_str: String = row.get(8)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         let screenshot_data: Option<Vec<u8>> = row.get(3)?;
@@ -535,4 +541,38 @@ pub fn get_recent_transitions(limit: u32) -> Result<Vec<sql_types::AppTransition
     }
 
     Ok(transitions)
+}
+
+fn get_currently_focused_app(conn: &Connection) -> Result<AppData, DataError> {
+    let mut stmt = conn.prepare(
+        "SELECT
+            pid,
+            process_name,
+            focus_time,
+            cumulative_focus_time,
+            llm_summary,
+            created_at,
+            updated_at
+         FROM apps a
+         WHERE is_focused = TRUE
+         LIMIT 1",
+    )?;
+
+    let app_data = stmt.query_row([], |row| {
+        let created_at_str: String = row.get(5)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let updated_at_str: String = row.get(6)?;
+        let updated_at = convert_date_str_to_utc(&updated_at_str)?;
+        Ok(AppData {
+            pid: row.get(0)?,
+            process_name: row.get(1)?,
+            focus_time: row.get(2)?,
+            cumulative_focus_time: row.get(3)?,
+            llm_summary: row.get(4)?,
+            created_at,
+            updated_at,
+        })
+    })?;
+
+    Ok(app_data)
 }
