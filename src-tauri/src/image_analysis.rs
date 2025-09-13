@@ -19,8 +19,9 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
                 previous_window_info.screenshot_url.clone(),
             ) {
                 // RMS similarity over RGB
-                let similarity =
-                    utils::image_similarity(&screenshot_url, &previous_screenshot_url)?;
+                // If both images are not of the same size, this throws an error
+                let similarity = utils::image_similarity(&screenshot_url, &previous_screenshot_url)
+                    .unwrap_or(0.0);
 
                 if similarity > 0.85 {
                     let window_infos = sql::get_window_info_by_pid(latest_window_info.app_pid)?;

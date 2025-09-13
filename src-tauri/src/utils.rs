@@ -78,10 +78,12 @@ pub fn image_similarity(data_url1: &str, data_url2: &str) -> Result<f64, String>
         &Algorithm::RootMeanSquared,
         &img1.into_rgb8(),
         &img2.into_rgb8(),
-    )
-    .unwrap();
+    );
 
-    Ok(comparison_result.score)
+    match comparison_result {
+        Ok(similarity) => Ok(similarity.score),
+        Err(e) => Err(format!("Failed to compare images: {}", e)),
+    }
 }
 
 /// Extracts the content of an XML tag from a string.
