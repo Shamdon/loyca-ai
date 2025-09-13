@@ -38,7 +38,7 @@ async fn get_window_info() -> Result<String, String> {
     }) {
         Ok(id) => {
             #[cfg(debug_assertions)]
-            println!("Added window info with ID: {}", id);
+            println!("Debug: Added window info for pid {}", window_info.pid);
             Ok(id.to_string())
         }
 
@@ -116,14 +116,21 @@ async fn take_screenshot(
 
                     match response {
                         Ok((llm_response, _)) => {
-                            #[cfg(debug_assertions)]
-                            println!("LLM response: {}", llm_response);
-
-                            if let (Some(description), Some(keywords), Some(category)) = (
+                            if let (Some(description), Some(keywords), Some(category_raw)) = (
                                 utils::extract_xml_tag_content(&llm_response, "description"),
                                 utils::extract_xml_tag_content(&llm_response, "keywords"),
                                 utils::extract_xml_tag_content(&llm_response, "category"),
                             ) {
+                                // Normalize the category to ensure it matches one of the valid labels
+                                let category = if window_info.process_name.contains("loyca-ai") {
+                                    "loyca.ai".to_string()
+                                } else {
+                                    utils::normalize_category(
+                                        &category_raw,
+                                        constants::WINDOW_LABELS,
+                                    )
+                                };
+
                                 let payload = serde_json::json!({
                                     "description": description,
                                     "keywords": keywords,

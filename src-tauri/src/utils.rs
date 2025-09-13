@@ -123,6 +123,22 @@ pub fn decompress_string(compressed_data: &[u8]) -> Result<String, String> {
         .map_err(|e| format!("Failed to convert decompressed data to string: {}", e))
 }
 
+/// Normalizes a category string by finding the first matching label from the provided list.
+/// If no match is found, returns "other" as the default.
+pub fn normalize_category(category_str: &str, valid_labels: &[&str]) -> String {
+    let category_lower = category_str.to_lowercase();
+
+    // Look for the first valid label that appears in the category string
+    for label in valid_labels {
+        if category_lower.contains(label) {
+            return label.to_string();
+        }
+    }
+
+    // If no match found, return "other" as default
+    "other".to_string()
+}
+
 pub fn resolve_resource(app_handle: &AppHandle, filename: &str) -> Result<String, String> {
     app_handle
         .path()

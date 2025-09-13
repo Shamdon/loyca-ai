@@ -1065,12 +1065,6 @@ pub fn capture_active_window() -> Result<image::RgbaImage, String> {
     // Use the primary screen (first screen)
     let screen = &screens[0];
 
-    #[cfg(debug_assertions)]
-    eprintln!(
-        "Debug: Using screen with dimensions: {}x{}",
-        screen.display_info.width, screen.display_info.height
-    );
-
     // Ensure coordinates are non-negative and within reasonable bounds
     let x = window_info.x.max(0) as i32;
     let y = window_info.y.max(0) as i32;
@@ -1084,13 +1078,6 @@ pub fn capture_active_window() -> Result<image::RgbaImage, String> {
             x, y, width, height, e
         )
     })?;
-
-    #[cfg(debug_assertions)]
-    eprintln!(
-        "Debug: Successfully captured window area, image dimensions: {}x{}",
-        image.width(),
-        image.height()
-    );
 
     // Convert from screenshots::image (v0.24.9) to image (v0.25.8)
     // We need to go through raw bytes to bridge the version gap

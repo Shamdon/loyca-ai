@@ -6,6 +6,7 @@ use tauri::AppHandle;
 pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfoData), String> {
     let global_config = sql::get_config()?;
 
+    // TODO: This function could get the pid directly and immediately compare the screenshots
     let two_latest_window_info = sql::get_latest_n_window_info_with_screenshots(2)?;
 
     if two_latest_window_info.len() > 1 {
@@ -45,6 +46,12 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
                                 last_window_info_with_description.llm_description.unwrap_or_default(),
                                 last_window_info_with_description.llm_keywords.unwrap_or_default(),
                                 last_window_info_with_description.llm_category.unwrap_or_default(),
+                            );
+
+                            #[cfg(debug_assertions)]
+                            println!(
+                                "Debug: Avoiding reprocessing (similarity: {}, {:.2} seconds)",
+                                similarity, time_difference
                             );
 
                             return Ok((old_response, latest_window_info.clone()));

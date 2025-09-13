@@ -258,7 +258,7 @@ pub fn add_window_info(window: WindowInfoData) -> Result<i64, DataError> {
 
                 #[cfg(debug_assertions)]
                 println!(
-                    "Transition from {} to {}",
+                    "Debug: Transition from {} to {}",
                     prev_window.app_pid, window.app_pid
                 );
             }
