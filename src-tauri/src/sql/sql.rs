@@ -406,9 +406,6 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
         .unwrap();
     let conn = conn_mutex.lock().unwrap();
 
-    #[cfg(debug_assertions)]
-    println!("Fetching latest {} window info", n);
-
     let mut stmt = conn.prepare(
         "SELECT
             title,
@@ -456,9 +453,6 @@ pub fn get_latest_n_window_info_with_screenshots(n: u32) -> Result<Vec<WindowInf
 }
 
 pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataError> {
-    #[cfg(debug_assertions)]
-    println!("Fetching latest window info");
-
     let mut stmt = conn.prepare(
         "SELECT
             title,

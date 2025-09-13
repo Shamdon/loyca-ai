@@ -477,20 +477,11 @@ pub mod linux {
         // Detect desktop environment to prioritize the right tools
         let desktop_env = detect_desktop_environment();
 
-        // Optional debug logging (can be enabled for troubleshooting)
-        #[cfg(debug_assertions)]
-        eprintln!("Debug: Detected desktop environment: {}", desktop_env);
-
         // Try to get detailed info from various sources based on desktop environment
         if desktop_env == "gnome" {
-            // For GNOME, try Windows first as it's most reliable
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: Trying GNOME Windows extension...");
             if let Some(window_info_result) = get_gnome_windows_ext_info() {
                 return Ok(window_info_result);
             } else {
-                #[cfg(debug_assertions)]
-                eprintln!("Debug: Windows Extension failed, trying fallback GNOME methods...");
                 if let Some((title, class)) = get_gnome_window_info() {
                     window_info.title = title;
                     window_info.process_name = class;
@@ -498,9 +489,6 @@ pub mod linux {
                 }
             }
         } else if desktop_env == "kde" {
-            // For KDE, try KDE-specific tools first
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: Trying KDE-specific tools...");
             if let Some((title, class)) = get_kde_window_info() {
                 window_info.title = title;
                 window_info.process_name = class;
@@ -509,11 +497,7 @@ pub mod linux {
         }
 
         // Try compositor-specific tools
-        #[cfg(debug_assertions)]
-        eprintln!("Debug: Trying compositor-specific detection...");
         if let Some((title, app_id, geometry)) = get_sway_window_info() {
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: Sway detection successful");
             window_info.title = title;
             window_info.process_name = app_id;
             if let Some((x, y, w, h)) = geometry {
@@ -523,13 +507,9 @@ pub mod linux {
                 window_info.height = h;
             }
         } else if let Some((title, class)) = get_hyprland_window_info() {
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: Hyprland detection successful");
             window_info.title = title;
             window_info.process_name = class;
         } else if let Some(fallback_window_info) = get_gnome_windows_ext_info() {
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: GNOME Windows Extension fallback successful");
             window_info = fallback_window_info;
             // Try to get better process name from PID if class is generic
             if window_info.process_name == "Unknown" || window_info.process_name.is_empty() {
@@ -538,19 +518,12 @@ pub mod linux {
                 }
             }
         } else if let Some((title, class)) = get_kde_window_info() {
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: KDE fallback successful");
             window_info.title = title;
             window_info.process_name = class;
         } else if let Some((title, class)) = get_gnome_window_info() {
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: GNOME fallback successful");
             window_info.title = title;
             window_info.process_name = class;
         } else {
-            // Fallback to basic detection
-            #[cfg(debug_assertions)]
-            eprintln!("Debug: Using generic fallback methods...");
             window_info.title =
                 get_wayland_window_title().unwrap_or_else(|| "Active Window".to_string());
             window_info.process_name =
@@ -831,12 +804,6 @@ pub mod linux {
                         .and_then(|v| v.as_u64())
                         .unwrap_or(1080) as u32;
 
-                    #[cfg(debug_assertions)]
-                    eprintln!(
-                            "Debug: Found focused window with detailed info - title: '{}', class: '{}', pid: {}, geometry: {}x{} at ({}, {})",
-                            title, process_name, pid, width, height, x, y
-                        );
-
                     return Some(WindowInfo {
                         title,
                         process_name,
@@ -850,11 +817,6 @@ pub mod linux {
             }
         }
 
-        #[cfg(debug_assertions)]
-        eprintln!(
-            "Debug: No focused window found in {} windows",
-            &windows.len()
-        );
         None
     }
 
