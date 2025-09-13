@@ -66,16 +66,21 @@ async fn take_screenshot(
         return Err("No screens found".to_string());
     }
 
-    let (image, window_info_opt) = match screen_type.as_str() {
+    let (raw_image, window_info_opt) = match screen_type.as_str() {
         "fullscreen" => {
             let screen = &screens[0]; // Use primary screen
             let image = screen
                 .capture()
                 .map_err(|e| format!("Failed to capture screen: {}", e))?;
-            (image, None)
+
+            // Convert from screenshots::image (v0.24.9) to image (v0.25.8)
+            let raw_image =
+                image::RgbaImage::from_raw(image.width(), image.height(), image.into_raw())
+                    .ok_or_else(|| "Failed to convert image format".to_string())?;
+
+            (raw_image, None)
         }
         "window" => {
-            // Capture the active window
             let image = window_manager::capture_active_window()
                 .map_err(|e| format!("Failed to capture active window: {}", e))?;
             let window_info = window_manager::get_active_window_info()
@@ -85,7 +90,7 @@ async fn take_screenshot(
         _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
     };
 
-    let data_url = utils::image_to_url(image)?;
+    let data_url = utils::image_to_url(raw_image)?;
     let mut image_id: i64 = -1;
 
     if let Some(window_info) = window_info_opt {
@@ -102,8 +107,6 @@ async fn take_screenshot(
         }) {
             Ok(id) => {
                 image_id = id;
-                #[cfg(debug_assertions)]
-                println!("Analyzing image...");
 
                 let data_url_clone = data_url.clone();
 

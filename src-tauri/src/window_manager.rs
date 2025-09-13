@@ -1,5 +1,5 @@
 use crate::types::WindowInfo;
-use screenshots::{image::RgbaImage, Screen};
+use screenshots::Screen;
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -197,7 +197,7 @@ mod macos {
         }
     }
 
-    pub fn capture_active_window() -> Result<RgbaImage, String> {
+    pub fn capture_active_window() -> Result<image::RgbaImage, String> {
         // This is a simplified implementation
         // For a full implementation, you'd need to:
         // 1. Get the active window ID
@@ -1036,7 +1036,7 @@ pub fn get_active_window_info() -> Result<WindowInfo, String> {
     return Err("Platform not supported".to_string());
 }
 
-pub fn capture_active_window() -> Result<RgbaImage, String> {
+pub fn capture_active_window() -> Result<image::RgbaImage, String> {
     // Get active window information
     let window_info =
         get_active_window_info().map_err(|e| format!("Failed to get window info: {}", e))?;
@@ -1092,7 +1092,12 @@ pub fn capture_active_window() -> Result<RgbaImage, String> {
         image.height()
     );
 
-    Ok(image)
+    // Convert from screenshots::image (v0.24.9) to image (v0.25.8)
+    // We need to go through raw bytes to bridge the version gap
+    let raw_image = image::RgbaImage::from_raw(image.width(), image.height(), image.into_raw())
+        .ok_or_else(|| "Failed to convert image format".to_string())?;
+
+    Ok(raw_image)
 }
 
 #[cfg(test)]

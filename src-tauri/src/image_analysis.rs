@@ -1,6 +1,6 @@
 use crate::sql::sql_types::WindowInfoData;
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
-use crate::{prompts, sql};
+use crate::{prompts, sql, utils};
 use tauri::AppHandle;
 
 pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfoData), String> {
@@ -8,24 +8,56 @@ pub async fn analyze_image(app_handle: &AppHandle) -> Result<(String, WindowInfo
 
     let two_latest_window_info = sql::get_latest_n_window_info_with_screenshots(2)?;
 
-    // let mut is_same_window = false;
+    if two_latest_window_info.len() > 1 {
+        let latest_window_info = &two_latest_window_info[0];
+        let previous_window_info = &two_latest_window_info[1];
 
-    // if two_latest_window_info.len() > 1 {
-    //     let latest_window_info = &two_latest_window_info[0];
-    //     let previous_window_info = &two_latest_window_info[1];
-    //     is_same_window = latest_window_info.app_pid == previous_window_info.app_pid;
-    // }
+        if latest_window_info.app_pid == previous_window_info.app_pid {
+            if let (Some(screenshot_url), Some(previous_screenshot_url)) = (
+                latest_window_info.screenshot_url.clone(),
+                previous_window_info.screenshot_url.clone(),
+            ) {
+                // RMS similarity over RGB
+                let similarity =
+                    utils::image_similarity(&screenshot_url, &previous_screenshot_url)?;
+
+                if similarity > 0.85 {
+                    let window_infos = sql::get_window_info_by_pid(latest_window_info.app_pid)?;
+
+                    let last_with_description: Vec<_> = window_infos
+                        .into_iter()
+                        .filter(|info| info.llm_description.is_some())
+                        .rev()
+                        .take(1)
+                        .collect();
+
+                    if !last_with_description.is_empty() {
+                        let last_window_info_with_description = last_with_description[0].clone();
+
+                        let time_difference = (latest_window_info.created_at
+                            - last_window_info_with_description.created_at)
+                            .as_seconds_f32();
+
+                        // if is similar and has passed less than 30 seconds, avoid reprocessing
+                        if time_difference < 30.0 {
+                            let old_response = format!(
+                                "<description>{}</description>\n<keywords>{}</keywords>\n<category>{}</category>",
+                                last_window_info_with_description.llm_description.unwrap_or_default(),
+                                last_window_info_with_description.llm_keywords.unwrap_or_default(),
+                                last_window_info_with_description.llm_category.unwrap_or_default(),
+                            );
+
+                            return Ok((old_response, latest_window_info.clone()));
+                        }
+                    }
+                }
+            } else {
+                return Err("Analyze image: Failed to retrieve screenshot URLs".to_string());
+            };
+        }
+    }
 
     let window_info = two_latest_window_info[0].clone();
-
-    // let mut messages = if is_same_window {
-    //     #[cfg(debug_assertions)]
-    //     println!("Debug: Same window detected - using history instead of few-shot");
-
-    //     prompts::get_few_shot_messages(app_handle)?
-    // } else {
-    //     prompts::get_few_shot_messages(app_handle)?
-    // };
     let mut messages = prompts::get_few_shot_messages(app_handle)?;
 
     let mut formated_prompt = format!(

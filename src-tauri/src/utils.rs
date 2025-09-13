@@ -1,7 +1,8 @@
 use base64::{engine::general_purpose, Engine as _};
 use flate2::write::{GzDecoder, GzEncoder};
 use flate2::Compression;
-use screenshots::image::{self, DynamicImage, GenericImageView, ImageBuffer, ImageFormat, Rgba};
+use image::{DynamicImage, GenericImageView, ImageBuffer, ImageFormat, Rgba};
+use image_compare::Algorithm;
 use std::fs;
 use std::io::prelude::*;
 use std::io::Cursor;
@@ -51,6 +52,36 @@ pub fn image_path_to_url(image_path: &str) -> Result<String, String> {
 
     // Use the existing image_to_url function to process and convert
     image_to_url(rgba_image)
+}
+
+/// Parses a data URI and loads it into a DynamicImage.
+fn load_image_from_data_url(data_url: &str) -> Result<image::DynamicImage, String> {
+    let base64_data = data_url
+        .split(',')
+        .nth(1)
+        .ok_or_else(|| "Invalid data URL: missing comma".to_string())?;
+
+    let image_bytes = general_purpose::STANDARD
+        .decode(base64_data)
+        .map_err(|e| format!("Failed to decode base64: {}", e))?;
+
+    image::load_from_memory(&image_bytes)
+        .map_err(|e| format!("Failed to load image from memory: {}", e))
+}
+
+pub fn image_similarity(data_url1: &str, data_url2: &str) -> Result<f64, String> {
+    let img1 = load_image_from_data_url(data_url1)?;
+    let img2 = load_image_from_data_url(data_url2)?;
+
+    // Compare the two images using the Root Mean Square (RMS) algorithm.
+    let comparison_result = image_compare::rgb_similarity_structure(
+        &Algorithm::RootMeanSquared,
+        &img1.into_rgb8(),
+        &img2.into_rgb8(),
+    )
+    .unwrap();
+
+    Ok(comparison_result.score)
 }
 
 /// Extracts the content of an XML tag from a string.
