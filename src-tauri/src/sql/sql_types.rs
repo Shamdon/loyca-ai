@@ -3,7 +3,8 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AppData {
     pub pid: u32,
-    pub focus_time: u32,
+    pub focus_time: i64,
+    pub process_name: String,
     pub cumulative_focus_time: u32,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
