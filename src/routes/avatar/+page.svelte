@@ -20,9 +20,6 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
-    let autoScreenshotInterval = $state<number | null>(null);
-    let getAppInfoInterval = $state<number | null>(null);
-    let isExecutingScheduledTask = $state(false);
 
     // --- Constants ---
     const AVATAR_SIZE = 80;
@@ -165,6 +162,8 @@
             }
         });
 
+        // const resp = await invoke("start_intention_analysis_command");
+
         const unlistenSetConfigValue = await listen(
             "set-config-value",
             async () => {
@@ -189,73 +188,9 @@
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
 
-        // Start the add_app_info interval
-        startGetAppInfoInterval();
-    });
-
-    // Start get_app_info interval that runs every 5 seconds
-    function startGetAppInfoInterval() {
-        getAppInfoInterval = setInterval(async () => {
-            // Check if auto screenshot is about to run or is running
-            if (isExecutingScheduledTask) return;
-
-            // Check if we're close to a screenshot execution time
-            if (globalConfig.auto_screenshot && autoScreenshotInterval) {
-                const now = Date.now();
-                const screenshotDelay =
-                    Number(globalConfig.screenshot_delay) * 1000;
-                const timeSinceLastCheck = now % screenshotDelay;
-
-                // If we're within 500ms of a screenshot, skip this execution
-                if (
-                    timeSinceLastCheck < 500 ||
-                    timeSinceLastCheck > screenshotDelay - 500
-                ) {
-                    return;
-                }
-            }
-
-            try {
-                isExecutingScheduledTask = true;
-                await invoke("add_app_info");
-            } catch (err) {
-                console.error("Failed to get window info:", err);
-            } finally {
-                isExecutingScheduledTask = false;
-            }
-        }, 5000);
-    }
-
-    // Toggles and manages the automatic screenshot interval
-    function toggleAutoScreenshot() {
-        if (globalConfig.auto_screenshot) {
-            autoScreenshotInterval = setInterval(
-                async () => {
-                    try {
-                        await takeScreenshot("window");
-                    } finally {
-                    }
-                },
-                Number(globalConfig.screenshot_delay) * 1000,
-            );
-        } else if (autoScreenshotInterval) {
-            clearInterval(autoScreenshotInterval);
-            autoScreenshotInterval = null;
+        if (globalConfig.enable_background_tasks) {
+            await invoke("init_background_task_manager");
         }
-    }
-
-    // Reactive effect to manage the interval when the checkbox state changes
-    $effect(() => {
-        toggleAutoScreenshot();
-        // Cleanup function for when the component is destroyed or dependencies change
-        return () => {
-            if (autoScreenshotInterval) {
-                clearInterval(autoScreenshotInterval);
-            }
-            if (getAppInfoInterval) {
-                clearInterval(getAppInfoInterval);
-            }
-        };
     });
 </script>
 

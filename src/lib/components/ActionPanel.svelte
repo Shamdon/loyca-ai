@@ -2,18 +2,35 @@
     import { Button } from "$lib/components/ui/button";
     import * as Card from "$lib/components/ui/card";
 
-    import { Monitor, AppWindow } from "lucide-svelte";
+    import { Monitor, AppWindow, Brain, LoaderCircleIcon } from "lucide-svelte";
 
-    let { onTakeScreenshot } = $props<{
+    let {
+        onTakeScreenshot,
+        onAnalyzeUserIntention,
+        isAnalyzing = false,
+    } = $props<{
         onTakeScreenshot: (mode: "fullscreen" | "window") => void;
+        onAnalyzeUserIntention: () => void;
+        isAnalyzing?: boolean;
     }>();
+
+    let currentAction = $state<"screenshot" | "analyze">("screenshot");
 </script>
 
 <Card.Root>
     <Card.Header>
         <Card.Title>Actions</Card.Title>
-        <Card.Description
-            >Capture your screen and send it for analysis.
+        <Card.Description>
+            {#if isAnalyzing}
+                <div
+                    class="flex items-center text-sm text-muted-foreground pt-2"
+                >
+                    <LoaderCircleIcon class="mr-2 h-4 w-4 animate-spin" />
+                    Processing {currentAction}...
+                </div>
+            {:else}
+                Choose an action to perform
+            {/if}
         </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-4">
@@ -21,18 +38,26 @@
             <Button
                 variant="outline"
                 class="w-full"
-                onclick={() => onTakeScreenshot("fullscreen")}
+                disabled={isAnalyzing}
+                onclick={() => {
+                    onTakeScreenshot("window");
+                    currentAction = "screenshot";
+                }}
             >
-                <Monitor class="mr-2 h-4 w-4" />
-                Full Screen
+                <AppWindow class="mr-2 h-4 w-4" />
+                Active Window
             </Button>
             <Button
                 variant="outline"
                 class="w-full"
-                onclick={() => onTakeScreenshot("window")}
+                disabled={isAnalyzing}
+                onclick={() => {
+                    onAnalyzeUserIntention();
+                    currentAction = "analyze";
+                }}
             >
-                <AppWindow class="mr-2 h-4 w-4" />
-                Active Window
+                <Brain class="mr-2 h-4 w-4" />
+                Analyze User Intention
             </Button>
         </div>
     </Card.Content>
