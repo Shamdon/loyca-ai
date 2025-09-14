@@ -1,12 +1,27 @@
 use crate::sql::sql_types::WindowInfoData;
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql, utils};
+use once_cell::sync::Lazy;
+use std::sync::{Arc, Mutex};
 use tauri::AppHandle;
+
+static ANALYSIS_IN_PROGRESS: Lazy<Arc<Mutex<bool>>> = Lazy::new(|| Arc::new(Mutex::new(false)));
 
 pub async fn analyze_image(
     app_handle: &AppHandle,
     window_info: &WindowInfoData,
 ) -> Result<String, String> {
+    // Check if analysis is already in progress
+    {
+        let mut is_analyzing = ANALYSIS_IN_PROGRESS.lock().unwrap();
+        if *is_analyzing {
+            return Err("Image analysis already in progress".to_string());
+        }
+        *is_analyzing = true;
+    }
+
+    // Ensure we reset the flag when function exits, regardless of success or failure
+    let _guard = AnalysisGuard;
     let global_config = sql::get_config()?;
 
     let latest_window_info = sql::get_window_info_by_pid(window_info.app_pid, 1)?;
@@ -111,5 +126,15 @@ pub async fn analyze_image(
         Ok(choice.message.content.clone())
     } else {
         Err("No response content received from API".to_string())
+    }
+}
+
+// Guard struct to ensure the analysis flag is reset when the function exits
+struct AnalysisGuard;
+
+impl Drop for AnalysisGuard {
+    fn drop(&mut self) {
+        let mut is_analyzing = ANALYSIS_IN_PROGRESS.lock().unwrap();
+        *is_analyzing = false;
     }
 }
