@@ -1,12 +1,12 @@
 use crate::utils;
 use chrono::{DateTime, Duration, Utc};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 use crate::sql::{sql, sql_types::UserIntentionHistory};
 use crate::types::{ApiResponse, Content, LLMRequest, Message};
 
 fn get_user_intention_system_prompt() -> String {
-    r#"You are an AI assistant that analyzes user behavior patterns based on application usage and transitions to determine user intention and current state.
+    r#"You are Loyca.ai, an AI assistant that analyzes user behavior patterns based on application usage and transitions to determine user intention and current state.
 
 Given a series of app transitions with their associated focus times and window information (descriptions, categories, keywords), your task is to:
 

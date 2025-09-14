@@ -22,6 +22,9 @@ async fn start_automatic_intention_analysis(
         let mut interval =
             tokio::time::interval(tokio::time::Duration::from_secs(interval_minutes * 60));
 
+        // The first tick returns immediately, so we need to wait for it to complete
+        interval.tick().await;
+
         loop {
             interval.tick().await;
 
@@ -67,6 +70,9 @@ async fn start_automatic_screenshots(
         let mut interval =
             tokio::time::interval(tokio::time::Duration::from_secs(interval_seconds));
 
+        // The first tick returns immediately, so we need to wait for it to complete
+        interval.tick().await;
+
         loop {
             interval.tick().await;
 
@@ -76,13 +82,13 @@ async fn start_automatic_screenshots(
                 Ok(window_info) => {
                     #[cfg(debug_assertions)]
                     println!(
-                        "Automatic screenshot: {} - {}",
-                        window_info.process_name, window_info.title
+                        "Debug: Automatic screenshot: {} - {} - {}",
+                        window_info.title, window_info.llm_category, window_info.llm_keywords
                     );
                 }
                 Err(e) => {
                     #[cfg(debug_assertions)]
-                    eprintln!("Automatic screenshot failed: {}", e);
+                    eprintln!("Debug: Automatic screenshot failed: {}", e);
                 }
             }
         }
@@ -103,7 +109,7 @@ pub async fn stop_all_background_tasks() -> Result<(), String> {
     if let Some(handle) = intention_handle.take() {
         handle.abort();
         #[cfg(debug_assertions)]
-        println!("Stopped automatic intention analysis");
+        println!("Debug: Stopped automatic intention analysis");
     }
 
     // Stop screenshots
@@ -111,7 +117,7 @@ pub async fn stop_all_background_tasks() -> Result<(), String> {
     if let Some(handle) = screenshot_handle.take() {
         handle.abort();
         #[cfg(debug_assertions)]
-        println!("Stopped automatic screenshots");
+        println!("Debug: Stopped automatic screenshots");
     }
 
     Ok(())
@@ -140,7 +146,7 @@ async fn start_background_tasks_from_config(app_handle: AppHandle) -> Result<Str
         start_automatic_screenshots(app_handle.clone(), screenshot_delay).await?;
         #[cfg(debug_assertions)]
         println!(
-            "Started automatic screenshots with {} second intervals",
+            "Debug: Started automatic screenshots with {} second intervals",
             screenshot_delay
         );
     }
@@ -150,7 +156,7 @@ async fn start_background_tasks_from_config(app_handle: AppHandle) -> Result<Str
         start_automatic_intention_analysis(app_handle, intention_delay).await?;
         #[cfg(debug_assertions)]
         println!(
-            "Started automatic intention analysis with {} minute intervals",
+            "Debug: Started automatic intention analysis with {} minute intervals",
             intention_delay
         );
     }
@@ -178,7 +184,7 @@ pub fn init_background_task_manager(app_handle: AppHandle) {
     tauri::async_runtime::spawn(async move {
         if let Err(e) = manage_background_tasks(app_handle).await {
             #[cfg(debug_assertions)]
-            eprintln!("Failed to start initial background tasks: {}", e);
+            eprintln!("Debug: Failed to start initial background tasks: {}", e);
         }
     });
 }

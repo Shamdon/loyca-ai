@@ -104,7 +104,7 @@ pub async fn take_screenshot(
 }
 
 fn get_system_prompt() -> String {
-    r#"You are an AI assistant whose main goal is to describe what the user is doing based on computer screenshots.
+    r#"You are Loyca.ai, an AI assistant whose main goal is to describe what the user is doing based on computer screenshots.
 For each screenshot, think deeply about what is shown, provide a description, extract the most relevant keywords, and classify the window activity.
 
 For classification, choose the MOST APPROPRIATE category from these options:

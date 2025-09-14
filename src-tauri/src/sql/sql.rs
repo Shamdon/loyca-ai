@@ -405,47 +405,6 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
     Ok(window_info_data)
 }
 
-pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataError> {
-    let mut stmt = conn.prepare(
-        "SELECT
-            title,
-            a.process_name,
-            app_pid,
-            screenshot_data,
-            llm_description,
-            llm_keywords,
-            llm_category,
-            a.focus_time,
-            wi.created_at
-         FROM windows_info wi
-         JOIN apps a ON wi.app_pid = a.pid
-         ORDER BY wi.created_at DESC LIMIT 1",
-    )?;
-
-    let window_info_data = stmt.query_row([], |row| {
-        let created_at_str: String = row.get(8)?;
-        let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
-        let screenshot_url: String = screenshot_data
-            .as_ref()
-            .and_then(|data| crate::utils::decompress_string(data).ok())
-            .unwrap_or("".to_string());
-        Ok(WindowInfoData {
-            title: row.get(0)?,
-            process_name: row.get(1)?,
-            app_pid: row.get(2)?,
-            screenshot_url,
-            llm_description: row.get(4)?,
-            llm_keywords: row.get(5)?,
-            llm_category: row.get(6)?,
-            focus_time: row.get(7)?,
-            created_at,
-        })
-    })?;
-
-    Ok(window_info_data)
-}
-
 /// Get the currently focused app data.
 fn get_currently_focused_app(conn: &Connection) -> Result<AppData, DataError> {
     let mut stmt = conn.prepare(

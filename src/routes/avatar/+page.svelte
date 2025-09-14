@@ -20,9 +20,7 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
-    let autoScreenshotInterval = $state<number | null>(null);
-    let getAppInfoInterval = $state<number | null>(null);
-    let isExecutingScheduledTask = $state(false);
+
     // --- Constants ---
     const AVATAR_SIZE = 80;
     const WINDOW_PADDING = 40;
