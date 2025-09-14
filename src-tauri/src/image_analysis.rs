@@ -1,3 +1,4 @@
+use crate::constants::{SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD};
 use crate::sql::sql_types::WindowInfoData;
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{prompts, sql, utils};
@@ -25,11 +26,19 @@ pub async fn analyze_image(
     let global_config = sql::get_config()?;
 
     let latest_window_info = sql::get_window_info_by_pid(window_info.app_pid, 1)?;
+    let mut previous_description: Option<String> = None;
 
     if latest_window_info.len() == 1 {
         let latest_window_info = &latest_window_info[0];
 
         if latest_window_info.app_pid == window_info.app_pid {
+            // Check if title and PID match for context enhancement
+            if latest_window_info.title == window_info.title
+                && latest_window_info.process_name == window_info.process_name
+            {
+                previous_description = latest_window_info.llm_description.clone();
+            }
+
             if let (Some(screenshot_url), Some(previous_screenshot_url)) = (
                 latest_window_info.screenshot_url.clone(),
                 window_info.screenshot_url.clone(),
@@ -39,12 +48,12 @@ pub async fn analyze_image(
                 let similarity = utils::image_similarity(&screenshot_url, &previous_screenshot_url)
                     .unwrap_or(0.0);
 
-                if similarity > 0.85 {
+                if similarity > SIMILARITY_THRESHOLD {
                     let time_difference =
                         (window_info.created_at - latest_window_info.created_at).as_seconds_f32();
 
-                    // if is similar and has passed less than 30 seconds, avoid reprocessing
-                    if time_difference < 30.0 {
+                    // if is similar and has passed less than threshold, avoid reprocessing
+                    if time_difference < TIME_DIFFERENCE_THRESHOLD {
                         return Err(format!(
                             "Avoiding reprocessing (similarity: {}, {:.2} seconds)",
                             similarity, time_difference
@@ -63,10 +72,18 @@ pub async fn analyze_image(
         "This application whose process name is \"{}\" has the following title: \"{}\"",
         window_info.process_name, window_info.title
     );
+
     formated_prompt.push_str(
         " Extract keywords. Don't forget to use <description>, <keywords>, and <category> tags separately.",
     );
 
+    // Add previous description context if available
+    if let Some(prev_desc) = previous_description {
+        formated_prompt.push_str(&format!(
+            "\n\nPrevious analysis of this same application: {}",
+            prev_desc
+        ));
+    }
     match &window_info.screenshot_url {
         Some(path) => {
             messages.push(Message {

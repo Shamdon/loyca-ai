@@ -20,3 +20,6 @@ pub const WINDOW_LABELS: &[&str] = &[
     "game",
     "other",
 ];
+
+pub const SIMILARITY_THRESHOLD: f64 = 0.8;
+pub const TIME_DIFFERENCE_THRESHOLD: f32 = 60.0;
