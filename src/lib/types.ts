@@ -9,10 +9,15 @@ export interface WindowInfo {
 }
 
 export interface Screenshot {
-  imagePreview: string;
-  imagePath: string;
-  error: string;
-  windowInfo: WindowInfo | null;
+  app_pid: number;
+  title: string;
+  process_name: string;
+  focus_time: number;
+  screenshot_url: string;
+  llm_description: string;
+  llm_keywords: string;
+  llm_category: string;
+  created_at: string;
 }
 
 export interface LlmResponse {
@@ -21,4 +26,12 @@ export interface LlmResponse {
   category: string;
   error: string;
   imagePreview: string;
+}
+
+export interface UserIntentionHistory {
+  id?: number;
+  llm_user_intention: string;
+  llm_user_state: string;
+  llm_keywords?: string;
+  created_at: string;
 }

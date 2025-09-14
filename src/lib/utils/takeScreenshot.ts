@@ -3,28 +3,20 @@ import { invoke } from "@tauri-apps/api/core";
 
 export async function takeScreenshot(
   type: "fullscreen" | "window",
-): Promise<Screenshot> {
+): Promise<{ screenshot: Screenshot | null; error: string }> {
   try {
     const error = "";
-    const windowInfo: WindowInfo | null =
-      type === "window" ? await invoke("get_active_window_info") : null;
-    const imagePreview = await invoke<string>("take_screenshot", {
+
+    const screenshot = await invoke<Screenshot>("take_screenshot", {
       screenType: type,
     });
     const imagePath = `Screenshot (${type})`;
 
-    return {
-      windowInfo,
-      imagePreview,
-      imagePath,
-      error,
-    };
+    return { screenshot, error };
   } catch (err) {
     const error = `Failed to take ${type} screenshot: ${err}`;
     return {
-      windowInfo: null,
-      imagePreview: "",
-      imagePath: "",
+      screenshot: null,
       error,
     };
   }

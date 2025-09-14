@@ -17,7 +17,10 @@ struct AnalysisResult {
 }
 
 #[tauri::command]
-pub async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<String, String> {
+pub async fn take_screenshot(
+    app_handle: AppHandle,
+    screen_type: String,
+) -> Result<WindowInfoData, String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
         .map_err(|e| format!("Failed to activate screenshot guard: {}", e))?;
@@ -59,7 +62,7 @@ pub async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Resu
             Ok(_) => {
                 let data_url_clone = data_url.clone();
 
-                let window_info_data = sql::sql_types::WindowInfoData {
+                let window_info_data = WindowInfoData {
                     title: window_info.title.clone(),
                     process_name: window_info.process_name.clone(),
                     app_pid: window_info.pid,
@@ -71,56 +74,40 @@ pub async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Resu
                     created_at: chrono::Utc::now(),
                 };
 
-                // Spawn the analysis in the background
-                tokio::spawn(async move {
-                    match analyze_image(&app_handle, &window_info_data).await {
-                        Ok(analysis_result) => {
-                            let payload = serde_json::json!({
-                                "description": analysis_result.description,
-                                "keywords": analysis_result.keywords,
-                                "category": analysis_result.category,
-                                "imagePreview": &data_url_clone,
-                                "error": ""
-                            });
-                            app_handle
-                                .emit("llm-response", payload)
-                                .map_err(|e| format!("Failed to emit llm-response event: {}", e))
-                                .unwrap();
+                match analyze_image(&app_handle, &window_info_data).await {
+                    Ok(analysis_result) => {
+                        let payload = serde_json::json!({
+                            "description": analysis_result.description,
+                            "keywords": analysis_result.keywords,
+                            "category": analysis_result.category,
+                            "imagePreview": &data_url_clone,
+                            "error": ""
+                        });
+                        app_handle
+                            .emit("llm-response", payload)
+                            .map_err(|e| format!("Failed to emit llm-response event: {}", e))
+                            .unwrap();
 
-                            // Save to database
-                            let mut updated_window_info = window_info_data;
-                            updated_window_info.llm_description = analysis_result.description;
-                            updated_window_info.llm_keywords = analysis_result.keywords;
-                            updated_window_info.llm_category = analysis_result.category;
-                            sql::insert_llm_window_info(updated_window_info).unwrap();
-                        }
-                        Err(e) => {
-                            if e.contains("Avoiding reprocessing")
-                                || e.contains("already in progress")
-                            {
-                                #[cfg(debug_assertions)]
-                                println!("{}", e);
-                                return;
-                            }
+                        // Save to database
+                        let mut updated_window_info = window_info_data;
+                        updated_window_info.llm_description = analysis_result.description;
+                        updated_window_info.llm_keywords = analysis_result.keywords;
+                        updated_window_info.llm_category = analysis_result.category;
+                        sql::insert_llm_window_info(updated_window_info.clone()).unwrap();
 
-                            #[cfg(debug_assertions)]
-                            println!("LLM error: {}", e);
-
-                            let payload = serde_json::json!({
-                                "description": "",
-                                "keywords": "",
-                                "category": "",
-                                "imagePreview": &data_url_clone,
-                                "error": format!("{}", e)
-                            });
-
-                            app_handle
-                                .emit("llm-response", payload)
-                                .map_err(|e| format!("Failed to emit error response event: {}", e))
-                                .unwrap();
-                        }
+                        return Ok(updated_window_info);
                     }
-                });
+                    Err(e) => {
+                        if e.contains("Avoiding reprocessing") || e.contains("already in progress")
+                        {
+                            #[cfg(debug_assertions)]
+                            println!("{}", e);
+                            return Ok(window_info_data);
+                        }
+
+                        return Err(format!("Failed to add window info: {}", e));
+                    }
+                }
             }
 
             Err(e) => {
@@ -131,8 +118,7 @@ pub async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Resu
             }
         }
     }
-
-    Ok(data_url)
+    return Err("Failed to get window info".to_string());
 }
 
 fn get_system_prompt() -> String {

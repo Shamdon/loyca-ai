@@ -1,5 +1,5 @@
 <script lang="ts">
-    import type { Screenshot, WindowInfo } from "$lib/types";
+    import type { Screenshot, UserIntentionHistory } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
     import { onMount } from "svelte";
     import ConfigForm from "$lib/components/ConfigForm.svelte";
@@ -8,22 +8,49 @@
     import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     // import { featureExtractor } from "$lib/services/featureExtraction";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
+    import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
     import { X } from "lucide-svelte";
 
-    let screenshot = $state<Screenshot>({
-        imagePreview: "",
-        imagePath: "",
-        error: "",
-        windowInfo: null,
-    });
-
+    let screenshot = $state<Screenshot | null>(null);
+    let error = $state<string>("");
     let activeSection = $state("configuration");
     let showCloseModal = $state(false);
 
+    let userIntention = $state<UserIntentionHistory | null>(null);
+    let isAnalyzing = $state(false);
+
     function openCloseModal() {
         showCloseModal = true;
+    }
+
+    async function handleAnalyzeUserIntention() {
+        isAnalyzing = true;
+        userIntention = null;
+        screenshot = null;
+        error = "";
+
+        try {
+            const result = await analyzeUserIntention(15);
+            userIntention = result;
+        } catch (err) {
+            console.error("Failed to analyze user intention:", err);
+            error = err instanceof Error ? err.message : String(err);
+        } finally {
+            isAnalyzing = false;
+        }
+    }
+
+    async function handleTakeScreenshot(mode: "window" | "fullscreen") {
+        isAnalyzing = true;
+        screenshot = null;
+        userIntention = null;
+        error = "";
+        const resp = await takeScreenshot(mode);
+        screenshot = resp.screenshot;
+        error = resp.error;
+        isAnalyzing = false;
     }
 
     // Lifecycle and Listeners
@@ -121,16 +148,19 @@
                     >
                         <div class="space-y-6">
                             <ActionPanel
-                                onTakeScreenshot={(mode) => {
-                                    takeScreenshot(mode).then((s) => {
-                                        screenshot = s;
-                                    });
-                                }}
+                                onTakeScreenshot={(mode) =>
+                                    handleTakeScreenshot(mode)}
+                                onAnalyzeUserIntention={handleAnalyzeUserIntention}
+                                {isAnalyzing}
                             />
                         </div>
 
                         <div class="lg:sticky lg:top-8">
-                            <ResultDisplay {screenshot} />
+                            <ResultDisplay
+                                {screenshot}
+                                {userIntention}
+                                {error}
+                            />
                         </div>
                     </div>
                 </div>

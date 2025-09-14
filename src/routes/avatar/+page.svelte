@@ -165,8 +165,7 @@
             }
         });
 
-        const resp = await invoke("start_intention_analysis_command");
-        console.log(resp);
+        // const resp = await invoke("start_intention_analysis_command");
 
         const unlistenSetConfigValue = await listen(
             "set-config-value",
