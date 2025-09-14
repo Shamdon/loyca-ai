@@ -6,7 +6,7 @@ use chrono;
 use once_cell::sync::Lazy;
 use screenshots::Screen;
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 static ANALYSIS_IN_PROGRESS: Lazy<Arc<Mutex<bool>>> = Lazy::new(|| Arc::new(Mutex::new(false)));
 
@@ -60,8 +60,6 @@ pub async fn take_screenshot(
     if let Some(window_info) = window_info_opt {
         match sql::add_app(window_info.pid, &window_info.process_name) {
             Ok(_) => {
-                let data_url_clone = data_url.clone();
-
                 let window_info_data = WindowInfoData {
                     title: window_info.title.clone(),
                     process_name: window_info.process_name.clone(),
@@ -267,9 +265,7 @@ async fn analyze_image(
                         TIME_DIFFERENCE_THRESHOLD
                     ));
                 }
-            } else {
-                return Err("Analyze image: Failed to retrieve screenshot URLs".to_string());
-            };
+            }
         }
     }
 

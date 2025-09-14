@@ -80,8 +80,7 @@ async fn extract_user_intention_at_time(
                 );
             }
             Err(_) => {
-                #[cfg(debug_assertions)]
-                println!("Failed to get window info for PID {}", transition.from_pid);
+                continue;
             }
         }
     }
@@ -205,18 +204,9 @@ fn parse_intention_response(response: &str) -> Result<(String, String, String), 
 /// Analyzes user intention for the current time with a default time window
 pub async fn analyze_current_user_intention(
     app_handle: &AppHandle,
-) -> Result<UserIntentionHistory, String> {
-    let current_time = chrono::Utc::now();
-    extract_user_intention_at_time(app_handle, current_time, 120).await
-}
-
-/// Tauri command to analyze and save user intention
-#[tauri::command]
-pub async fn analyze_user_intention_command(
-    app_handle: tauri::AppHandle,
     time_window_minutes: Option<i32>,
 ) -> Result<UserIntentionHistory, String> {
-    let window = time_window_minutes.unwrap_or(120);
+    let window = time_window_minutes.unwrap_or(15);
     let current_time = chrono::Utc::now();
 
     // Extract user intention
@@ -232,6 +222,15 @@ pub async fn analyze_user_intention_command(
     })
 }
 
+/// Tauri command to analyze and save user intention
+#[tauri::command]
+pub async fn analyze_user_intention_command(
+    app_handle: tauri::AppHandle,
+    time_window_minutes: Option<i32>,
+) -> Result<UserIntentionHistory, String> {
+    analyze_current_user_intention(&app_handle, time_window_minutes).await
+}
+
 /// Tauri command to get recent user intentions
 #[tauri::command]
 pub async fn get_user_intentions_command(
@@ -239,72 +238,4 @@ pub async fn get_user_intentions_command(
 ) -> Result<Vec<UserIntentionHistory>, String> {
     let actual_limit = limit.unwrap_or(10);
     sql::get_recent_user_intentions(actual_limit)
-}
-
-/// Starts automatic user intention analysis at regular intervals
-pub async fn start_automatic_intention_analysis(
-    app_handle: AppHandle,
-    interval_minutes: u64,
-) -> Result<(), String> {
-    let app_handle_clone = app_handle.clone();
-
-    tokio::spawn(async move {
-        let mut interval =
-            tokio::time::interval(tokio::time::Duration::from_secs(interval_minutes * 60));
-
-        loop {
-            interval.tick().await;
-
-            match analyze_current_user_intention(&app_handle_clone).await {
-                Ok(intention_data) => {
-                    // Save to database
-                    if let Err(e) = sql::save_user_intention_history(&intention_data) {
-                        #[cfg(debug_assertions)]
-                        eprintln!("Failed to save user intention: {}", e);
-                        continue;
-                    }
-
-                    #[cfg(debug_assertions)]
-                    println!(
-                        "Automatic analysis: {} - {}",
-                        intention_data.llm_user_state, intention_data.llm_user_intention
-                    );
-
-                    // Emit event to frontend
-                    if let Err(e) = app_handle_clone.emit("user-intention-updated", &intention_data)
-                    {
-                        #[cfg(debug_assertions)]
-                        eprintln!("Failed to emit user intention event: {}", e);
-                    }
-                }
-                Err(e) => {
-                    // Don't log every error as it's normal to have periods without transitions
-                    if !e.contains("No transitions found") {
-                        #[cfg(debug_assertions)]
-                        eprintln!("User intention analysis failed: {}", e);
-                    }
-                }
-            }
-        }
-    });
-
-    Ok(())
-}
-
-/// Tauri command to start automatic user intention analysis
-#[tauri::command]
-pub async fn start_intention_analysis_command(
-    app_handle: tauri::AppHandle,
-    interval_minutes: Option<u64>,
-) -> Result<String, String> {
-    let interval = interval_minutes.unwrap_or(1); // Default 15 minutes
-    start_automatic_intention_analysis(app_handle, interval).await?;
-
-    #[cfg(debug_assertions)]
-    println!("Automatic analysis started");
-
-    Ok(format!(
-        "Started automatic user intention analysis with {} minute intervals",
-        interval
-    ))
 }

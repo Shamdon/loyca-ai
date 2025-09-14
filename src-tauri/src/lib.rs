@@ -2,6 +2,7 @@ use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use transformer_js::ClassificationManager;
 
+mod background_tasks;
 mod constants;
 mod llm;
 mod sql;
@@ -155,6 +156,12 @@ async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
 #[tauri::command]
 async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Result<(), String> {
     sql::set_config_value(key, value)?;
+    if key == "screenshot_delay"
+        || key == "user_intention_delay"
+        || key == "enable_background_tasks"
+    {
+        background_tasks::manage_background_tasks(app_handle.clone()).await?;
+    }
     app_handle
         .emit("set-config-value", ())
         .map_err(|e| format!("Failed to emit set-config-value event: {}", e))?;
@@ -195,7 +202,11 @@ pub fn run() {
             // user intention analysis
             llm::user_intention::analyze_user_intention_command,
             llm::user_intention::get_user_intentions_command,
-            llm::user_intention::start_intention_analysis_command
+            // background tasks
+            background_tasks::init_background_task_manager,
+            background_tasks::stop_all_background_tasks,
+            background_tasks::manage_background_tasks,
+            background_tasks::get_background_tasks_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
