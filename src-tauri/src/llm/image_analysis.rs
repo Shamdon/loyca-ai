@@ -76,18 +76,6 @@ pub async fn take_screenshot(
 
                 match analyze_image(&app_handle, &window_info_data).await {
                     Ok(analysis_result) => {
-                        let payload = serde_json::json!({
-                            "description": analysis_result.description,
-                            "keywords": analysis_result.keywords,
-                            "category": analysis_result.category,
-                            "imagePreview": &data_url_clone,
-                            "error": ""
-                        });
-                        app_handle
-                            .emit("llm-response", payload)
-                            .map_err(|e| format!("Failed to emit llm-response event: {}", e))
-                            .unwrap();
-
                         // Save to database
                         let mut updated_window_info = window_info_data;
                         updated_window_info.llm_description = analysis_result.description;
@@ -98,23 +86,19 @@ pub async fn take_screenshot(
                         return Ok(updated_window_info);
                     }
                     Err(e) => {
-                        if e.contains("Avoiding reprocessing") || e.contains("already in progress")
-                        {
-                            #[cfg(debug_assertions)]
-                            println!("{}", e);
-                            return Ok(window_info_data);
-                        }
+                        #[cfg(debug_assertions)]
+                        println!("{}", e);
 
-                        return Err(format!("Failed to add window info: {}", e));
+                        return Err(format!("Failed to analyze image: {}", e));
                     }
                 }
             }
 
             Err(e) => {
                 #[cfg(debug_assertions)]
-                println!("Failed to add window info: {}", e);
+                println!("Failed to add app info: {}", e);
 
-                return Err(format!("Failed to add window info: {}", e));
+                return Err(format!("Failed to add app info: {}", e));
             }
         }
     }
@@ -276,8 +260,11 @@ async fn analyze_image(
                 // if is similar and has passed less than threshold, avoid reprocessing
                 if time_difference < TIME_DIFFERENCE_THRESHOLD {
                     return Err(format!(
-                        "Avoiding reprocessing (similarity: {}, {:.2} seconds)",
-                        similarity, time_difference
+                        "Avoiding reprocessing (similarity: {:.2} > {:.2}, time {:.1} > {:.1} seconds)",
+                        similarity,
+                        SIMILARITY_THRESHOLD,
+                        time_difference,
+                        TIME_DIFFERENCE_THRESHOLD
                     ));
                 }
             } else {

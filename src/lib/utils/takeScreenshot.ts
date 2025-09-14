@@ -14,10 +14,9 @@ export async function takeScreenshot(
 
     return { screenshot, error };
   } catch (err) {
-    const error = `Failed to take ${type} screenshot: ${err}`;
     return {
       screenshot: null,
-      error,
+      error: err,
     };
   }
 }
