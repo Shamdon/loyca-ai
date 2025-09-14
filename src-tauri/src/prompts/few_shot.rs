@@ -8,7 +8,7 @@ fn get_system_prompt() -> String {
 For each screenshot, think deeply about what is shown, provide a description, extract the most relevant keywords, and classify the window activity.
 
 For classification, choose the MOST APPROPRIATE category from these options:
-- code editor: Programming, writing code, IDE usage
+- code editor: Writing code, IDE usage
 - terminal: Command line, shell operations
 - document editor: Word processing, writing documents
 - spreadsheets: Excel, Google Sheets, data tables
@@ -68,12 +68,10 @@ pub fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, Str
         content: vec![Content {
             content_type: "text".to_string(),
             text: Some(r#"<description>
-    The screenshot shows a Rust project inside Zed editor. The user has opened a file sql.rs within the src-tauri/src/sql directory.
-    The code sets up a SQLite database connection for a Tauri app using OnceCell<Mutex<Connection>> for a thread-safe singleton.
-    The init function initializes the database, retrieves the app's data directory, opens sqlite.db, and runs setup_database.
-    </description>
-    <keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>
-    <category>code editor</category>"#.to_string()),
+The screenshot shows the Zed code editor with a Rust project named "loyca-ai" open. The user is viewing a file called "sql.rs" located in the "src-tauri/src/sql" directory. The code visible on screen shows database setup functionality for a Tauri application, specifically implementing a SQLite database connection using Rust's OnceCell and Mutex for thread-safe singleton pattern. The code includes imports for standard library components, Tauri-specific modules, and database-related functionality. The file structure and syntax highlighting indicate active software development work on a desktop application with database integration.
+</description>
+<keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>
+<category>code editor</category>"#.to_string()),
             image_url: None,
         }],
     });
@@ -103,11 +101,10 @@ pub fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, Str
         content: vec![Content {
             content_type: "text".to_string(),
             text: Some(r#"<description>
-    The screenshot shows a Reddit post with an image and humorous caption suggesting a dramatic event at a fast-food restaurant.
-    The user is browsing Reddit posts for entertainment and information.
-    </description>
-    <keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>
-    <category>social media</category>"#.to_string()),
+The screenshot shows the Reddit website open in Zen Browser. The user is viewing a humorous meme post that appears to be from a subreddit, featuring an image with text overlay suggesting a dramatic scenario at a fast-food establishment. The Reddit interface is clearly visible with typical elements like upvote/downvote buttons, comment sections, and the characteristic Reddit layout. This represents casual social media browsing behavior, where the user is consuming entertainment content and memes for leisure. The browser shows the standard Reddit dark theme with posts displayed in the familiar card-based layout.
+</description>
+<keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>
+<category>social media</category>"#.to_string()),
             image_url: None,
         }],
     });
