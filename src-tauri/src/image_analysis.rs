@@ -9,7 +9,6 @@ pub async fn analyze_image(
 ) -> Result<String, String> {
     let global_config = sql::get_config()?;
 
-    // TODO: This function could get the pid directly and immediately compare the screenshots
     let latest_window_info = sql::get_window_info_by_pid(window_info.app_pid, 1)?;
 
     if latest_window_info.len() == 1 {
