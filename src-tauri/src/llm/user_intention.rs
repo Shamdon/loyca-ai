@@ -29,7 +29,7 @@ Your response must be in the following format:
 }
 
 /// Extracts user intention and state from app transitions at a specific time
-pub async fn extract_user_intention_at_time(
+async fn extract_user_intention_at_time(
     _app_handle: &AppHandle,
     target_time: DateTime<Utc>,
     time_window_minutes: i32,

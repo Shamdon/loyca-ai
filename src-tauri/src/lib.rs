@@ -1,25 +1,14 @@
-use chrono;
-use futures_util::StreamExt;
-use reqwest;
 use screenshots::Screen;
-
-use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use tokio_util::sync::CancellationToken;
 use transformer_js::ClassificationManager;
 
 mod constants;
-mod image_analysis;
-mod prompts;
+mod llm;
 mod sql;
 mod transformer_js;
 mod types;
 mod utils;
 mod window_manager;
-use types::*;
-
-// Global cancellation token for stopping model calls
-static CANCELLATION_TOKEN: Mutex<Option<CancellationToken>> = Mutex::new(None);
 
 #[tauri::command]
 async fn add_app_info() -> Result<String, String> {
@@ -38,330 +27,6 @@ async fn add_app_info() -> Result<String, String> {
             println!("Failed to add app info: {}", e);
 
             return Err(format!("Failed to add app info: {}", e));
-        }
-    }
-}
-
-#[tauri::command]
-async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<String, String> {
-    #[cfg(target_os = "linux")]
-    let _guard = window_manager::linux::ScreenshotGuard::new()
-        .map_err(|e| format!("Failed to activate screenshot guard: {}", e))?;
-
-    let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
-
-    if screens.is_empty() {
-        return Err("No screens found".to_string());
-    }
-
-    let (raw_image, window_info_opt) = match screen_type.as_str() {
-        "fullscreen" => {
-            let screen = &screens[0]; // Use primary screen
-            let image = screen
-                .capture()
-                .map_err(|e| format!("Failed to capture screen: {}", e))?;
-
-            // Convert from screenshots::image (v0.24.9) to image (v0.25.8)
-            let raw_image =
-                image::RgbaImage::from_raw(image.width(), image.height(), image.into_raw())
-                    .ok_or_else(|| "Failed to convert image format".to_string())?;
-
-            (raw_image, None)
-        }
-        "window" => {
-            let image = window_manager::capture_active_window()
-                .map_err(|e| format!("Failed to capture active window: {}", e))?;
-            let window_info = window_manager::get_active_window_info()
-                .map_err(|e| format!("Failed to get active window info: {}", e))?;
-            (image, Some(window_info))
-        }
-        _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
-    };
-
-    let data_url = utils::image_to_url(raw_image)?;
-
-    if let Some(window_info) = window_info_opt {
-        match sql::add_app(window_info.pid, &window_info.process_name) {
-            Ok(_) => {
-                let data_url_clone = data_url.clone();
-
-                let mut window_info_data = sql::sql_types::WindowInfoData {
-                    title: window_info.title.clone(),
-                    process_name: window_info.process_name.clone(),
-                    app_pid: window_info.pid,
-                    screenshot_url: data_url.clone(),
-                    focus_time: 0,
-                    llm_description: String::new(),
-                    llm_keywords: String::new(),
-                    llm_category: String::new(),
-                    created_at: chrono::Utc::now(),
-                };
-
-                // Spawn the analysis in the background
-                tokio::spawn(async move {
-                    let response =
-                        image_analysis::analyze_image(&app_handle, &window_info_data).await;
-
-                    match response {
-                        Ok(llm_response) => {
-                            if let (Some(description), Some(keywords), Some(category_raw)) = (
-                                utils::extract_xml_tag_content(&llm_response, "description"),
-                                utils::extract_xml_tag_content(&llm_response, "keywords"),
-                                utils::extract_xml_tag_content(&llm_response, "category"),
-                            ) {
-                                // Normalize the category to ensure it matches one of the valid labels
-                                let category = if window_info.process_name.contains("loyca-ai") {
-                                    "loyca.ai".to_string()
-                                } else {
-                                    utils::normalize_category(
-                                        &category_raw,
-                                        constants::WINDOW_LABELS,
-                                    )
-                                };
-
-                                let payload = serde_json::json!({
-                                    "description": description,
-                                    "keywords": keywords,
-                                    "category": category,
-                                    "imagePreview": &data_url_clone,
-                                    "error": ""
-                                });
-                                app_handle
-                                    .emit("llm-response", payload)
-                                    .map_err(|e| {
-                                        format!("Failed to emit cancellation event: {}", e)
-                                    })
-                                    .unwrap();
-
-                                window_info_data.llm_description = description;
-                                window_info_data.llm_keywords = keywords;
-                                window_info_data.llm_category = category;
-                                sql::insert_llm_window_info(window_info_data).unwrap();
-                            } else {
-                                #[cfg(debug_assertions)]
-                                println!(
-                                    "analyze_image: Some of the XML tags are missing: {}",
-                                    llm_response
-                                );
-                            }
-                        }
-                        Err(e) => {
-                            if e.contains("Avoiding reprocessing")
-                                || e.contains("already in progress")
-                            {
-                                #[cfg(debug_assertions)]
-                                println!("{}", e);
-                                return;
-                            }
-
-                            #[cfg(debug_assertions)]
-                            println!("LLM error: {}", e);
-
-                            let payload = serde_json::json!({
-                                "description": "",
-                                "keywords": "",
-                                "category": "",
-                                "imagePreview": &data_url_clone,
-                                "error": format!("{}", e)
-                            });
-
-                            app_handle
-                                .emit("llm-response", payload)
-                                .map_err(|e| format!("Failed to emit cancellation event: {}", e))
-                                .unwrap();
-                        }
-                    }
-                });
-            }
-
-            Err(e) => {
-                #[cfg(debug_assertions)]
-                println!("Failed to add window info: {}", e);
-
-                return Err(format!("Failed to add window info: {}", e));
-            }
-        }
-    }
-
-    Ok(data_url)
-}
-
-#[tauri::command]
-async fn stop_model() -> Result<(), String> {
-    let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-    if let Some(token) = global_token.take() {
-        token.cancel();
-        Ok(())
-    } else {
-        Err("No active model call to stop".to_string())
-    }
-}
-
-#[tauri::command]
-async fn call_model(
-    app_handle: AppHandle,
-    prompt: String,
-    stream: Option<bool>,
-) -> Result<String, String> {
-    // Create new cancellation token for this request
-    let token = CancellationToken::new();
-
-    // Store the token globally so it can be cancelled
-    {
-        let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-        *global_token = Some(token.clone());
-    }
-    let system_prompt =
-        r#"You are a helpful assistant that helps people find information."#.to_string();
-
-    let global_config = sql::get_config()?;
-
-    let messages = vec![
-        Message {
-            role: "system".to_string(),
-            content: vec![Content {
-                content_type: "text".to_string(),
-                text: Some(system_prompt),
-                image_url: None,
-            }],
-        },
-        Message {
-            role: "user".to_string(),
-            content: vec![Content {
-                content_type: "text".to_string(),
-                text: Some(prompt),
-                image_url: None,
-            }],
-        },
-    ];
-
-    // Prepare the request
-    let with_stream = stream.unwrap_or(true);
-    let request_body = LLMRequest {
-        stream: Some(with_stream),
-        model: Some(global_config.model),
-        messages: messages,
-    };
-
-    // Make the API call
-    let client = reqwest::Client::new();
-    let mut full_url = global_config.base_url;
-    full_url.push_str("/v1/chat/completions");
-    let response = client
-        .post(full_url)
-        .header("Content-Type", "application/json")
-        .header("Authorization", format!("Bearer {}", global_config.api_key))
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to send request: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let error_text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
-        ));
-    }
-
-    if with_stream {
-        let mut stream_response = response.bytes_stream();
-        let mut buffer = String::new();
-
-        loop {
-            tokio::select! {
-                // Check for cancellation
-                _ = token.cancelled() => {
-                    // Clear the global token since we're done
-                    {
-                        let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-                        *global_token = None;
-                    }
-                    app_handle
-                        .emit("call-cancelled", ())
-                        .map_err(|e| format!("Failed to emit cancellation event: {}", e))?;
-                    return Ok("Stream cancelled.".to_string());
-                }
-                // Process stream chunks
-                chunk_result = stream_response.next() => {
-                    let Some(chunk_result) = chunk_result else {
-                        break;
-                    };
-                    let chunk = chunk_result.map_err(|e| format!("Failed to read stream chunk: {}", e))?;
-                    buffer.push_str(&String::from_utf8_lossy(&chunk));
-
-                    while let Some(newline_pos) = buffer.find('\n') {
-                        let line: String = buffer.drain(..=newline_pos).collect();
-
-                        let trimmed_line = line.trim();
-                        if !trimmed_line.starts_with("data: ") {
-                            continue;
-                        }
-
-                        let data = &trimmed_line[6..]; // Remove the "data: " prefix
-
-                        if data == "[DONE]" {
-                            // Clear the global token since we're done
-                            {
-                                let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-                                *global_token = None;
-                            }
-                            app_handle
-                                .emit("call-complete", ())
-                                .map_err(|e| format!("Failed to emit completion event: {}", e))?;
-                            return Ok("Stream completed.".to_string());
-                        }
-
-                        // Attempt to parse the JSON data from the line.
-                        match serde_json::from_str::<StreamChunk>(data) {
-                            Ok(chunk_data) => {
-                                if let Some(choice) = chunk_data.choices.first() {
-                                    if let Some(content) = &choice.delta.content {
-                                        // Emit the content piece to the frontend.
-                                        app_handle
-                                            .emit("call-chunk", content.clone())
-                                            .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
-                                    }
-                                }
-                            }
-                            Err(e) => {
-                                // Log parsing errors but don't crash. Some lines might be malformed.
-                                eprintln!("Failed to parse stream JSON chunk: {}, data: '{}'", e, data);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        // If the loop finishes without receiving "[DONE]", we still signal completion.
-        // Clear the global token since we're done
-        {
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = None;
-        }
-        app_handle
-            .emit("call-complete", ())
-            .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
-        Ok("Stream finished.".to_string())
-    } else {
-        // --- Handle Non-Streaming Response ---
-        let api_response: ApiResponse = response
-            .json()
-            .await
-            .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
-
-        // Clear the global token since we're done
-        {
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = None;
-        }
-
-        if let Some(choice) = api_response.choices.first() {
-            Ok(choice.message.content.clone())
-        } else {
-            Err("No response content received from API".to_string())
         }
     }
 }
@@ -510,14 +175,16 @@ pub fn run() {
         })
         .manage(ClassificationManager::new())
         .invoke_handler(tauri::generate_handler![
-            call_model,
-            stop_model,
-            add_app_info,
-            take_screenshot,
             create_avatar_window,
             create_main_window,
             close_app,
             resize_avatar_window,
+            add_app_info,
+            // LLM chat
+            llm::chat::call_model,
+            llm::chat::stop_model,
+            // LLM analysis
+            llm::image_analysis::take_screenshot,
             // Transformer.js (Handled by frontend)
             transformer_js::zero_shot_classification,
             // window_manager
@@ -526,9 +193,9 @@ pub fn run() {
             get_global_config,
             set_config_value,
             // user intention analysis
-            prompts::user_intention::analyze_user_intention_command,
-            prompts::user_intention::get_user_intentions_command,
-            prompts::user_intention::start_intention_analysis_command
+            llm::user_intention::analyze_user_intention_command,
+            llm::user_intention::get_user_intentions_command,
+            llm::user_intention::start_intention_analysis_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
