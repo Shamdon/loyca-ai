@@ -20,13 +20,10 @@ pub struct WindowInfoData {
     pub title: String,
     pub process_name: String,
     pub focus_time: i64,
-    pub screenshot_url: Option<String>,
-    #[serde(default)]
-    pub llm_description: Option<String>,
-    #[serde(default)]
-    pub llm_keywords: Option<String>,
-    #[serde(default)]
-    pub llm_category: Option<String>,
+    pub screenshot_url: String,
+    pub llm_description: String,
+    pub llm_keywords: String,
+    pub llm_category: String,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
@@ -48,6 +45,16 @@ pub struct GlobalConfig {
     pub provider: String,
     pub auto_screenshot: String,
     pub screenshot_delay: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct UserIntentionHistory {
+    pub id: Option<i64>,
+    pub llm_user_intention: String,
+    pub llm_user_state: String,
+    pub llm_keywords: Option<String>,
+    #[serde(default = "chrono::Utc::now")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
 impl GlobalConfig {

@@ -2,7 +2,9 @@ use crate::{
     constants,
     sql::{
         sql_errors::DataError,
-        sql_types::{self, AppData, GlobalConfig, WindowInfoData},
+        sql_types::{
+            AppData, AppTransitionData, GlobalConfig, UserIntentionHistory, WindowInfoData,
+        },
     },
 };
 use chrono::{DateTime, TimeZone, Utc};
@@ -168,7 +170,7 @@ pub fn set_config_value(key: &str, value: &str) -> Result<(), DataError> {
     Ok(())
 }
 
-fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Error> {
+pub fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Error> {
     // SQLite CURRENT_TIMESTAMP format is "YYYY-MM-DD HH:MM:SS"
     let created_at = if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(date_str) {
         dt.with_timezone(&Utc)
@@ -284,11 +286,7 @@ pub fn insert_llm_window_info(window: WindowInfoData) -> Result<i64, DataError> 
         .unwrap();
     let conn = conn_mutex.lock().unwrap();
 
-    let screenshot_data = window
-        .screenshot_url
-        .as_ref()
-        .filter(|url| !url.is_empty())
-        .and_then(|url| crate::utils::compress_string(url).ok());
+    let screenshot_data = crate::utils::compress_string(&window.screenshot_url).ok();
 
     conn.execute(
         "INSERT INTO windows_info (
@@ -389,7 +387,7 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
             title: row.get(0)?,
             process_name: row.get(1)?,
             app_pid: row.get(2)?,
-            screenshot_url: Some(screenshot_url),
+            screenshot_url,
             llm_description: row.get(4)?,
             llm_keywords: row.get(5)?,
             llm_category: row.get(6)?,
@@ -435,7 +433,7 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
             title: row.get(0)?,
             process_name: row.get(1)?,
             app_pid: row.get(2)?,
-            screenshot_url: Some(screenshot_url),
+            screenshot_url,
             llm_description: row.get(4)?,
             llm_keywords: row.get(5)?,
             llm_category: row.get(6)?,
@@ -447,46 +445,7 @@ pub fn get_latest_window_info(conn: &Connection) -> Result<WindowInfoData, DataE
     Ok(window_info_data)
 }
 
-/* Get recent app transitions
- * Example: get_recent_transitions(10)
- */
-pub fn get_recent_transitions(limit: u32) -> Result<Vec<sql_types::AppTransitionData>, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
-
-    let mut stmt = conn.prepare(
-        "SELECT
-            from_pid,
-            to_pid,
-            duration_since_last,
-            created_at
-         FROM app_transitions
-         ORDER BY created_at DESC
-         LIMIT ?",
-    )?;
-
-    let transitions_iter = stmt.query_map([limit], |row| {
-        let created_at_str: String = row.get(3)?;
-        let created_at = convert_date_str_to_utc(&created_at_str)?;
-        Ok(sql_types::AppTransitionData {
-            from_pid: row.get(0)?,
-            to_pid: row.get(1)?,
-            duration_since_last: row.get(2)?,
-            created_at,
-        })
-    })?;
-
-    let mut transitions = Vec::new();
-    for transition in transitions_iter {
-        transitions.push(transition?);
-    }
-
-    Ok(transitions)
-}
-
+/// Get the currently focused app data.
 fn get_currently_focused_app(conn: &Connection) -> Result<AppData, DataError> {
     let mut stmt = conn.prepare(
         "SELECT
@@ -519,4 +478,180 @@ fn get_currently_focused_app(conn: &Connection) -> Result<AppData, DataError> {
     })?;
 
     Ok(app_data)
+}
+
+/// Saves user intention history to database
+pub fn save_user_intention_history(intention_data: &UserIntentionHistory) -> Result<i64, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO user_intention_history (
+            llm_user_intention,
+            llm_user_state,
+            llm_keywords,
+            created_at)
+        VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            &intention_data.llm_user_intention,
+            &intention_data.llm_user_state,
+            &intention_data.llm_keywords,
+            intention_data
+                .created_at
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string()
+        ],
+    )
+    .map_err(|e| format!("Database error: {}", e))?;
+
+    let id = conn.last_insert_rowid();
+    Ok(id)
+}
+
+/// Gets app transitions within a time window
+pub fn get_transitions_in_time_window(
+    start_time: DateTime<Utc>,
+    end_time: DateTime<Utc>,
+) -> Result<Vec<AppTransitionData>, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT
+            from_pid,
+            to_pid,
+            duration_since_last,
+            created_at
+         FROM app_transitions
+         WHERE created_at BETWEEN ?1 AND ?2
+         ORDER BY created_at ASC",
+        )
+        .map_err(|e| format!("SQL prepare error: {}", e))?;
+
+    let start_str = start_time.format("%Y-%m-%d %H:%M:%S").to_string();
+    let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let transitions_iter = stmt
+        .query_map([start_str, end_str], |row| {
+            let created_at_str: String = row.get(3)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            Ok(AppTransitionData {
+                from_pid: row.get(0)?,
+                to_pid: row.get(1)?,
+                duration_since_last: row.get(2)?,
+                created_at,
+            })
+        })
+        .map_err(|e| format!("SQL query error: {}", e))?;
+
+    let mut transitions = Vec::new();
+    for transition in transitions_iter {
+        transitions.push(transition.map_err(|e| format!("Row parsing error: {}", e))?);
+    }
+
+    Ok(transitions)
+}
+
+/// Gets the most recent window info for a PID near a specific time
+pub fn get_window_info_near_time(
+    pid: u32,
+    target_time: DateTime<Utc>,
+    tolerance_minutes: i32,
+) -> Result<WindowInfoData, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().unwrap();
+
+    let start_time = target_time - chrono::Duration::minutes(tolerance_minutes as i64);
+    let end_time = target_time + chrono::Duration::minutes(tolerance_minutes as i64);
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT
+            title,
+            a.process_name,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category,
+            a.focus_time,
+            wi.created_at
+         FROM windows_info wi
+         JOIN apps a ON wi.app_pid = a.pid
+         WHERE app_pid = ?1
+         AND wi.created_at BETWEEN ?2 AND ?3
+         ORDER BY wi.created_at DESC
+         LIMIT 1",
+        )
+        .map_err(|e| format!("SQL prepare error: {}", e))?;
+
+    let start_str = start_time.format("%Y-%m-%d %H:%M:%S").to_string();
+    let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let window_info = stmt
+        .query_row([pid.to_string(), start_str, end_str], |row| {
+            let created_at_str: String = row.get(8)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+            let screenshot_url: String = screenshot_data
+                .as_ref()
+                .and_then(|data| crate::utils::decompress_string(data).ok())
+                .unwrap_or("".to_string());
+            Ok(WindowInfoData {
+                title: row.get(0)?,
+                process_name: row.get(1)?,
+                app_pid: row.get(2)?,
+                screenshot_url,
+                llm_description: row.get(4)?,
+                llm_keywords: row.get(5)?,
+                llm_category: row.get(6)?,
+                focus_time: row.get(7)?,
+                created_at,
+            })
+        })
+        .map_err(|e| format!("Window info query error: {}", e))?;
+
+    Ok(window_info)
+}
+
+/// Gets recent user intention history
+pub fn get_recent_user_intentions(limit: u32) -> Result<Vec<UserIntentionHistory>, String> {
+    let conn_mutex = DB.get().ok_or("Database has not been initialized.")?;
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn
+        .prepare(
+            "SELECT
+            id,
+            llm_user_intention,
+            llm_user_state,
+            llm_keywords,
+            created_at
+         FROM user_intention_history
+         ORDER BY created_at DESC
+         LIMIT ?",
+        )
+        .map_err(|e| format!("SQL prepare error: {}", e))?;
+
+    let intentions_iter = stmt
+        .query_map([limit], |row| {
+            let created_at_str: String = row.get(4)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            Ok(UserIntentionHistory {
+                id: Some(row.get(0)?),
+                llm_user_intention: row.get(1)?,
+                llm_user_state: row.get(2)?,
+                llm_keywords: row.get(3)?,
+                created_at,
+            })
+        })
+        .map_err(|e| format!("SQL query error: {}", e))?;
+
+    let mut intentions = Vec::new();
+    for intention in intentions_iter {
+        intentions.push(intention.map_err(|e| format!("Row parsing error: {}", e))?);
+    }
+
+    Ok(intentions)
 }

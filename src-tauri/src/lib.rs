@@ -2,7 +2,7 @@ use chrono;
 use futures_util::StreamExt;
 use reqwest;
 use screenshots::Screen;
-use serde_json::de;
+
 use std::sync::Mutex;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use tokio_util::sync::CancellationToken;
@@ -89,11 +89,11 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
                     title: window_info.title.clone(),
                     process_name: window_info.process_name.clone(),
                     app_pid: window_info.pid,
-                    screenshot_url: Some(data_url.clone()),
+                    screenshot_url: data_url.clone(),
                     focus_time: 0,
-                    llm_description: None,
-                    llm_keywords: None,
-                    llm_category: None,
+                    llm_description: String::new(),
+                    llm_keywords: String::new(),
+                    llm_category: String::new(),
                     created_at: chrono::Utc::now(),
                 };
 
@@ -133,9 +133,9 @@ async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<S
                                     })
                                     .unwrap();
 
-                                window_info_data.llm_description = Some(description);
-                                window_info_data.llm_keywords = Some(keywords);
-                                window_info_data.llm_category = Some(category);
+                                window_info_data.llm_description = description;
+                                window_info_data.llm_keywords = keywords;
+                                window_info_data.llm_category = category;
                                 sql::insert_llm_window_info(window_info_data).unwrap();
                             } else {
                                 #[cfg(debug_assertions)]
@@ -505,7 +505,7 @@ pub fn run() {
                 eprintln!("Failed to initialize database: {}", e);
                 std::process::exit(1);
             }
-            sql::delete_windows_info_older_than(0).ok(); // Clear all
+            // sql::delete_windows_info_older_than(0).ok(); // Clear all
             Ok(())
         })
         .manage(ClassificationManager::new())
@@ -524,7 +524,11 @@ pub fn run() {
             window_manager::get_active_window_info,
             // sql
             get_global_config,
-            set_config_value
+            set_config_value,
+            // user intention analysis
+            prompts::user_intention::analyze_user_intention_command,
+            prompts::user_intention::get_user_intentions_command,
+            prompts::user_intention::start_intention_analysis_command
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

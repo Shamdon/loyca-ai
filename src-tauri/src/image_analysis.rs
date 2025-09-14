@@ -36,29 +36,27 @@ pub async fn analyze_image(
             if latest_window_info.title == window_info.title
                 && latest_window_info.process_name == window_info.process_name
             {
-                previous_description = latest_window_info.llm_description.clone();
+                previous_description = Some(latest_window_info.llm_description.clone());
             }
 
-            if let (Some(screenshot_url), Some(previous_screenshot_url)) = (
-                latest_window_info.screenshot_url.clone(),
-                window_info.screenshot_url.clone(),
-            ) {
-                // RMS similarity over RGB
-                // If both images are not of the same size, this throws an error
-                let similarity = utils::image_similarity(&screenshot_url, &previous_screenshot_url)
-                    .unwrap_or(0.0);
+            // RMS similarity over RGB
+            // If both images are not of the same size, this throws an error
+            let similarity = utils::image_similarity(
+                &window_info.screenshot_url,
+                &latest_window_info.screenshot_url,
+            )
+            .unwrap_or(0.0);
 
-                if similarity > SIMILARITY_THRESHOLD {
-                    let time_difference =
-                        (window_info.created_at - latest_window_info.created_at).as_seconds_f32();
+            if similarity > SIMILARITY_THRESHOLD {
+                let time_difference =
+                    (window_info.created_at - latest_window_info.created_at).as_seconds_f32();
 
-                    // if is similar and has passed less than threshold, avoid reprocessing
-                    if time_difference < TIME_DIFFERENCE_THRESHOLD {
-                        return Err(format!(
-                            "Avoiding reprocessing (similarity: {}, {:.2} seconds)",
-                            similarity, time_difference
-                        ));
-                    }
+                // if is similar and has passed less than threshold, avoid reprocessing
+                if time_difference < TIME_DIFFERENCE_THRESHOLD {
+                    return Err(format!(
+                        "Avoiding reprocessing (similarity: {}, {:.2} seconds)",
+                        similarity, time_difference
+                    ));
                 }
             } else {
                 return Err("Analyze image: Failed to retrieve screenshot URLs".to_string());
@@ -84,28 +82,24 @@ pub async fn analyze_image(
             prev_desc
         ));
     }
-    match &window_info.screenshot_url {
-        Some(path) => {
-            messages.push(Message {
-                role: "user".to_string(),
-                content: vec![
-                    Content {
-                        content_type: "text".to_string(),
-                        text: Some(formated_prompt),
-                        image_url: None,
-                    },
-                    Content {
-                        content_type: "image_url".to_string(),
-                        text: None,
-                        image_url: Some(ImageUrl { url: path.clone() }),
-                    },
-                ],
-            });
-        }
-        None => {
-            return Err("No screenshot path found".to_string());
-        }
-    }
+
+    messages.push(Message {
+        role: "user".to_string(),
+        content: vec![
+            Content {
+                content_type: "text".to_string(),
+                text: Some(formated_prompt),
+                image_url: None,
+            },
+            Content {
+                content_type: "image_url".to_string(),
+                text: None,
+                image_url: Some(ImageUrl {
+                    url: window_info.screenshot_url.clone(),
+                }),
+            },
+        ],
+    });
 
     let request_body = LLMRequest {
         stream: Some(false),
