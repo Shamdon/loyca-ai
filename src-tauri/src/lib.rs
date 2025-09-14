@@ -190,8 +190,8 @@ pub fn run() {
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,
-            // LLM analysis
             llm::image_analysis::take_screenshot,
+            llm::user_intention::analyze_user_intention_command,
             // Transformer.js (Handled by frontend)
             transformer_js::zero_shot_classification,
             // window_manager
@@ -199,8 +199,7 @@ pub fn run() {
             // sql
             get_global_config,
             set_config_value,
-            // user intention analysis
-            llm::user_intention::analyze_user_intention_command,
+            // getters
             llm::user_intention::get_user_intentions_command,
             // background tasks
             background_tasks::init_background_task_manager,

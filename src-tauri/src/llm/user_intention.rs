@@ -85,11 +85,31 @@ async fn extract_user_intention_at_time(
         }
     }
 
+    if context_parts.is_empty() {
+        return Err("No screenshot analysis available for the specified time range".to_string());
+    }
+
+    let last_intentions = sql::get_recent_user_intentions(2).unwrap_or(vec![]);
+    let mut additional_context = String::new();
+    if !last_intentions.is_empty() {
+        additional_context.push_str("\nRecent context from previous intentions:\n");
+        for intention in last_intentions {
+            additional_context.push_str(&format!(
+                "-{} Intention: {}, State: {}\n",
+                intention.created_at.format("%H:%M:%S"),
+                intention.llm_user_intention,
+                intention.llm_user_state
+            ));
+        }
+        additional_context.push_str("\n");
+    }
+
     // Create the prompt
     let user_prompt = format!(
-        "Analyze the following user activity pattern from {} to {}:\n\n{}",
+        "Analyze the following user activity pattern from {} to {}:\n\n{}{}",
         start_time.format("%H:%M:%S"),
         end_time.format("%H:%M:%S"),
+        additional_context,
         context_parts.join("\n")
     );
 
