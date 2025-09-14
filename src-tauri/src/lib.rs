@@ -22,31 +22,28 @@ use types::*;
 static CANCELLATION_TOKEN: Mutex<Option<CancellationToken>> = Mutex::new(None);
 
 #[tauri::command]
-async fn get_window_info() -> Result<String, String> {
+async fn add_app_info() -> Result<String, String> {
     let window_info = window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))?;
 
     match sql::add_app(window_info.pid, &window_info.process_name) {
         Ok(id) => {
             #[cfg(debug_assertions)]
-            println!("Debug: Added window info for pid {}", window_info.pid);
+            println!("Debug: Added app info for pid {}", window_info.pid);
             Ok(id.to_string())
         }
 
         Err(e) => {
             #[cfg(debug_assertions)]
-            println!("Failed to add window info: {}", e);
+            println!("Failed to add app info: {}", e);
 
-            return Err(format!("Failed to add window info: {}", e));
+            return Err(format!("Failed to add app info: {}", e));
         }
     }
 }
 
 #[tauri::command]
-async fn take_screenshot(
-    app_handle: AppHandle,
-    screen_type: String,
-) -> Result<(String, i64), String> {
+async fn take_screenshot(app_handle: AppHandle, screen_type: String) -> Result<String, String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
         .map_err(|e| format!("Failed to activate screenshot guard: {}", e))?;
@@ -82,7 +79,6 @@ async fn take_screenshot(
     };
 
     let data_url = utils::image_to_url(raw_image)?;
-    let mut image_id: i64 = -1;
 
     if let Some(window_info) = window_info_opt {
         match sql::add_app(window_info.pid, &window_info.process_name) {
@@ -140,11 +136,19 @@ async fn take_screenshot(
                                 window_info_data.llm_description = Some(description);
                                 window_info_data.llm_keywords = Some(keywords);
                                 window_info_data.llm_category = Some(category);
-                                image_id = sql::insert_llm_window_info(window_info_data).unwrap();
+                                sql::insert_llm_window_info(window_info_data).unwrap();
+                            } else {
+                                #[cfg(debug_assertions)]
+                                println!(
+                                    "analyze_image: Some of the XML tags are missing: {}",
+                                    llm_response
+                                );
                             }
                         }
                         Err(e) => {
-                            if e.contains("Avoiding reprocessing") {
+                            if e.contains("Avoiding reprocessing")
+                                || e.contains("already in progress")
+                            {
                                 #[cfg(debug_assertions)]
                                 println!("{}", e);
                                 return;
@@ -179,7 +183,7 @@ async fn take_screenshot(
         }
     }
 
-    Ok((data_url, image_id))
+    Ok(data_url)
 }
 
 #[tauri::command]
@@ -508,7 +512,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             call_model,
             stop_model,
-            get_window_info,
+            add_app_info,
             take_screenshot,
             create_avatar_window,
             create_main_window,

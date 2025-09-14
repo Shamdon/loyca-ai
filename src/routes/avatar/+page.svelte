@@ -21,7 +21,7 @@
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
     let autoScreenshotInterval = $state<number | null>(null);
-    let getWindowInfoInterval = $state<number | null>(null);
+    let getAppInfoInterval = $state<number | null>(null);
     let isExecutingScheduledTask = $state(false);
 
     // --- Constants ---
@@ -189,13 +189,13 @@
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
 
-        // Start the get_window_info interval
-        startGetWindowInfoInterval();
+        // Start the add_app_info interval
+        startGetAppInfoInterval();
     });
 
-    // Start get_window_info interval that runs every 5 seconds
-    function startGetWindowInfoInterval() {
-        getWindowInfoInterval = setInterval(async () => {
+    // Start get_app_info interval that runs every 5 seconds
+    function startGetAppInfoInterval() {
+        getAppInfoInterval = setInterval(async () => {
             // Check if auto screenshot is about to run or is running
             if (isExecutingScheduledTask) return;
 
@@ -217,7 +217,7 @@
 
             try {
                 isExecutingScheduledTask = true;
-                await invoke("get_window_info");
+                await invoke("add_app_info");
             } catch (err) {
                 console.error("Failed to get window info:", err);
             } finally {
@@ -252,8 +252,8 @@
             if (autoScreenshotInterval) {
                 clearInterval(autoScreenshotInterval);
             }
-            if (getWindowInfoInterval) {
-                clearInterval(getWindowInfoInterval);
+            if (getAppInfoInterval) {
+                clearInterval(getAppInfoInterval);
             }
         };
     });

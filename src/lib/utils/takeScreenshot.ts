@@ -8,19 +8,15 @@ export async function takeScreenshot(
     const error = "";
     const windowInfo: WindowInfo | null =
       type === "window" ? await invoke("get_active_window_info") : null;
-    const [imagePreview, imageId] = await invoke<[string, number]>(
-      "take_screenshot",
-      {
-        screenType: type,
-      },
-    );
+    const imagePreview = await invoke<string>("take_screenshot", {
+      screenType: type,
+    });
     const imagePath = `Screenshot (${type})`;
 
     return {
       windowInfo,
       imagePreview,
       imagePath,
-      imageId,
       error,
     };
   } catch (err) {
@@ -29,7 +25,6 @@ export async function takeScreenshot(
       windowInfo: null,
       imagePreview: "",
       imagePath: "",
-      imageId: -1,
       error,
     };
   }

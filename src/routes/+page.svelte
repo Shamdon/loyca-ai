@@ -13,7 +13,6 @@
     import { X } from "lucide-svelte";
 
     let screenshot = $state<Screenshot>({
-        imageId: -1,
         imagePreview: "",
         imagePath: "",
         error: "",

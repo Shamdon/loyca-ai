@@ -9,7 +9,6 @@ export interface WindowInfo {
 }
 
 export interface Screenshot {
-  imageId: number;
   imagePreview: string;
   imagePath: string;
   error: string;

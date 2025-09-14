@@ -14,7 +14,6 @@
         description: "",
         keywords: "",
         category: "",
-        score: 0,
         error: "",
         imagePreview: "",
     });
@@ -46,12 +45,7 @@
         {/if}
 
         {#if screenshot.imagePreview}
-            <div class="space-y-2 relative">
-                {#if screenshot.imageId > -1}
-                    <div class="absolute top-0 right-2 text-sm text-primary/60">
-                        Id #{screenshot.imageId}
-                    </div>
-                {/if}
+            <div class="space-y-2">
                 <img
                     src={screenshot.imagePreview}
                     alt="Screenshot preview"

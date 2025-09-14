@@ -92,11 +92,11 @@ pub fn extract_xml_tag_content(xml_string: &str, tag_name: &str) -> Option<Strin
     let opening_tag = format!("<{}>", tag_name);
     let closing_tag = format!("</{}>", tag_name);
 
-    let start_pos = xml_string.find(&opening_tag)?;
+    let start_pos = xml_string.to_lowercase().find(&opening_tag)?;
     let content_start = start_pos + opening_tag.len();
 
     let content_slice = &xml_string[content_start..];
-    let end_pos = content_slice.find(&closing_tag)?;
+    let end_pos = content_slice.to_lowercase().find(&closing_tag)?;
 
     Some(content_slice[..end_pos].trim().to_string())
 }
