@@ -112,44 +112,72 @@
         </div>
 
         <div
-            class="flex flex-col gap-y-4 md:flex-row items-center justify-center space-x-2 rounded-lg border p-4"
+            class="flex flex-col gap-y-4 items-center justify-center space-x-2 rounded-lg border p-4"
         >
             <div class="flex">
                 <Switch
-                    id="auto-screenshot"
-                    bind:checked={globalConfig.auto_screenshot}
+                    id="background-tasks"
+                    bind:checked={globalConfig.enable_background_tasks}
                     onCheckedChange={(checked) =>
                         globalConfig.debounceSaveConfig(
-                            "auto_screenshot",
+                            "enable_background_tasks",
                             String(checked),
                         )}
                 />
-                <Label for="auto-screenshot" class="flex flex-col">
-                    <span>Auto-Screenshot</span>
+                <Label for="background-tasks" class="flex flex-col">
+                    <span>Background Tasks</span>
                     <span class="font-normal text-muted-foreground"
-                        >Automatically capture active window.</span
+                        >Automatically capture active window and user intention.</span
                     >
                 </Label>
             </div>
-            <div class="flex gap-x-2">
-                <div class="flex flex-col w-20 items-center">
-                    <Slider
-                        type="single"
-                        bind:value={globalConfig.screenshot_delay}
-                        min={10}
-                        max={20}
-                        step={1}
-                        onValueChange={(value) =>
-                            globalConfig.debounceSaveConfig(
-                                "screenshot_delay",
-                                String(value),
-                            )}
-                    />
-                    {globalConfig.screenshot_delay} sec
+            <div class="flex flex-col md:flex-row gap-x-8 gap-y-4">
+                <div class="flex gap-x-2">
+                    <div class="flex flex-col w-20 items-center">
+                        <Slider
+                            type="single"
+                            bind:value={globalConfig.screenshot_delay}
+                            min={10}
+                            max={20}
+                            step={1}
+                            onValueChange={(value) =>
+                                globalConfig.debounceSaveConfig(
+                                    "screenshot_delay",
+                                    String(value),
+                                )}
+                        />
+                        {globalConfig.screenshot_delay} sec
+                    </div>
+                    <Label for="screenshot-delay" class="flex flex-col">
+                        <span>Screenshot Delay</span>
+                        <span class="text-xs text-gray-500"
+                            >Delay to capture active window</span
+                        >
+                    </Label>
                 </div>
-                <Label for="screenshot-delay" class="flex flex-col">
-                    <span>Screenshot Delay</span>
-                </Label>
+                <div class="flex gap-x-2">
+                    <div class="flex flex-col w-20 items-center">
+                        <Slider
+                            type="single"
+                            bind:value={globalConfig.user_intention_delay}
+                            min={5}
+                            max={30}
+                            step={1}
+                            onValueChange={(value) =>
+                                globalConfig.debounceSaveConfig(
+                                    "user_intention_delay",
+                                    String(value),
+                                )}
+                        />
+                        {globalConfig.user_intention_delay} min
+                    </div>
+                    <Label for="user-intention-delay" class="flex flex-col">
+                        <span>User Intention Delay</span>
+                        <span class="text-xs text-gray-500"
+                            >Delay to process user intention</span
+                        >
+                    </Label>
+                </div>
             </div>
         </div>
     </Card.Content>

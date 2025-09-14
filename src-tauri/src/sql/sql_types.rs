@@ -43,8 +43,9 @@ pub struct GlobalConfig {
     pub base_url: String,
     pub model: String,
     pub provider: String,
-    pub auto_screenshot: String,
+    pub enable_background_tasks: String,
     pub screenshot_delay: String,
+    pub user_intention_delay: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -64,8 +65,9 @@ impl GlobalConfig {
             "base_url",
             "model",
             "provider",
-            "auto_screenshot",
+            "enable_background_tasks",
             "screenshot_delay",
+            "user_intention_delay",
         ]
     }
 }

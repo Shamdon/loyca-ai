@@ -11,8 +11,9 @@ export class GlobalConfig {
   base_url = $state<string>("https://openrouter.ai/api");
   provider = $state<string>("openrouter");
   model = $state<string>("baidu/ernie-4.5-vl-28b-a3b");
-  auto_screenshot = $state<boolean>(false);
+  enable_background_tasks = $state<boolean>(false);
   screenshot_delay = $state<number>(5);
+  user_intention_delay = $state<number>(5);
 
   constructor() {
     this.loadConfig();
@@ -33,11 +34,15 @@ export class GlobalConfig {
     if (sqlGlobalConfig.model) {
       this.model = sqlGlobalConfig.model;
     }
-    if (sqlGlobalConfig.auto_screenshot) {
-      this.auto_screenshot = String(sqlGlobalConfig.auto_screenshot) === "true";
+    if (sqlGlobalConfig.enable_background_tasks) {
+      this.enable_background_tasks =
+        String(sqlGlobalConfig.enable_background_tasks) === "true";
     }
     if (sqlGlobalConfig.screenshot_delay) {
       this.screenshot_delay = Number(sqlGlobalConfig.screenshot_delay);
+    }
+    if (sqlGlobalConfig.user_intention_delay) {
+      this.user_intention_delay = Number(sqlGlobalConfig.user_intention_delay);
     }
   }
 

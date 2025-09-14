@@ -139,8 +139,9 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         base_url: get_value("base_url", constants::BASE_URL.to_string()),
         model: get_value("model", constants::MODEL_NAME.to_string()),
         provider: get_value("provider", String::new()),
-        auto_screenshot: get_value("auto_screenshot", String::new()),
+        enable_background_tasks: get_value("enable_background_tasks", String::new()),
         screenshot_delay: get_value("screenshot_delay", String::new()),
+        user_intention_delay: get_value("user_intention_delay", String::new()),
     })
 }
 
