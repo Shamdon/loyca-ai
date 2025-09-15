@@ -5,8 +5,7 @@
     import ConfigForm from "$lib/components/ConfigForm.svelte";
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import ResultDisplay from "$lib/components/ResultDisplay.svelte";
-    import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
-    // import { featureExtractor } from "$lib/services/featureExtraction";
+    // import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
     import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
@@ -61,10 +60,9 @@
             console.error("Failed to create avatar window:", error);
         }
 
-        await Promise.all([
-            zeroShotClassifier.initWorker(),
-            // featureExtractor.initWorker(),
-        ]);
+        // await Promise.all([
+        //     zeroShotClassifier.initWorker(),
+        // ]);
     });
 </script>
 
