@@ -1,4 +1,7 @@
-use crate::constants::{SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS};
+use crate::constants::{
+    EMBEDDING_SIZE, SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
+};
+use crate::embedding::create_embedding_internal;
 use crate::sql::sql_types::WindowInfoData;
 use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{sql, utils, window_manager};
@@ -70,15 +73,29 @@ pub async fn take_screenshot(
                     llm_keywords: String::new(),
                     llm_category: String::new(),
                     created_at: chrono::Utc::now(),
+                    description_embedding: vec![0.0; EMBEDDING_SIZE],
                 };
 
                 match analyze_image(&app_handle, &window_info_data).await {
                     Ok(analysis_result) => {
+                        let description_embedding = create_embedding_internal(
+                            &app_handle,
+                            analysis_result.description.clone(),
+                            true,
+                        )
+                        .await
+                        .unwrap_or_else(|e| {
+                            #[cfg(debug_assertions)]
+                            println!("Failed to create embedding for description: {}", e);
+                            vec![0.0; EMBEDDING_SIZE]
+                        });
+
                         // Save to database
                         let mut updated_window_info = window_info_data;
                         updated_window_info.llm_description = analysis_result.description;
                         updated_window_info.llm_keywords = analysis_result.keywords;
                         updated_window_info.llm_category = analysis_result.category;
+                        updated_window_info.description_embedding = description_embedding;
                         sql::insert_llm_window_info(updated_window_info.clone()).unwrap();
 
                         return Ok(updated_window_info);

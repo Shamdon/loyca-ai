@@ -27,3 +27,4 @@ pub const TIME_DIFFERENCE_THRESHOLD: f32 = 60.0;
 // Embeddings HF
 pub const EMBEDDING_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
 pub const EMBEDDING_MODEL_REVISION: &str = "refs/pr/21";
+pub const EMBEDDING_SIZE: usize = 384;

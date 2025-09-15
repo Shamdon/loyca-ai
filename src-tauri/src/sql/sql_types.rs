@@ -26,6 +26,7 @@ pub struct WindowInfoData {
     pub llm_category: String,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub description_embedding: Vec<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

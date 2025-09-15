@@ -1,5 +1,5 @@
 use crate::{
-    constants,
+    constants::{self, EMBEDDING_SIZE},
     sql::{
         sql_errors::DataError,
         sql_types::{
@@ -9,11 +9,13 @@ use crate::{
 };
 use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
-use rusqlite::Connection;
+use rusqlite::{ffi::sqlite3_auto_extension, Connection};
+use sqlite_vec::sqlite3_vec_init;
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
 use tauri::{App, Manager};
+use zerocopy::IntoBytes;
 
 // A thread-safe, lazily-initialized database connection singleton.
 pub static DB: OnceCell<Mutex<Connection>> = OnceCell::new();
@@ -31,6 +33,10 @@ pub fn init(app: &App) -> Result<(), DataError> {
 
     #[cfg(debug_assertions)]
     println!("Database path: {}", db_path.display());
+
+    unsafe {
+        sqlite3_auto_extension(Some(std::mem::transmute(sqlite3_vec_init as *const ())));
+    }
 
     let conn = Connection::open(&db_path)?;
 
@@ -106,6 +112,22 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         )",
+        (),
+    )?;
+
+    // There are no support for foreign keys in sqlite-vec
+    // https://github.com/asg017/sqlite-vec/blob/a2dd24f27ec7e4a5743e58f5ab6835deea5db58d/site/features/vec0.md
+    conn.execute(
+        format!(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS windows_info_embeddings USING vec0(
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            description_embedding float[{}],
+            window_id INTEGER NOT NULL
+            -- FOREIGN KEY (window_id) REFERENCES windows(id)
+        )",
+            EMBEDDING_SIZE
+        )
+        .as_str(),
         (),
     )?;
 
@@ -280,7 +302,7 @@ pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
 
 /* Update the LLM summary for a given window ID
  */
-pub fn insert_llm_window_info(window: WindowInfoData) -> Result<i64, DataError> {
+pub fn insert_llm_window_info(window: WindowInfoData) -> Result<(), DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -309,7 +331,13 @@ pub fn insert_llm_window_info(window: WindowInfoData) -> Result<i64, DataError> 
     )?;
 
     let id = conn.last_insert_rowid();
-    Ok(id)
+
+    conn.execute(
+        "INSERT INTO windows_info_embeddings (window_id, description_embedding)
+        VALUES (?1, ?2)",
+        rusqlite::params![id, &window.description_embedding.as_bytes()],
+    )?;
+    Ok(())
 }
 
 /* Delete all rows created before time seconds
@@ -329,10 +357,10 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
     #[cfg(debug_assertions)]
     println!("Deleting windows info older than {}", date_time);
 
-    conn.execute(
-        "DELETE FROM windows_info WHERE created_at < ?",
-        rusqlite::params![date_time_str],
-    )?;
+    let mut stmt = conn.prepare("DELETE FROM windows_info WHERE created_at < ?1 RETURNING id")?;
+    let deleted_window_ids: Vec<i64> = stmt
+        .query_map(rusqlite::params![date_time_str], |row| row.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
 
     conn.execute(
         "DELETE FROM app_transitions WHERE created_at < ?",
@@ -344,6 +372,18 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
         "DELETE FROM apps WHERE created_at < ?",
         rusqlite::params![date_time_str],
     )?;
+
+    // Only proceed if there are IDs to delete
+    if !deleted_window_ids.is_empty() {
+        println!("Deleting a total of {} ids", deleted_window_ids.len());
+
+        let placeholders = vec!["?"; deleted_window_ids.len()].join(",");
+        let sql = format!(
+            "DELETE FROM windows_info_embeddings WHERE window_id IN ({})",
+            placeholders
+        );
+        conn.execute(&sql, rusqlite::params_from_iter(&deleted_window_ids))?;
+    }
 
     Ok(())
 }
@@ -368,9 +408,11 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
             llm_keywords,
             llm_category,
             a.focus_time,
-            wi.created_at
+            wi.created_at,
+            wie.description_embedding
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
+         LEFT JOIN windows_info_embeddings wie ON wi.id = wie.window_id
          WHERE app_pid = ?
          ORDER BY wi.created_at DESC
          LIMIT ?",
@@ -384,6 +426,11 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
             .as_ref()
             .and_then(|data| crate::utils::decompress_string(data).ok())
             .unwrap_or("".to_string());
+        let description_embedding_raw: Vec<_> = row.get(9)?;
+        let description_embedding = description_embedding_raw
+            .iter()
+            .map(|&e| e as f32)
+            .collect();
         Ok(WindowInfoData {
             title: row.get(0)?,
             process_name: row.get(1)?,
@@ -394,6 +441,7 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
             llm_category: row.get(6)?,
             focus_time: row.get(7)?,
             created_at,
+            description_embedding,
         })
     })?;
 
@@ -536,9 +584,11 @@ pub fn get_window_info_near_time(
             llm_keywords,
             llm_category,
             a.focus_time,
-            wi.created_at
+            wi.created_at,
+            wie.description_embedding
          FROM windows_info wi
          JOIN apps a ON wi.app_pid = a.pid
+         LEFT JOIN windows_info_embeddings wie ON wi.id = wie.window_id
          WHERE app_pid = ?1
          AND wi.created_at BETWEEN ?2 AND ?3
          ORDER BY wi.created_at DESC
@@ -558,6 +608,12 @@ pub fn get_window_info_near_time(
                 .as_ref()
                 .and_then(|data| crate::utils::decompress_string(data).ok())
                 .unwrap_or("".to_string());
+            let description_embedding_raw: Vec<_> = row.get(9)?;
+            let description_embedding = description_embedding_raw
+                .iter()
+                .map(|&e| e as f32)
+                .collect();
+
             Ok(WindowInfoData {
                 title: row.get(0)?,
                 process_name: row.get(1)?,
@@ -568,6 +624,7 @@ pub fn get_window_info_near_time(
                 llm_category: row.get(6)?,
                 focus_time: row.get(7)?,
                 created_at,
+                description_embedding,
             })
         })
         .map_err(|e| format!("Window info query error: {}", e))?;

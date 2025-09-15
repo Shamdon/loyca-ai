@@ -1,7 +1,30 @@
 pub mod service;
 
 use service::{EmbeddingManager, EmbeddingRequest, EmbeddingServiceInfo};
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+async fn _create_embedding(
+    manager: &EmbeddingManager,
+    text: String,
+    normalize: Option<bool>,
+) -> Result<Vec<f32>, String> {
+    let request = EmbeddingRequest { text, normalize };
+    let response = manager
+        .create_embedding(request)
+        .await
+        .map_err(|e| format!("Failed to create embedding: {}", e))?;
+    Ok(response.embeddings)
+}
+
+/// INTERNAL: A helper for calling the embedding logic directly from the backend.
+pub async fn create_embedding_internal(
+    app_handle: &AppHandle,
+    text: String,
+    normalize: bool,
+) -> Result<Vec<f32>, String> {
+    let manager = app_handle.state::<EmbeddingManager>();
+    _create_embedding(&manager, text, Some(normalize)).await
+}
 
 #[tauri::command]
 pub async fn init_embedding_service(
@@ -30,14 +53,8 @@ pub async fn create_embedding(
     normalize: Option<bool>,
     manager: tauri::State<'_, EmbeddingManager>,
 ) -> Result<Vec<f32>, String> {
-    let request = EmbeddingRequest { text, normalize };
-
-    let response = manager
-        .create_embedding(request)
-        .await
-        .map_err(|e| format!("Failed to create embedding: {}", e))?;
-
-    Ok(response.embeddings)
+    // Now just a thin wrapper around the core logic
+    _create_embedding(&manager, text, normalize).await
 }
 
 #[tauri::command]
