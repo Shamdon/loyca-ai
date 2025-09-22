@@ -35,3 +35,20 @@ export interface UserIntentionHistory {
   llm_keywords?: string;
   created_at: string;
 }
+
+export interface EmbeddingServiceInfo {
+  model_id: string;
+  revision: string;
+  device: string;
+  is_ready: boolean;
+}
+
+export interface EmbeddingRequest {
+  text: string;
+  normalize?: boolean;
+}
+
+export interface EmbeddingResponse {
+  embeddings: number[];
+  dimension: number;
+}

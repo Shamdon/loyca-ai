@@ -7,29 +7,45 @@
     import { Switch } from "$lib/components/ui/switch";
     import { Progress } from "$lib/components/ui/progress";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
-    import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
-    // import { featureExtractor } from "$lib/services/featureExtraction";
+    // import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
+    import { onMount } from "svelte";
+    import { listen } from "@tauri-apps/api/event";
+    import type { EmbeddingServiceInfo } from "$lib/types";
+    import { invoke } from "@tauri-apps/api/core";
 
     let zeroShotReady = $state(false);
     let zeroShotProgress = $state(0);
 
-    // let featureExtractorReady = $state(false);
-    // let featureExtractorProgress = $state(0);
+    let featureExtractorProgress = $state(0);
+    let featureExtractorInfo = $state<EmbeddingServiceInfo>({
+        model_id: "Unknown",
+        revision: "Unknown",
+        is_ready: false,
+        device: "CPU",
+    });
 
-    // Function to check service readiness periodically
-    function checkServiceReadiness() {
-        zeroShotReady = zeroShotClassifier.isWorkerReady();
-        zeroShotProgress = zeroShotClassifier.getProgress();
+    onMount(async () => {
+        invoke("init_embedding_service");
 
-        // featureExtractorReady = featureExtractor.isWorkerReady();
-        // featureExtractorProgress = featureExtractor.getProgress();
-    }
+        // Listen for embedding status updates
+        const unlistenEmbeddingStatus = await listen(
+            "embedding-status",
+            (event: { payload: number }) => {
+                const progress = event.payload;
+                featureExtractorProgress = progress;
+                if (progress === 100) {
+                    invoke<EmbeddingServiceInfo>("embedding_service_info").then(
+                        (info) => {
+                            featureExtractorInfo = info;
+                        },
+                    );
+                }
+            },
+        );
 
-    // Check readiness on component mount and periodically
-    $effect(() => {
-        checkServiceReadiness();
-        const interval = setInterval(checkServiceReadiness, 500);
-        return () => clearInterval(interval);
+        invoke<EmbeddingServiceInfo>("embedding_service_info").then((info) => {
+            featureExtractorInfo = info;
+        });
     });
 </script>
 
@@ -188,7 +204,7 @@
                 <Label>AI Services Status</Label>
 
                 <!-- Zero Shot Classifier Status -->
-                <div>
+                <!-- <div>
                     <div class="flex justify-between items-center">
                         <span class="text-sm font-medium"
                             >Zero Shot Classifier</span
@@ -224,15 +240,15 @@
                             />
                         </div>
                     {/if}
-                </div>
+                </div> -->
 
                 <!-- Feature Extractor Status -->
-                <!-- <div>
+                <div>
                     <div class="flex justify-between items-center">
                         <span class="text-sm font-medium"
                             >Feature Extractor</span
                         >
-                        {#if featureExtractorReady}
+                        {#if featureExtractorInfo.is_ready}
                             <div class="flex items-center gap-2">
                                 <div
                                     class="h-2 w-2 bg-green-500 rounded-full"
@@ -251,9 +267,9 @@
                             </div>
                         {/if}
                     </div>
-                    {#if featureExtractorReady}
+                    {#if featureExtractorInfo.is_ready}
                         <span class="text-xs text-muted-foreground">
-                            {featureExtractor.getCurrentModel()}
+                            {featureExtractorInfo?.model_id || "Unknown"}
                         </span>
                     {:else}
                         <div class="mt-2">
@@ -263,7 +279,7 @@
                             />
                         </div>
                     {/if}
-                </div> -->
+                </div>
             </div>
         </div></Card.Content
     >

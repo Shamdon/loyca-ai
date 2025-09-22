@@ -26,6 +26,7 @@ pub struct WindowInfoData {
     pub llm_category: String,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub description_embedding: Vec<f32>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -53,9 +54,10 @@ pub struct UserIntentionHistory {
     pub id: Option<i64>,
     pub llm_user_intention: String,
     pub llm_user_state: String,
-    pub llm_keywords: Option<String>,
+    pub llm_keywords: String,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
+    pub user_intention_embedding: Vec<f32>,
 }
 
 impl GlobalConfig {

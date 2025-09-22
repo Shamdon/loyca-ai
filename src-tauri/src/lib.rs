@@ -1,9 +1,11 @@
+use embedding::service::EmbeddingManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use transformer_js::ClassificationManager;
 
 mod background_tasks;
 mod constants;
+mod embedding;
 mod llm;
 mod sql;
 mod transformer_js;
@@ -181,6 +183,7 @@ pub fn run() {
             Ok(())
         })
         .manage(ClassificationManager::new())
+        .manage(EmbeddingManager::new())
         .invoke_handler(tauri::generate_handler![
             create_avatar_window,
             create_main_window,
@@ -194,6 +197,12 @@ pub fn run() {
             llm::user_intention::analyze_user_intention_command,
             // Transformer.js (Handled by frontend)
             transformer_js::zero_shot_classification,
+            // Embedding service
+            embedding::init_embedding_service,
+            embedding::embedding_service_info,
+            embedding::create_embedding,
+            embedding::compute_text_similarity,
+            embedding::compute_embedding_similarity,
             // window_manager
             window_manager::get_active_window_info,
             // sql

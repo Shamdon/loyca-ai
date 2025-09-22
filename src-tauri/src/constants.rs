@@ -21,5 +21,14 @@ pub const WINDOW_LABELS: &[&str] = &[
     "other",
 ];
 
-pub const SIMILARITY_THRESHOLD: f64 = 0.8;
+// For image analysis
+pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
 pub const TIME_DIFFERENCE_THRESHOLD: f32 = 60.0;
+
+// For user intention
+pub const JACCARD_SIMILARITY_THRESHOLD: f64 = 0.7;
+
+// Embeddings HF
+pub const EMBEDDING_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
+pub const EMBEDDING_MODEL_REVISION: &str = "refs/pr/21";
+pub const EMBEDDING_SIZE: usize = 384;
