@@ -1,5 +1,5 @@
 use crate::constants::{
-    EMBEDDING_SIZE, SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
+    EMBEDDING_SIZE, IMAGE_SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
 };
 use crate::embedding::create_embedding_internal;
 use crate::sql::sql_types::WindowInfoData;
@@ -136,7 +136,7 @@ For classification, choose the MOST APPROPRIATE category from these options:
 - file manager: File explorers, directory browsing
 - music streaming: Spotify, Apple Music, audio streaming
 - video streaming: YouTube, Netflix, video content
-- social media: Twitter, Facebook, Instagram, LinkedIn
+- social media: Twitter, Facebook, Instagram, LinkedIn, Reddit
 - online shopping: E-commerce, shopping websites
 - research/browsing: Web browsing, reading articles, StackOverflow, documentation
 - game: Gaming applications
@@ -268,7 +268,7 @@ async fn analyze_image(
             )
             .unwrap_or(0.0);
 
-            if similarity > SIMILARITY_THRESHOLD {
+            if similarity > IMAGE_SIMILARITY_THRESHOLD {
                 let time_difference =
                     (window_info.created_at - latest_window_info.created_at).as_seconds_f32();
 
@@ -277,7 +277,7 @@ async fn analyze_image(
                     return Err(format!(
                         "Avoiding reprocessing (similarity: {:.2} > {:.2}, time {:.1} > {:.1} seconds)",
                         similarity,
-                        SIMILARITY_THRESHOLD,
+                        IMAGE_SIMILARITY_THRESHOLD,
                         time_difference,
                         TIME_DIFFERENCE_THRESHOLD
                     ));

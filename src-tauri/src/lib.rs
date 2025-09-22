@@ -179,7 +179,7 @@ pub fn run() {
                 eprintln!("Failed to initialize database: {}", e);
                 std::process::exit(1);
             }
-            sql::delete_windows_info_older_than(0).ok(); // Clear all info older than 1 hour
+            sql::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
             Ok(())
         })
         .manage(ClassificationManager::new())
