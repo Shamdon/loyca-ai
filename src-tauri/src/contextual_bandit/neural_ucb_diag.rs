@@ -247,8 +247,8 @@ impl NeuralUCBDiag {
                 cnt += 1;
 
                 // Early stopping condition
-                if cnt >= 1000 {
-                    return Ok(total_loss / 1000.0);
+                if cnt >= 100 {
+                    return Ok(total_loss / 100.0);
                 }
             }
 
@@ -264,6 +264,7 @@ impl NeuralUCBDiag {
 mod tests {
     use super::*;
     use candle_core::Device;
+    use rand::Rng;
     use rand_distr::{Distribution, Normal};
 
     const DUMMY_DIM: usize = 4;
@@ -271,6 +272,163 @@ mod tests {
     const DUMMY_HIDDEN: usize = 8;
     const DUMMY_LAMBDA: f32 = 0.5;
     const DUMMY_NU: f32 = 0.5;
+
+    /// Test 6: Database-like scenario with synthetic contextual data
+    #[test]
+    fn test_database_like_scenario() -> Result<()> {
+        // Setup constants similar to real database scenario
+        const EMBEDDING_SIZE: usize = 128; // Simulated embedding size
+        const USER_STATES: usize = 7;
+        const APP_CATEGORIES: usize = 20;
+        const OTHER_FEATURES: usize = 4; // focus_time, hour, day, similarity
+        const FEATURE_DIM: usize =
+            EMBEDDING_SIZE * 2 + USER_STATES + APP_CATEGORIES + OTHER_FEATURES;
+        const HIDDEN_SIZE: usize = 128;
+
+        println!("\n--- Starting Database-like Scenario Test ---");
+
+        let device = Device::Cpu;
+        let mut agent = NeuralUCBDiag::new(FEATURE_DIM, 0.01, 0.1, HIDDEN_SIZE, &device)?;
+        let mut rng = rand::rng();
+        let normal_dist = Normal::new(0.0, 0.1).unwrap();
+
+        // Simulate user states and their assistance preferences
+        let user_states = vec![
+            ("flowing", 0.2),    // Low assistance preference
+            ("struggling", 0.8), // High assistance preference
+            ("idle", 0.6),       // Medium assistance preference
+            ("focused", 0.25),   // Low assistance preference
+            ("learning", 0.65),  // Medium-high assistance preference
+        ];
+
+        let mut total_reward = 0.0;
+        let mut decisions_count = vec![0, 0]; // [no_assist, assist]
+        const NUM_ROUNDS: usize = 100;
+
+        println!(
+            "{:^7}|{:^12}|{:^10}|{:^10}|{:^10}",
+            "Round", "State", "Action", "Reward", "Avg"
+        );
+        println!("{}", "-".repeat(55));
+
+        for round in 0..NUM_ROUNDS {
+            // Randomly select a user state
+            let (state_name, assist_preference) = user_states.choose(&mut rng).unwrap();
+
+            // Generate synthetic context features
+            let mut features = Vec::with_capacity(FEATURE_DIM);
+
+            // Add simulated embeddings
+            for _ in 0..(EMBEDDING_SIZE * 2) {
+                features.push(normal_dist.sample(&mut rng) as f32);
+            }
+
+            // Add one-hot encoded user state
+            let state_idx = match *state_name {
+                "flowing" => 0,
+                "struggling" => 1,
+                "idle" => 2,
+                "focused" => 3,
+                "learning" => 4,
+                _ => 5,
+            };
+            for i in 0..USER_STATES {
+                features.push(if i == state_idx { 1.0 } else { 0.0 });
+            }
+
+            // Add one-hot encoded category (random)
+            let category_idx = rng.random_range(0..APP_CATEGORIES);
+            for i in 0..APP_CATEGORIES {
+                features.push(if i == category_idx { 1.0 } else { 0.0 });
+            }
+
+            // Add other features
+            features.push(rng.random::<f32>()); // Normalized focus time
+            features.push(rng.random::<f32>()); // Hour of day
+            features.push(rng.random::<f32>()); // Day of week
+            features.push(rng.random::<f32>()); // Keywords similarity
+
+            // Create contexts for both arms
+            let context = Tensor::from_vec(features.clone(), (1, FEATURE_DIM), &device)?;
+            let contexts_for_agent = Tensor::cat(&[&context, &context], 0)?;
+
+            // Agent makes decision
+            let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
+            decisions_count[chosen_arm] += 1;
+
+            // Simulate reward based on user state and action
+            let reward = if chosen_arm == 0 {
+                // No assist action
+                if *assist_preference < 0.3 {
+                    0.5 // Good choice for low-preference states
+                } else if *assist_preference > 0.7 {
+                    -0.3 // Missed opportunity for high-preference states
+                } else {
+                    0.0 // Neutral
+                }
+            } else {
+                // Assist action
+                let accepted = rng.random::<f32>() < *assist_preference;
+                if accepted {
+                    1.0 * assist_preference // Scaled positive reward
+                } else {
+                    -0.5 * (1.0 - assist_preference) // Scaled negative reward
+                }
+            };
+
+            total_reward += reward;
+
+            // Train the agent
+            let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
+            agent.train_batch(&training_context, reward)?;
+
+            // Print progress
+            if round % 20 == 0 || round == NUM_ROUNDS - 1 {
+                let action_str = if chosen_arm == 0 {
+                    "NoAssist"
+                } else {
+                    "Assist"
+                };
+                let avg_reward = total_reward / (round + 1) as f32;
+                println!(
+                    "| {:<5} | {:<10} | {:<8} | {:>8.2} | {:>8.3}",
+                    round + 1,
+                    state_name,
+                    action_str,
+                    reward,
+                    avg_reward
+                );
+            }
+        }
+
+        println!("{}", "-".repeat(55));
+
+        // Calculate final statistics
+        let avg_reward = total_reward / NUM_ROUNDS as f32;
+        let assist_rate = decisions_count[1] as f32 / NUM_ROUNDS as f32;
+
+        println!("\n=== Final Statistics ===");
+        println!("Average Reward: {:.3}", avg_reward);
+        println!("Assist Rate: {:.1}%", assist_rate * 100.0);
+        println!(
+            "Decision Distribution: NoAssist={}, Assist={}",
+            decisions_count[0], decisions_count[1]
+        );
+
+        // Assertions
+        assert!(
+            avg_reward > -0.1,
+            "Average reward {} is too low",
+            avg_reward
+        );
+        assert!(
+            assist_rate > 0.2 && assist_rate < 0.8,
+            "Assist rate {} is outside reasonable range",
+            assist_rate
+        );
+
+        Ok(())
+    }
 
     /// Test 1: Verify that the agent is initialized correctly.
     #[test]
