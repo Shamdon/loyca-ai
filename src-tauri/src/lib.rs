@@ -5,6 +5,7 @@ use transformer_js::ClassificationManager;
 
 mod background_tasks;
 mod constants;
+mod contextual_bandit;
 mod embedding;
 mod llm;
 mod sql;

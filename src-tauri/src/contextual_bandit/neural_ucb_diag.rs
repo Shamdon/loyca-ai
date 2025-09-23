@@ -1,0 +1,584 @@
+use anyhow::Result;
+use candle_core::{DType, Device, Tensor};
+use candle_nn::{AdamW, Linear, Module, Optimizer, VarBuilder, VarMap};
+use rand::prelude::IndexedRandom;
+use rand::seq::SliceRandom;
+
+// A simple 2-layer neural network with ReLU activation
+struct Network {
+    w1: Linear,
+    w2: Linear,
+}
+
+impl Network {
+    // Constructor to create the network layers from a VarBuilder
+    fn new(vb: VarBuilder, dim: usize, hidden_size: usize) -> Result<Self> {
+        let w1 = candle_nn::linear(dim, hidden_size, vb.pp("w1"))?;
+        let w2 = candle_nn::linear(hidden_size, 1, vb.pp("w2"))?;
+        Ok(Self { w1, w2 })
+    }
+
+    // Forward pass through the network
+    fn forward(&self, xs: &Tensor) -> Result<Tensor> {
+        // W_2 ReLU(W_1(x))
+        let xs = self.w1.forward(xs)?;
+        let xs = xs.relu()?;
+        Ok(self.w2.forward(&xs)?)
+    }
+}
+
+// Implements the bandit algorithm logic
+pub struct NeuralUCBDiag {
+    varmap: VarMap,
+    network: Network,
+    context_list: Vec<Tensor>,
+    reward_list: Vec<f32>,
+    lambda: f64,
+    nu: f64,
+    u: Tensor,
+    device: Device,
+}
+
+impl NeuralUCBDiag {
+    /// Creates a new `NeuralUCBDiag` agent.
+    pub fn new(
+        dim: usize,
+        lambda: f32,
+        nu: f32,
+        hidden_size: usize,
+        device: &Device,
+    ) -> Result<Self> {
+        let varmap = VarMap::new();
+        let vb = VarBuilder::from_varmap(&varmap, DType::F32, device);
+        let network = Network::new(vb, dim, hidden_size)?;
+
+        let total_param: usize = varmap.all_vars().iter().map(|v| v.elem_count()).sum();
+
+        // Initialize U as lambda * ones vector
+        let u = Tensor::ones(total_param, DType::F32, device)?.affine(lambda as f64, 0.0)?;
+
+        Ok(Self {
+            varmap,
+            network,
+            context_list: vec![],
+            reward_list: vec![],
+            lambda: lambda as f64,
+            nu: nu as f64,
+            u,
+            device: device.clone(),
+        })
+    }
+
+    /// Selects an arm based on the UCB principle.
+    pub fn select(&mut self, context: &Tensor) -> Result<(usize, f32, f32, f32)> {
+        // context has shape (arms, dim)
+        let mu = self.network.forward(context)?;
+        let num_arms = mu.dim(0)?;
+
+        let mut ucb_scores = Vec::with_capacity(num_arms);
+        let mut g_list = Vec::with_capacity(num_arms);
+
+        for i in 0..num_arms {
+            // Recompute forward pass for each arm to get proper gradients
+            let context_i = context.narrow(0, i, 1)?;
+            let fx = self.network.forward(&context_i)?;
+            let fx_squeezed = fx.squeeze(0)?.squeeze(0)?;
+            let fx_scalar = fx_squeezed.to_scalar::<f32>()?;
+
+            // Backward pass to compute gradients
+            let grads = fx.backward()?;
+
+            // Collect gradients and flatten them
+            let mut grad_vec = Vec::new();
+            for var in self.varmap.all_vars() {
+                if let Some(grad) = grads.get(&var) {
+                    let flat_grad = grad.flatten_all()?;
+                    grad_vec.push(flat_grad);
+                } else {
+                    // If no gradient, use zeros
+                    let zeros = Tensor::zeros_like(&var.as_tensor())?;
+                    let flat_grad = zeros.flatten_all()?;
+                    grad_vec.push(flat_grad);
+                }
+            }
+
+            let g = Tensor::cat(&grad_vec, 0)?;
+            g_list.push(g.clone());
+
+            // Compute UCB score: sigma2 = lambda * nu * g^2 / U
+            let g_squared = (&g * &g)?;
+            let sigma2 = g_squared
+                .broadcast_div(&self.u)?
+                .affine(self.lambda * self.nu, 0.0)?;
+            let sigma = sigma2.sum_all()?.sqrt()?;
+
+            let sigma_scalar = sigma.to_scalar::<f32>()?;
+            let score = fx_scalar + sigma_scalar;
+            ucb_scores.push(score);
+        }
+
+        // Select arm with highest UCB score
+        let chosen_arm = ucb_scores
+            .iter()
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+            .map(|(index, _)| index)
+            .unwrap();
+
+        // Update U: U += g * g
+        let g_chosen = &g_list[chosen_arm];
+        let g_squared = (g_chosen * g_chosen)?;
+        self.u = (&self.u + &g_squared)?;
+
+        // Calculate statistics for return
+        let g_norm = g_chosen.sqr()?.sum_all()?.sqrt()?.to_scalar::<f32>()?;
+
+        // Calculate average sigma and average reward
+        let mu_vec = mu.to_vec2::<f32>()?;
+        let ave_sigma = ucb_scores
+            .iter()
+            .enumerate()
+            .map(|(i, &score)| score - mu_vec[i][0])
+            .sum::<f32>()
+            / num_arms as f32;
+        let ave_rew = ucb_scores.iter().sum::<f32>() / num_arms as f32;
+
+        Ok((chosen_arm, g_norm, ave_sigma, ave_rew))
+    }
+
+    /// Trains the neural network using an efficient mini-batch update.
+    pub fn train_batch(&mut self, context: &Tensor, reward: f32) -> Result<f32> {
+        // Step 1: Store the new experience.
+        self.context_list.push(context.clone());
+        self.reward_list.push(reward);
+
+        // Optional: Keep the buffer from growing infinitely large in a real application.
+        // const MAX_BUFFER_SIZE: usize = 10000;
+        // if self.context_list.len() > MAX_BUFFER_SIZE {
+        //     self.context_list.remove(0);
+        //     self.reward_list.remove(0);
+        // }
+
+        // Step 2: Sample a mini-batch of experiences to train on.
+        const BATCH_SIZE: usize = 32;
+        const NUM_TRAIN_STEPS: usize = 10; // Number of gradient updates per call.
+
+        let data_len = self.context_list.len();
+        if data_len == 0 {
+            return Ok(0.0);
+        }
+
+        let mut optimizer = AdamW::new_lr(self.varmap.all_vars(), 0.01)?;
+        let mut rng = rand::rng();
+        let mut total_loss = 0.0;
+
+        // Step 3: Train for a fixed number of steps on the mini-batch.
+        for _ in 0..NUM_TRAIN_STEPS {
+            // Create a batch by randomly sampling indices.
+            let indices: Vec<usize> = (0..data_len).collect();
+            let chosen_indices = indices.choose_multiple(&mut rng, BATCH_SIZE.min(data_len));
+
+            let mut batch_loss = 0.0;
+            let mut samples_in_batch = 0;
+
+            for &idx in chosen_indices {
+                let c = &self.context_list[idx];
+                let r = self.reward_list[idx];
+
+                let pred = self.network.forward(c)?;
+                let r_tensor = Tensor::new(&[r], &self.device)?;
+                let loss = (pred.broadcast_sub(&r_tensor)?).sqr()?.sum_all()?;
+
+                let grads = loss.backward()?;
+                optimizer.step(&grads)?;
+
+                batch_loss += loss.to_scalar::<f32>()?;
+                samples_in_batch += 1;
+            }
+
+            if samples_in_batch > 0 {
+                total_loss += batch_loss / samples_in_batch as f32;
+            }
+        }
+
+        Ok(total_loss / NUM_TRAIN_STEPS as f32)
+    }
+
+    /// Trains the neural network using observed context and reward.
+    pub fn train(&mut self, context: &Tensor, reward: f32) -> Result<f32> {
+        // Store context and reward
+        self.context_list.push(context.clone());
+        self.reward_list.push(reward);
+
+        // Create optimizer with learning rate
+        let mut optimizer = AdamW::new_lr(self.varmap.all_vars(), 0.01)?;
+
+        let data_len = self.context_list.len();
+        let mut indices: Vec<usize> = (0..data_len).collect();
+        let mut rng = rand::rng();
+
+        let mut total_loss = 0.0;
+        let mut cnt = 0;
+
+        // Train until convergence or max iterations
+        loop {
+            indices.shuffle(&mut rng);
+            let mut batch_loss = 0.0;
+
+            for &idx in &indices {
+                let c = &self.context_list[idx];
+                let r = self.reward_list[idx];
+
+                // Forward pass
+                let pred = self.network.forward(c)?;
+
+                // Compute loss: (pred - reward)^2
+                let r_tensor = Tensor::new(&[r], &self.device)?;
+                let delta = pred.broadcast_sub(&r_tensor)?;
+                let loss = delta.sqr()?.sum_all()?;
+
+                // Backward pass
+                let grads = loss.backward()?;
+                optimizer.step(&grads)?;
+
+                let loss_val = loss.to_scalar::<f32>()?;
+                batch_loss += loss_val;
+                total_loss += loss_val;
+                cnt += 1;
+
+                // Early stopping condition
+                if cnt >= 1000 {
+                    return Ok(total_loss / 1000.0);
+                }
+            }
+
+            // Convergence check
+            if batch_loss / data_len as f32 <= 1e-3 {
+                return Ok(batch_loss / data_len as f32);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use candle_core::Device;
+    use rand_distr::{Distribution, Normal};
+
+    const DUMMY_DIM: usize = 4;
+    const DUMMY_ARMS: usize = 2;
+    const DUMMY_HIDDEN: usize = 8;
+    const DUMMY_LAMBDA: f32 = 0.5;
+    const DUMMY_NU: f32 = 0.5;
+
+    /// Test 1: Verify that the agent is initialized correctly.
+    #[test]
+    fn test_agent_creation() -> Result<()> {
+        let device = Device::Cpu;
+        let agent = NeuralUCBDiag::new(DUMMY_DIM, DUMMY_LAMBDA, DUMMY_NU, DUMMY_HIDDEN, &device)?;
+
+        // Check if hyperparameters are set
+        assert_eq!(agent.lambda, DUMMY_LAMBDA as f64);
+        assert_eq!(agent.nu, DUMMY_NU as f64);
+
+        // Check if history is empty
+        assert!(agent.context_list.is_empty());
+        assert!(agent.reward_list.is_empty());
+
+        // Check if the 'u' tensor (diagonal of Z) has the correct size
+        let total_params: usize = agent.varmap.all_vars().iter().map(|v| v.elem_count()).sum();
+        assert_eq!(agent.u.elem_count(), total_params);
+
+        Ok(())
+    }
+
+    /// Test 2: Verify that select() returns a valid arm and updates the 'u' tensor.
+    #[test]
+    fn test_select_and_update() -> Result<()> {
+        let device = Device::Cpu;
+        let mut agent =
+            NeuralUCBDiag::new(DUMMY_DIM, DUMMY_LAMBDA, DUMMY_NU, DUMMY_HIDDEN, &device)?;
+
+        let initial_u_sum = agent.u.sum_all()?.to_scalar::<f32>()?;
+
+        let context = Tensor::randn(0f32, 1f32, (DUMMY_ARMS, DUMMY_DIM), &device)?;
+        let (arm, _g_norm, _ave_sigma, _ave_rew) = agent.select(&context)?;
+
+        // Arm index must be valid
+        assert!(arm < DUMMY_ARMS);
+
+        let new_u_sum = agent.u.sum_all()?.to_scalar::<f32>()?;
+
+        // The 'u' tensor should have been updated, so its sum must have increased
+        assert!(new_u_sum > initial_u_sum);
+
+        Ok(())
+    }
+
+    /// Test 3: Verify that train() modifies the network's parameters.
+    #[test]
+    fn test_training_updates_weights() -> Result<()> {
+        let device = Device::Cpu;
+        let mut agent =
+            NeuralUCBDiag::new(DUMMY_DIM, DUMMY_LAMBDA, DUMMY_NU, DUMMY_HIDDEN, &device)?;
+
+        // Get the initial sum of all parameters
+        let initial_param_sum = agent
+            .varmap
+            .all_vars()
+            .iter()
+            .map(|v| v.as_tensor().sum_all().unwrap().to_scalar::<f32>().unwrap())
+            .sum::<f32>();
+
+        let context = Tensor::randn(0f32, 1f32, (1, DUMMY_DIM), &device)?;
+        let reward = 1.0;
+
+        // Run a training step
+        agent.train(&context, reward)?;
+
+        // Get the sum of all parameters after training
+        let new_param_sum = agent
+            .varmap
+            .all_vars()
+            .iter()
+            .map(|v| v.as_tensor().sum_all().unwrap().to_scalar::<f32>().unwrap())
+            .sum::<f32>();
+
+        // The parameters should have changed
+        let diff = (new_param_sum - initial_param_sum).abs();
+
+        assert!(diff > 1e-6, "Parameters did not change after training");
+
+        Ok(())
+    }
+
+    /// Test 4: A more realistic test simulating a learning environment.
+    /// This test verifies that the agent can learn a simple linear reward function
+    /// over multiple rounds and that its cumulative regret is minimized.
+    #[test]
+    fn test_agent_learns_to_reduce_regret() -> Result<()> {
+        // 1. --- SETUP ---
+        let device = Device::Cpu;
+        let dim = 4;
+        let arms = 5;
+        let hidden_size = 32;
+        let num_rounds = 100;
+        let mut agent = NeuralUCBDiag::new(dim, 0.1, 0.1, hidden_size, &device)?;
+
+        // 2. --- DEFINE GROUND TRUTH (The "correct" answer the agent must learn) ---
+        // The true reward function is linear: f(x) = x ⋅ w
+        let true_weights = Tensor::new(&[0.8f32, -0.5, 1.2, 0.2], &device)?.reshape((dim, 1))?;
+        let true_reward_fn = |ctx: &Tensor| ctx.matmul(&true_weights);
+
+        // Add some noise to make it realistic
+        let mut rng = rand::rng();
+        let noise_dist = Normal::new(0.0, 0.01).unwrap();
+
+        let mut cumulative_regret = 0.0;
+
+        println!("\n--- Starting Learning Simulation (run with `cargo test -- --nocapture`) ---");
+        println!(
+            "{:^7}|{:^9}|{:^9}|{:^9}|{:^9}|{:^13}|{:^9}",
+            "Round", "Chosen", "Optimal", "Reward", "Regret", "Cum. Regret", "Loss"
+        );
+        println!("{}", "-".repeat(70));
+
+        // 3. --- SIMULATION LOOP ---
+        for t in 1..=num_rounds {
+            // a. Generate new contexts (choices) for this round
+            let contexts = Tensor::randn(0f32, 1f32, (arms, dim), &device)?;
+
+            // b. Find the optimal arm and its true reward (without noise)
+            let true_rewards_all_arms = true_reward_fn(&contexts)?;
+            let true_rewards_vec = true_rewards_all_arms.flatten_all()?.to_vec1::<f32>()?;
+            let (optimal_arm, &max_reward) = true_rewards_vec
+                .iter()
+                .enumerate()
+                .max_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap())
+                .unwrap();
+
+            // c. Agent selects an arm based on what it has learned so far
+            let (chosen_arm, _, _, _) = agent.select(&contexts)?;
+
+            // d. Get the reward for the chosen arm (true reward + noise)
+            let chosen_context = contexts.narrow(0, chosen_arm, 1)?;
+            let observed_reward_noiseless = true_rewards_vec[chosen_arm];
+            let noise = noise_dist.sample(&mut rng) as f32;
+            let observed_reward = observed_reward_noiseless + noise;
+
+            // e. Calculate the regret for this round
+            let regret = max_reward - observed_reward_noiseless;
+            cumulative_regret += regret;
+
+            // f. Train the agent on the new data point (context, reward)
+            let loss = agent.train(&chosen_context, observed_reward)?;
+
+            // g. Print progress to show the changes over time
+            if t % 10 == 0 || t == 1 || t == num_rounds {
+                println!(
+                    "| {:<5} | {:^7} | {:^7} | {:>8.2} | {:>8.2} | {:>12.2} | {:>8.4}",
+                    t, chosen_arm, optimal_arm, observed_reward, regret, cumulative_regret, loss
+                );
+            }
+        }
+        println!("{}", "-".repeat(70));
+        println!("Final Cumulative Regret: {:.2}", cumulative_regret);
+
+        // 4. --- ASSERTIONS (Verify that learning happened) ---
+        // A non-learning, random agent's regret would be much higher.
+        // We assert that our agent's regret is well below a loose upper bound.
+        let random_choice_regret_bound = num_rounds as f32 * 0.8;
+        assert!(
+            cumulative_regret < random_choice_regret_bound,
+            "Cumulative regret {} was not less than {}",
+            cumulative_regret,
+            random_choice_regret_bound
+        );
+
+        // Check if the network's final predictions are close to the true values.
+        let test_context = Tensor::randn(0f32, 1f32, (1, dim), &device)?;
+
+        // Squeeze the [1, 1] tensor down to a scalar before calling .to_scalar()
+        let predicted_reward = agent
+            .network
+            .forward(&test_context)?
+            .squeeze(1)?
+            .squeeze(0)?
+            .to_scalar::<f32>()?;
+
+        let true_reward = true_reward_fn(&test_context)?
+            .squeeze(1)?
+            .squeeze(0)?
+            .to_scalar::<f32>()?;
+
+        let prediction_error = (predicted_reward - true_reward).abs();
+        println!(
+            "Final prediction error on a random context: {:.4}",
+            prediction_error
+        );
+        assert!(
+            prediction_error < 0.5,
+            "Final prediction error {} was not less than 0.5",
+            prediction_error
+        );
+
+        Ok(())
+    }
+
+    /// Test 5: Simulates a high-dimensional, two-arm "Assist vs. NoAssist" scenario.
+    #[test]
+    fn test_assist_or_noassist_scenario() -> Result<()> {
+        // 1. --- SETUP ---
+        const ASSIST_DIM: usize = 200;
+        const HIDDEN_SIZE: usize = 128; // A larger hidden layer for a bigger input dim
+        const NUM_ROUNDS: usize = 200; // More rounds to learn the complex pattern
+        const NO_ASSIST_ARM: usize = 0;
+        const ASSIST_ARM: usize = 1;
+
+        let device = Device::Cpu;
+        let mut agent = NeuralUCBDiag::new(ASSIST_DIM, 0.01, 0.1, HIDDEN_SIZE, &device)?;
+
+        // 2. --- DEFINE GROUND TRUTH (Simulates the user's hidden preference) ---
+        // We create a "secret" set of weights. If context.dot(weights) > 0, the user
+        // will accept the assistance. The agent's goal is to learn this function.
+        let true_weights = Tensor::randn(0f32, 1.0, (ASSIST_DIM, 1), &device)?;
+        let should_accept_assist = |ctx: &Tensor| -> Result<bool> {
+            let preference_score = ctx
+                .matmul(&true_weights)?
+                .squeeze(1)? // Squeeze the tensor from [1, 1]
+                .squeeze(0)? // to a scalar before converting.
+                .to_scalar::<f32>()?;
+            Ok(preference_score > 0.0)
+        };
+
+        let mut cumulative_regret = 0.0;
+        let mut correct_decisions = 0;
+
+        println!("\n--- Starting Assist/NoAssist Simulation ---");
+        println!(
+            "{:^7}|{:^12}|{:^12}|{:^9}|{:^9}|{:^13}|{:^9}",
+            "Round", "Agent Choice", "Optimal", "Reward", "Regret", "Cum. Regret", "Accuracy"
+        );
+        println!("{}", "-".repeat(85));
+
+        // 3. --- SIMULATION LOOP ---
+        for t in 1..=NUM_ROUNDS {
+            // a. A single user context appears for this round.
+            let user_context = Tensor::randn(0.0f32, 1.0, (1, ASSIST_DIM), &device)?;
+
+            // b. To fit the model, we create a context for each arm.
+            // The "NoAssist" arm's outcome is context-independent, so we can use a zero vector.
+            // The "Assist" arm's outcome depends on the actual user context.
+            let zero_context = Tensor::zeros((1, ASSIST_DIM), DType::F32, &device)?;
+            let contexts_for_agent = Tensor::cat(&[&zero_context, &user_context], 0)?;
+
+            // c. Determine the optimal action and best possible reward for this round.
+            let user_would_accept = should_accept_assist(&user_context)?;
+            let (optimal_arm, optimal_reward) = if user_would_accept {
+                (ASSIST_ARM, 1.0) // Best to offer assist for a reward of 1.
+            } else {
+                (NO_ASSIST_ARM, 0.0) // Best to not offer, avoiding a rejection (reward 0).
+            };
+
+            // d. Agent selects an arm.
+            let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
+
+            // e. Calculate the observed reward based on the agent's choice.
+            let observed_reward = if chosen_arm == ASSIST_ARM {
+                if user_would_accept {
+                    1.0
+                } else {
+                    -1.0 // Reward is -1 if "Assist" is offered and rejected.
+                }
+            } else {
+                0.0 // Reward is 0 if "NoAssist" is chosen
+            };
+
+            // f. Calculate regret and track accuracy.
+            let regret = optimal_reward - observed_reward;
+            cumulative_regret += regret;
+            if chosen_arm == optimal_arm {
+                correct_decisions += 1;
+            }
+            let accuracy = correct_decisions as f32 / t as f32 * 100.0;
+
+            // g. Train the agent on the context and reward for the arm it chose.
+            let context_for_training = contexts_for_agent.narrow(0, chosen_arm, 1)?;
+            agent.train_batch(&context_for_training, observed_reward)?;
+            // if t % 5 == 0 {
+            //     agent.train(&context_for_training, observed_reward)?;
+            // }
+
+            // h. Print progress.
+            let choice_str = if chosen_arm == ASSIST_ARM {
+                "Assist"
+            } else {
+                "NoAssist"
+            };
+            let optimal_str = if optimal_arm == ASSIST_ARM {
+                "Assist"
+            } else {
+                "NoAssist"
+            };
+            println!(
+                "| {:<5} | {:^12} | {:^12} | {:>8.1} | {:>8.2} | {:>12.2} | {:>7.1}%",
+                t, choice_str, optimal_str, observed_reward, regret, cumulative_regret, accuracy
+            );
+        }
+        println!("{}", "-".repeat(85));
+
+        // 4. --- ASSERTIONS ---
+        let final_accuracy = correct_decisions as f32 / NUM_ROUNDS as f32;
+        println!("Final Accuracy: {:.2}%", final_accuracy * 100.0);
+
+        // The agent should be making the correct decision much more often than random chance (50%).
+        assert!(
+            final_accuracy > 0.70,
+            "Final accuracy {} was not > 70%",
+            final_accuracy
+        );
+
+        Ok(())
+    }
+}
