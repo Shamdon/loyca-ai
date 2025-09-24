@@ -79,16 +79,16 @@ async fn start_automatic_screenshots(
             match image_analysis::take_screenshot(app_handle_clone.clone(), "window".to_string())
                 .await
             {
-                Ok(window_info) => {
+                Ok(_window_info) => {
                     #[cfg(debug_assertions)]
                     println!(
                         "Debug: Automatic screenshot: {} - {} - {}",
-                        window_info.title, window_info.llm_category, window_info.llm_keywords
+                        _window_info.title, _window_info.llm_category, _window_info.llm_keywords
                     );
                 }
-                Err(e) => {
+                Err(_e) => {
                     #[cfg(debug_assertions)]
-                    eprintln!("Debug: Automatic screenshot failed: {}", e);
+                    eprintln!("Debug: Automatic screenshot failed: {}", _e);
                 }
             }
         }

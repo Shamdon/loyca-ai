@@ -1,5 +1,4 @@
 use crate::constants;
-use crate::contextual_bandit::utils;
 use anyhow::Result;
 use candle_core::{Device, Tensor};
 
