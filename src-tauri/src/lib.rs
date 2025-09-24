@@ -1,3 +1,4 @@
+use contextual_bandit::manager as cb_manager;
 use embedding::service::EmbeddingManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -181,6 +182,12 @@ pub fn run() {
                 std::process::exit(1);
             }
             sql::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
+
+            // Initialize bandit agent
+            if let Err(e) = contextual_bandit::manager::initialize_bandit_agent() {
+                eprintln!("Failed to initialize bandit agent: {}", e);
+            }
+
             Ok(())
         })
         .manage(ClassificationManager::new())
@@ -216,6 +223,8 @@ pub fn run() {
             background_tasks::stop_all_background_tasks,
             background_tasks::manage_background_tasks,
             background_tasks::get_background_tasks_status,
+            // contextual bandit
+            cb_manager::get_choosen_arm_from_user_intention_id,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

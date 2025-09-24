@@ -1,4 +1,6 @@
+use crate::contextual_bandit::manager;
 use crate::llm::{image_analysis, user_intention};
+
 use crate::sql;
 use once_cell::sync::Lazy;
 use std::sync::{Arc, Mutex};
@@ -40,6 +42,29 @@ async fn start_automatic_intention_analysis(
                         "Automatic analysis: {} - {}",
                         intention_data.llm_user_state, intention_data.llm_user_intention
                     );
+
+                    // Generate bandit context and determine chosen arm
+                    match manager::generate_bandit_context(&intention_data) {
+                        Ok(bandit_context) => {
+                            match manager::determine_chosen_arm(&bandit_context) {
+                                Ok(chosen_arm) => {
+                                    #[cfg(debug_assertions)]
+                                    println!(
+                                    "Bandit decision for user intention: {} (0=no_assist, 1=assist)",
+                                    chosen_arm
+                                );
+                                }
+                                Err(e) => {
+                                    #[cfg(debug_assertions)]
+                                    eprintln!("Failed to determine chosen arm: {}", e);
+                                }
+                            }
+                        }
+                        Err(e) => {
+                            #[cfg(debug_assertions)]
+                            eprintln!("Failed to generate bandit context: {}", e);
+                        }
+                    }
                 }
                 Err(e) => {
                     // Don't log every error as it's normal to have periods without transitions

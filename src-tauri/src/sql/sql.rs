@@ -704,3 +704,43 @@ pub fn get_recent_user_intentions(limit: u32) -> Result<Vec<UserIntentionHistory
 
     Ok(intentions)
 }
+
+/// Gets user intention by id
+pub fn get_user_intention_by_id(id: i64) -> Result<UserIntentionHistory, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            uih.id,
+            llm_user_intention,
+            llm_user_state,
+            llm_keywords,
+            uih.created_at,
+            uie.user_intention_embedding
+         FROM user_intention_history uih
+         LEFT JOIN user_intention_embeddings uie ON uih.id = uie.user_intention_id
+         WHERE uih.id = ?
+         LIMIT 1",
+    )?;
+
+    let intention = stmt.query_row([id], |row| {
+        let created_at_str: String = row.get(4)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let user_intention_embedding_raw: Vec<_> = row.get(5)?;
+        let user_intention_embedding = user_intention_embedding_raw
+            .iter()
+            .map(|&e| e as f32)
+            .collect();
+        Ok(UserIntentionHistory {
+            id: Some(row.get(0)?),
+            llm_user_intention: row.get(1)?,
+            llm_user_state: row.get(2)?,
+            llm_keywords: row.get(3)?,
+            created_at,
+            user_intention_embedding,
+        })
+    })?;
+
+    Ok(intention)
+}

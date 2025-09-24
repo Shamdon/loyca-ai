@@ -43,12 +43,12 @@ impl BanditContext {
             &self.user_state,
             constants::USER_STATES,
         ));
-        // Encode app category as one-hot (20 features)
+        // Encode app category as one-hot (17 features)
         features.extend(&Self::one_hot_encode(
             &self.app_category,
             constants::WINDOW_LABELS,
         ));
-        // Encode most frequent category as one-hot (20 features)
+        // Encode most frequent category as one-hot (17 features)
         features.extend(&Self::one_hot_encode(
             &self.most_frequent_category,
             constants::WINDOW_LABELS,

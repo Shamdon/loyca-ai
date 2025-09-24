@@ -1,0 +1,273 @@
+use crate::contextual_bandit::{context::BanditContext, neural_ucb_diag::NeuralUCBDiag};
+use crate::sql;
+use crate::sql::sql_types::UserIntentionHistory;
+use candle_core::Device;
+use chrono::{Datelike, Timelike, Utc};
+use once_cell::sync::Lazy;
+use std::sync::{Arc, Mutex};
+
+// Global bandit agent instance
+static BANDIT_AGENT: Lazy<Arc<Mutex<Option<NeuralUCBDiag>>>> =
+    Lazy::new(|| Arc::new(Mutex::new(None)));
+
+/// Initialize the Neural UCB bandit agent
+pub fn initialize_bandit_agent() -> Result<(), String> {
+    let device = Device::Cpu;
+
+    // Calculate feature dimension (with embedding)
+    let dummy_context = BanditContext {
+        user_state: "idle".to_string(),
+        app_category: "other".to_string(),
+        focus_time: 0,
+        cumulative_focus_time: 0,
+        duration_since_last: 0,
+        num_transitions: 0,
+        most_frequent_category: "other".to_string(),
+        jaccard_similarity: 0.0,
+        window_keywords: vec![],
+        user_keywords: vec![],
+        user_intention_embedding: vec![0.0; crate::constants::EMBEDDING_SIZE],
+        hour_of_day: 12,
+        day_of_week: 1,
+    };
+
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
+    let hidden_size = 128;
+    let lambda = 0.05;
+    let nu = 1.0;
+
+    let agent = NeuralUCBDiag::new(feature_dim, lambda, nu, hidden_size, &device)
+        .map_err(|e| format!("Failed to initialize NeuralUCBDiag agent: {}", e))?;
+
+    let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
+    *bandit_agent = Some(agent);
+
+    #[cfg(debug_assertions)]
+    println!(
+        "Initialized Neural UCB bandit agent with feature_dim={}",
+        feature_dim
+    );
+
+    Ok(())
+}
+
+/// Generate BanditContext from user intention and current system state
+pub fn generate_bandit_context(
+    user_intention: &UserIntentionHistory,
+) -> Result<BanditContext, String> {
+    // Get current app focus time and transitions
+    let current_app =
+        sql::get_currently_focused_app(None).unwrap_or_else(|_| sql::sql_types::AppData {
+            pid: 0,
+            process_name: "unknown".to_string(),
+            focus_time: 0,
+            cumulative_focus_time: 0,
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+            llm_summary: None,
+        });
+
+    // Get transitions in last hour to calculate num_transitions
+    let one_hour_ago = user_intention.created_at - chrono::Duration::hours(1);
+    let transitions = sql::get_transitions_in_time_window(one_hour_ago, user_intention.created_at)
+        .unwrap_or_default();
+    let num_transitions = transitions.len() as u32;
+
+    // Get most recent window info for app category
+    let app_category = if current_app.pid > 0 {
+        sql::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
+            .map(|w| w.llm_category)
+            .unwrap_or_else(|_| "other".to_string())
+    } else {
+        "other".to_string()
+    };
+
+    // Calculate most frequent category from recent transitions
+    let mut category_counts = std::collections::HashMap::new();
+    for transition in &transitions {
+        if let Ok(window_info) =
+            sql::get_window_info_near_time(transition.from_pid, transition.created_at, 5)
+        {
+            *category_counts.entry(window_info.llm_category).or_insert(0) += 1;
+        }
+    }
+    let most_frequent_category = category_counts
+        .into_iter()
+        .max_by_key(|(_, count)| *count)
+        .map(|(cat, _)| cat)
+        .unwrap_or_else(|| app_category.clone());
+
+    // Calculate cumulative focus time (approximate as current focus time for now)
+    let cumulative_focus_time = current_app.cumulative_focus_time as i64;
+
+    // Calculate duration since last transition
+    let duration_since_last = transitions
+        .last()
+        .map(|t| (user_intention.created_at.timestamp() - t.created_at.timestamp()) as i64)
+        .unwrap_or(0);
+
+    // Calculate Jaccard similarity with previous keywords
+    let jaccard_similarity = if let Ok(recent_intentions) = sql::get_recent_user_intentions(1) {
+        if let Some(prev_intention) = recent_intentions.first() {
+            let current_keywords: std::collections::HashSet<String> = user_intention
+                .llm_keywords
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .collect();
+            let prev_keywords: std::collections::HashSet<String> = prev_intention
+                .llm_keywords
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .collect();
+
+            let intersection = current_keywords.intersection(&prev_keywords).count();
+            let union = current_keywords.union(&prev_keywords).count();
+
+            if union > 0 {
+                intersection as f32 / union as f32
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
+
+    // Extract keywords
+    let user_keywords: Vec<String> = user_intention
+        .llm_keywords
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    // Get window keywords (approximate from current window if available)
+    let window_keywords = if current_app.pid > 0 {
+        sql::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
+            .map(|w| {
+                w.llm_keywords
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .collect()
+            })
+            .unwrap_or_default()
+    } else {
+        vec![]
+    };
+
+    Ok(BanditContext {
+        user_state: user_intention.llm_user_state.clone(),
+        app_category,
+        focus_time: current_app.focus_time as i64,
+        cumulative_focus_time,
+        duration_since_last,
+        num_transitions,
+        most_frequent_category,
+        jaccard_similarity,
+        window_keywords,
+        user_keywords,
+        user_intention_embedding: user_intention.user_intention_embedding.clone(),
+        hour_of_day: user_intention.created_at.hour(),
+        day_of_week: user_intention.created_at.weekday().num_days_from_monday(),
+    })
+}
+
+/// Determine the chosen arm using the bandit agent
+pub fn determine_chosen_arm(context: &BanditContext) -> Result<usize, String> {
+    let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
+
+    if let Some(ref mut agent) = bandit_agent.as_mut() {
+        let device = Device::Cpu;
+        let feature_dim = context.feature_dim(true);
+
+        // Prepare context tensor for both arms (0: no assist, 1: assist)
+        let context_tensor = context
+            .to_tensor(&device, true)
+            .map_err(|e| format!("Failed to create context tensor: {}", e))?;
+        let zero_context =
+            candle_core::Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)
+                .map_err(|e| format!("Failed to create zero context tensor: {}", e))?;
+        let contexts_for_agent = candle_core::Tensor::cat(&[&zero_context, &context_tensor], 0)
+            .map_err(|e| format!("Failed to concatenate context tensors: {}", e))?;
+
+        // Get agent's decision
+        let (chosen_arm, _, _, _) = agent
+            .select(&contexts_for_agent)
+            .map_err(|e| format!("Failed to select arm: {}", e))?;
+
+        #[cfg(debug_assertions)]
+        println!(
+            "Bandit agent chose arm: {} (0=no_assist, 1=assist)",
+            chosen_arm
+        );
+
+        Ok(chosen_arm)
+    } else {
+        Err("Bandit agent not initialized".to_string())
+    }
+}
+
+/// Train the bandit agent with reward feedback (to be called later when we have user feedback)
+pub fn train_bandit_agent(
+    context: &BanditContext,
+    chosen_arm: usize,
+    accepted: bool,
+) -> Result<(), String> {
+    let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
+
+    if let Some(ref mut agent) = bandit_agent.as_mut() {
+        let device = Device::Cpu;
+        let feature_dim = context.feature_dim(true);
+
+        // Prepare context tensor for the chosen arm
+        let context_tensor = context
+            .to_tensor(&device, true)
+            .map_err(|e| format!("Failed to create context tensor: {}", e))?;
+        let zero_context =
+            candle_core::Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)
+                .map_err(|e| format!("Failed to create zero context tensor: {}", e))?;
+        let contexts_for_agent = candle_core::Tensor::cat(&[&zero_context, &context_tensor], 0)
+            .map_err(|e| format!("Failed to concatenate context tensors: {}", e))?;
+
+        let reward = context.compute_reward(chosen_arm, accepted);
+
+        let training_context = contexts_for_agent
+            .narrow(0, chosen_arm, 1)
+            .map_err(|e| format!("Failed to narrow context tensor: {}", e))?;
+        agent
+            .train(&training_context, reward)
+            .map_err(|e| format!("Failed to train bandit agent: {}", e))?;
+
+        #[cfg(debug_assertions)]
+        println!(
+            "Trained bandit agent with reward: {} for arm: {}",
+            reward, chosen_arm
+        );
+
+        Ok(())
+    } else {
+        Err("Bandit agent not initialized".to_string())
+    }
+}
+
+#[tauri::command]
+pub fn get_choosen_arm_from_user_intention_id(user_intention_id: i64) -> Result<usize, String> {
+    let user_intention = sql::get_user_intention_by_id(user_intention_id).unwrap();
+    match generate_bandit_context(&user_intention) {
+        Ok(bandit_context) => match determine_chosen_arm(&bandit_context) {
+            Ok(chosen_arm) => Ok(chosen_arm),
+            Err(e) => {
+                #[cfg(debug_assertions)]
+                eprintln!("Failed to determine chosen arm: {}", e);
+                Err(e)
+            }
+        },
+        Err(e) => {
+            #[cfg(debug_assertions)]
+            eprintln!("Failed to generate bandit context: {}", e);
+            Err(e)
+        }
+    }
+}
