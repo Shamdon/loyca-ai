@@ -9,6 +9,7 @@ mod constants;
 mod contextual_bandit;
 mod embedding;
 mod llm;
+mod notifications;
 mod sql;
 mod transformer_js;
 mod types;
@@ -225,6 +226,10 @@ pub fn run() {
             background_tasks::get_background_tasks_status,
             // contextual bandit
             cb_manager::get_choosen_arm_from_user_intention_id,
+            // notifications
+            notifications::start_notification_service,
+            notifications::stop_notification_service,
+            notifications::handle_notification_response,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

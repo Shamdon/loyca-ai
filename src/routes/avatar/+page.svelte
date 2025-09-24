@@ -5,6 +5,7 @@
     import { MessageProcessor } from "$lib/utils/messageProcessor";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
+    import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
     import { Settings } from "lucide-svelte";
     import { fade } from "svelte/transition";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
@@ -20,6 +21,13 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
+    let currentNotification = $state<{
+        id: string;
+        title: string;
+        message: string;
+        timestamp: number;
+        notification_type: string;
+    } | null>(null);
 
     // --- Constants ---
     const AVATAR_SIZE = 80;
@@ -137,6 +145,52 @@
         }
     }
 
+    const handleNotificationAccept = async (id: string) => {
+        try {
+            await invoke("handle_notification_response", {
+                response: {
+                    id,
+                    action: "accept",
+                    timestamp: Date.now(),
+                },
+            });
+            toggleMessage();
+        } catch (err) {
+            console.error("Failed to handle notification accept:", err);
+        }
+        currentNotification = null;
+    };
+
+    const handleNotificationReject = async (id: string) => {
+        try {
+            await invoke("handle_notification_response", {
+                response: {
+                    id,
+                    action: "reject",
+                    timestamp: Date.now(),
+                },
+            });
+        } catch (err) {
+            console.error("Failed to handle notification reject:", err);
+        }
+        currentNotification = null;
+    };
+
+    const handleNotificationOmit = async (id: string) => {
+        try {
+            await invoke("handle_notification_response", {
+                response: {
+                    id,
+                    action: "omit",
+                    timestamp: Date.now(),
+                },
+            });
+        } catch (err) {
+            console.error("Failed to handle notification omit:", err);
+        }
+        currentNotification = null;
+    };
+
     onMount(async () => {
         // Initialize the zero-shot classification worker for this window
         await zeroShotClassifier.initWorker();
@@ -184,6 +238,23 @@
 
             await invoke("zero_shot_classification", { id, result });
         });
+
+        const unlistenNotification = await listen<{
+            id: string;
+            title: string;
+            message: string;
+            timestamp: number;
+            notification_type: string;
+        }>("notification", (event) => {
+            currentNotification = event.payload;
+        });
+
+        // Start notification service
+        try {
+            await invoke("start_notification_service");
+        } catch (err) {
+            console.error("Failed to start notification service:", err);
+        }
 
         const demoMessage = MessageProcessor.createDemoMessage();
         showMessage(demoMessage);
@@ -240,6 +311,14 @@
             <Settings class="w-4 h-4" />
         </button>
     {/if}
+
+    <!-- Notification Circle -->
+    <NotificationCircle
+        notification={currentNotification}
+        onAccept={handleNotificationAccept}
+        onReject={handleNotificationReject}
+        onOmit={handleNotificationOmit}
+    />
 
     {#if isMessageVisible}
         <SendMessage
