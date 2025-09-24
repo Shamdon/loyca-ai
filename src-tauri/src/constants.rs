@@ -21,6 +21,17 @@ pub const WINDOW_LABELS: &[&str] = &[
     "other",
 ];
 
+//// Possible user states
+pub const USER_STATES: &[&str] = &[
+    "flowing",
+    "struggling",
+    "idle",
+    "focused",
+    "learning",
+    "communicating",
+    "entertaining",
+];
+
 // For image analysis
 pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
 pub const TIME_DIFFERENCE_THRESHOLD: f32 = 60.0;
