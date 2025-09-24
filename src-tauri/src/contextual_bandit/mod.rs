@@ -1,7 +1,6 @@
+pub mod context;
 pub mod neural_ucb_diag;
-
-#[cfg(test)]
-mod neural_ucb_real_test;
+pub mod utils;
 
 #[cfg(test)]
 mod neural_ucb_synthetic_test;

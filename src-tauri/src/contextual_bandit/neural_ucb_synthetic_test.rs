@@ -1,154 +1,20 @@
-use crate::{constants, contextual_bandit::neural_ucb_diag::NeuralUCBDiag};
+use crate::{
+    constants,
+    contextual_bandit::{context::BanditContext, neural_ucb_diag::NeuralUCBDiag, utils},
+};
+
 use anyhow::Result;
 use candle_core::{Device, Tensor};
 use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
 use rand::prelude::*;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
-/// Statistics for tracking test performance
-#[derive(Debug, Clone)]
-struct TestStats {
-    rewards: Vec<f32>,
-    regrets: Vec<f32>,
-    actions: Vec<usize>,
-    acceptance_rates: Vec<f32>,
-    convergence_window: usize,
-}
-
-impl TestStats {
-    fn new() -> Self {
-        Self {
-            rewards: Vec::new(),
-            regrets: Vec::new(),
-            actions: Vec::new(),
-            acceptance_rates: Vec::new(),
-            convergence_window: 50,
-        }
-    }
-
-    fn add_observation(&mut self, reward: f32, regret: f32, action: usize, accepted: bool) {
-        self.rewards.push(reward);
-        self.regrets.push(regret);
-        self.actions.push(action);
-        self.acceptance_rates.push(if accepted { 1.0 } else { 0.0 });
-    }
-
-    fn mean_reward(&self) -> f32 {
-        if self.rewards.is_empty() {
-            0.0
-        } else {
-            self.rewards.iter().sum::<f32>() / self.rewards.len() as f32
-        }
-    }
-
-    fn mean_regret(&self) -> f32 {
-        if self.regrets.is_empty() {
-            0.0
-        } else {
-            self.regrets.iter().sum::<f32>() / self.regrets.len() as f32
-        }
-    }
-
-    fn std_deviation(&self, values: &[f32]) -> f32 {
-        if values.len() < 2 {
-            return 0.0;
-        }
-        let mean = values.iter().sum::<f32>() / values.len() as f32;
-        let variance =
-            values.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (values.len() - 1) as f32;
-        variance.sqrt()
-    }
-
-    fn confidence_interval(&self, values: &[f32], confidence: f32) -> (f32, f32) {
-        if values.is_empty() {
-            return (0.0, 0.0);
-        }
-        let mean = values.iter().sum::<f32>() / values.len() as f32;
-        let std_dev = self.std_deviation(values);
-        let z_score = if confidence == 0.95 { 1.96 } else { 1.645 }; // 95% or 90%
-        let margin = z_score * std_dev / (values.len() as f32).sqrt();
-        (mean - margin, mean + margin)
-    }
-
-    fn assist_rate(&self) -> f32 {
-        if self.actions.is_empty() {
-            0.0
-        } else {
-            self.actions.iter().filter(|&&a| a == 1).count() as f32 / self.actions.len() as f32
-        }
-    }
-
-    fn recent_performance(&self, window: usize) -> (f32, f32) {
-        let start_idx = self.rewards.len().saturating_sub(window);
-        let recent_rewards = &self.rewards[start_idx..];
-        let recent_regrets = &self.regrets[start_idx..];
-
-        let avg_reward = if recent_rewards.is_empty() {
-            0.0
-        } else {
-            recent_rewards.iter().sum::<f32>() / recent_rewards.len() as f32
-        };
-        let avg_regret = if recent_regrets.is_empty() {
-            0.0
-        } else {
-            recent_regrets.iter().sum::<f32>() / recent_regrets.len() as f32
-        };
-
-        (avg_reward, avg_regret)
-    }
-
-    fn has_converged(&self) -> bool {
-        if self.rewards.len() < self.convergence_window * 2 {
-            return false;
-        }
-
-        let mid_point = self.rewards.len() - self.convergence_window;
-        let early_window = &self.rewards[mid_point - self.convergence_window..mid_point];
-        let recent_window = &self.rewards[mid_point..];
-
-        let early_mean = early_window.iter().sum::<f32>() / early_window.len() as f32;
-        let recent_mean = recent_window.iter().sum::<f32>() / recent_window.len() as f32;
-
-        // Consider converged if recent performance is within 5% of earlier performance
-        (recent_mean - early_mean).abs() < 0.05
-    }
-}
-
-/// Represents synthetic context data similar to what would be stored in the database
-#[derive(Clone)]
-struct SyntheticContext {
-    // User state from intention analysis
-    user_state: String,
-    // Current app category
-    app_category: String,
-    // Current app focus time in seconds
-    focus_time: i64,
-    // Cumulative focus time for current app in seconds
-    cumulative_focus_time: i64,
-    // Time since last app transition in seconds
-    duration_since_last: i64,
-    // Number of app transitions in the last hour
-    num_transitions: u32,
-    // Most frequent app category in recent session
-    most_frequent_category: String,
-    // Jaccard similarity with previous user keywords (0.0-1.0)
-    jaccard_similarity: f32,
-    // Window-specific keywords from LLM description of screenshot
-    window_keywords: Vec<String>,
-    // User-level keywords from intention analysis
-    user_keywords: Vec<String>,
-    // Time of day (0-23)
-    hour_of_day: u32,
-    // Day of week (0-6)
-    day_of_week: u32,
-}
-
-impl SyntheticContext {
+impl BanditContext {
     /// Generate a random synthetic context with realistic correlations
-    fn generate_random(
+    pub fn generate_random(
         rng: &mut impl Rng,
         timestamp: DateTime<Utc>,
-        previous_context: Option<&SyntheticContext>,
+        previous_context: Option<&BanditContext>,
         session_history: &[String], // Recent app categories
     ) -> Self {
         let states: Vec<&str> = constants::USER_STATES.to_vec();
@@ -245,17 +111,21 @@ impl SyntheticContext {
         };
 
         // Generate keywords based on app category and state
-        let window_keywords = generate_window_keywords(&app_category, &user_state, rng);
-        let user_keywords = generate_user_keywords(&user_state, &window_keywords, rng);
+        let window_keywords = utils::generate_window_keywords(&app_category, &user_state, rng);
+        let user_keywords = utils::generate_user_keywords(&user_state, &window_keywords, rng);
+
+        // Generate synthetic user intention embedding based on state and keywords
+        let user_intention_embedding =
+            utils::generate_synthetic_intention_embedding(&user_state, &user_keywords, rng);
 
         // Calculate Jaccard similarity with previous keywords
         let jaccard_similarity = if let Some(prev_ctx) = previous_context {
-            calculate_jaccard_similarity(&user_keywords, &prev_ctx.user_keywords)
+            utils::calculate_jaccard_similarity(&user_keywords, &prev_ctx.user_keywords)
         } else {
             0.0
         };
 
-        SyntheticContext {
+        BanditContext {
             user_state,
             app_category,
             focus_time,
@@ -266,285 +136,12 @@ impl SyntheticContext {
             jaccard_similarity,
             window_keywords,
             user_keywords,
+            user_intention_embedding,
             hour_of_day: timestamp.hour(),
             day_of_week: timestamp.weekday().num_days_from_monday(),
         }
     }
-
-    /// Convert to tensor representation with comprehensive features
-    fn to_tensor(&self, device: &Device) -> Result<Tensor> {
-        let mut features = Vec::new();
-
-        // Encode user state as one-hot (7 features)
-        let state_encoding = encode_user_state(&self.user_state);
-        features.extend(&state_encoding);
-
-        // Encode app category as one-hot (20 features)
-        let category_encoding = encode_app_category(&self.app_category);
-        features.extend(&category_encoding);
-
-        // Encode most frequent category as one-hot (20 features)
-        let freq_category_encoding = encode_app_category(&self.most_frequent_category);
-        features.extend(&freq_category_encoding);
-
-        // Normalize time-based features
-        let normalized_focus = ((self.focus_time as f32 + 1.0).ln() / 10.0).min(1.0);
-        features.push(normalized_focus);
-
-        let normalized_cumulative =
-            ((self.cumulative_focus_time as f32 + 1.0).ln() / 15.0).min(1.0);
-        features.push(normalized_cumulative);
-
-        let normalized_duration_since_last =
-            ((self.duration_since_last as f32 + 1.0).ln() / 8.0).min(1.0);
-        features.push(normalized_duration_since_last);
-
-        // Transition-based features
-        let normalized_transitions = (self.num_transitions as f32 / 50.0).min(1.0);
-        features.push(normalized_transitions);
-
-        // Jaccard similarity
-        features.push(self.jaccard_similarity);
-
-        // Keyword density features
-        let window_keyword_count = (self.window_keywords.len() as f32 / 10.0).min(1.0);
-        features.push(window_keyword_count);
-
-        let user_keyword_count = (self.user_keywords.len() as f32 / 10.0).min(1.0);
-        features.push(user_keyword_count);
-
-        // Time features
-        features.push(self.hour_of_day as f32 / 24.0);
-        features.push(self.day_of_week as f32 / 7.0);
-
-        // Category consistency feature (same as most frequent)
-        let category_consistency = if self.app_category == self.most_frequent_category {
-            1.0
-        } else {
-            0.0
-        };
-        features.push(category_consistency);
-
-        // Working hours feature
-        let is_working_hours = if self.hour_of_day >= 9 && self.hour_of_day <= 17 {
-            1.0
-        } else {
-            0.0
-        };
-        features.push(is_working_hours);
-
-        Ok(Tensor::from_vec(features, (1, self.feature_dim()), device)?)
-    }
-
-    fn feature_dim(&self) -> usize {
-        7 +    // user_state one-hot
-        20 +   // app_category one-hot
-        20 +   // most_frequent_category one-hot
-        7 +    // normalized time features (focus, cumulative, duration_since_last, transitions, jaccard, window_kw_count, user_kw_count)
-        4 // time and context features (hour, day, category_consistency, working_hours)
-    }
 }
-
-fn encode_user_state(state: &str) -> Vec<f32> {
-    let states = [
-        "flowing",
-        "struggling",
-        "idle",
-        "focused",
-        "learning",
-        "communicating",
-        "entertaining",
-    ];
-    let mut encoding = vec![0.0; 7];
-    if let Some(idx) = states.iter().position(|&s| s == state) {
-        encoding[idx] = 1.0;
-    }
-    encoding
-}
-
-fn encode_app_category(category: &str) -> Vec<f32> {
-    let categories = [
-        "code editor",
-        "terminal",
-        "document editor",
-        "spreadsheets",
-        "database tools",
-        "email app",
-        "chat/messaging",
-        "video conferencing",
-        "file manager",
-        "music streaming",
-        "video streaming",
-        "social media",
-        "online shopping",
-        "research/browsing",
-        "game",
-        "loyca.ai",
-        "other",
-        "", // padding
-        "",
-        "",
-    ];
-    let mut encoding = vec![0.0; 20];
-    if let Some(idx) = categories.iter().position(|&c| c == category) {
-        encoding[idx] = 1.0;
-    }
-    encoding
-}
-
-/// Generate realistic window keywords based on category
-fn generate_window_keywords(category: &str, user_state: &str, rng: &mut impl Rng) -> Vec<String> {
-    let base_keywords = match category {
-        "code editor" => vec![
-            "code", "function", "variable", "debug", "syntax", "file", "editor",
-        ],
-        "terminal" => vec![
-            "command",
-            "shell",
-            "terminal",
-            "bash",
-            "directory",
-            "file",
-            "system",
-        ],
-        "research/browsing" => vec![
-            "article",
-            "documentation",
-            "tutorial",
-            "search",
-            "web",
-            "information",
-        ],
-        "social media" => vec![
-            "post", "social", "feed", "comment", "share", "like", "follow",
-        ],
-        "video streaming" => vec![
-            "video",
-            "streaming",
-            "watch",
-            "entertainment",
-            "media",
-            "content",
-        ],
-        "email app" => vec![
-            "email", "message", "inbox", "compose", "reply", "sender", "subject",
-        ],
-        "chat/messaging" => vec![
-            "chat",
-            "message",
-            "conversation",
-            "team",
-            "communication",
-            "text",
-        ],
-        "video conferencing" => vec![
-            "meeting",
-            "video",
-            "call",
-            "conference",
-            "participants",
-            "screen",
-        ],
-        _ => vec![
-            "application",
-            "window",
-            "interface",
-            "content",
-            "user",
-            "data",
-        ],
-    };
-
-    // Add state-specific keywords
-    let state_keywords = match user_state {
-        "struggling" => vec!["error", "problem", "help", "troubleshooting"],
-        "learning" => vec!["tutorial", "documentation", "learn", "guide"],
-        "focused" => vec!["work", "project", "task", "productivity"],
-        _ => vec![],
-    };
-
-    let mut keywords = base_keywords;
-    keywords.extend(state_keywords);
-
-    // Randomly select 3-7 keywords
-    let count = rng.random_range(3..8).min(keywords.len());
-    keywords.shuffle(rng);
-    keywords
-        .into_iter()
-        .take(count)
-        .map(|s| s.to_string())
-        .collect()
-}
-
-/// Generate user-level keywords (summary of session activity)
-fn generate_user_keywords(
-    user_state: &str,
-    window_keywords: &[String],
-    rng: &mut impl Rng,
-) -> Vec<String> {
-    let mut user_keywords: Vec<&str> = vec![];
-
-    // Add state-specific keywords
-    match user_state {
-        "flowing" => user_keywords.extend(vec!["productive", "focused", "development", "workflow"]),
-        "struggling" => {
-            user_keywords.extend(vec!["debugging", "research", "problem-solving", "learning"])
-        }
-        "idle" => user_keywords.extend(vec!["browsing", "casual", "reading", "exploring"]),
-        "focused" => user_keywords.extend(vec![
-            "concentrated",
-            "deep-work",
-            "implementation",
-            "coding",
-        ]),
-        "learning" => {
-            user_keywords.extend(vec!["studying", "documentation", "tutorial", "knowledge"])
-        }
-        "communicating" => {
-            user_keywords.extend(vec!["collaboration", "discussion", "meeting", "team"])
-        }
-        "entertaining" => {
-            user_keywords.extend(vec!["leisure", "entertainment", "relaxation", "media"])
-        }
-        _ => {}
-    }
-
-    // Include some window keywords (LLM would summarize these)
-    let window_sample_count = (window_keywords.len() / 2).max(1).min(3);
-    let mut window_sample = window_keywords.to_vec();
-    window_sample.shuffle(rng);
-    user_keywords.extend(
-        window_sample
-            .iter()
-            .map(|s| s as &str)
-            .take(window_sample_count),
-    );
-
-    user_keywords.into_iter().map(|s| s.to_string()).collect()
-}
-
-/// Calculate Jaccard similarity between two keyword sets
-fn calculate_jaccard_similarity(keywords1: &[String], keywords2: &[String]) -> f32 {
-    if keywords1.is_empty() && keywords2.is_empty() {
-        return 1.0;
-    }
-    if keywords1.is_empty() || keywords2.is_empty() {
-        return 0.0;
-    }
-
-    let set1: HashSet<&String> = keywords1.iter().collect();
-    let set2: HashSet<&String> = keywords2.iter().collect();
-
-    let intersection_size = set1.intersection(&set2).count();
-    let union_size = set1.union(&set2).count();
-
-    if union_size == 0 {
-        0.0
-    } else {
-        intersection_size as f32 / union_size as f32
-    }
-}
-
 /// Simulate user behavior based on comprehensive context
 struct UserSimulator {
     acceptance_bias: f32,
@@ -573,7 +170,7 @@ impl UserSimulator {
     }
 
     /// Get the acceptance probability for a context (deterministic)
-    fn get_acceptance_probability(&self, context: &SyntheticContext) -> f32 {
+    fn get_acceptance_probability(&self, context: &BanditContext) -> f32 {
         let base_prob = self
             .state_preferences
             .get(&context.user_state)
@@ -641,72 +238,9 @@ impl UserSimulator {
             .min(1.0)
     }
 
-    fn would_accept_assistance(&self, context: &SyntheticContext, rng: &mut impl Rng) -> bool {
+    fn would_accept_assistance(&self, context: &BanditContext, rng: &mut impl Rng) -> bool {
         let final_prob = self.get_acceptance_probability(context);
         rng.random::<f32>() < final_prob
-    }
-
-    fn compute_reward(&self, context: &SyntheticContext, action: usize, accepted: bool) -> f32 {
-        const NO_ASSIST: usize = 0;
-        const ASSIST: usize = 1;
-
-        match action {
-            NO_ASSIST => {
-                // Base reward for not assisting
-                let base_reward = match context.user_state.as_str() {
-                    "flowing" | "focused" => 1.0,
-                    "struggling" => -1.0,
-                    "idle" => -0.3,
-                    _ => 0.0,
-                };
-
-                // Penalty for not helping when there are many transitions (struggling behavior)
-                let transition_penalty = if context.num_transitions > 25 {
-                    -0.3
-                } else {
-                    0.0
-                };
-
-                base_reward + transition_penalty
-            }
-            ASSIST => {
-                if accepted {
-                    let base_reward = match context.user_state.as_str() {
-                        "struggling" => 1.0,
-                        "idle" => 0.7,
-                        "learning" => 0.6,
-                        "focused" | "flowing" => 0.3,
-                        _ => 0.1,
-                    };
-
-                    // Bonus for helping when there are many transitions
-                    let transition_bonus = if context.num_transitions > 20 {
-                        0.2
-                    } else {
-                        0.0
-                    };
-
-                    // Penalty for repetitive assistance (high similarity)
-                    let similarity_penalty = if context.jaccard_similarity > 0.8 {
-                        -0.2
-                    } else {
-                        0.0
-                    };
-
-                    base_reward + transition_bonus + similarity_penalty
-                } else {
-                    // Assistance was offered but rejected
-                    let base_penalty = match context.user_state.as_str() {
-                        "flowing" | "focused" => -1.0,
-                        "struggling" => -0.2,
-                        _ => -0.5,
-                    };
-
-                    base_penalty
-                }
-            }
-            _ => 0.0,
-        }
     }
 }
 
@@ -737,26 +271,28 @@ fn test_neural_ucb_with_synthetic_data() -> Result<()> {
     Ok(())
 }
 
-fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
+fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
     // Setup
     let device = Device::Cpu;
-    let feature_dim = 58; // Updated for comprehensive features
-    let hidden_size = 64; // Increased for more complex features
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
+    let hidden_size = 128;
     let mut agent = NeuralUCBDiag::new(feature_dim, 0.05, 1.0, hidden_size, &device)?;
 
     // Initialize simulator and RNG
     let mut rng = StdRng::seed_from_u64(seed);
     let user_sim = UserSimulator::new();
-    let mut stats = TestStats::new();
+    let mut stats = utils::BanditStats::new();
 
     // Generate synthetic contexts with session history
     let mut contexts = Vec::new();
     let mut session_history = Vec::new();
     let mut current_time = Utc::now() - Duration::hours(24);
-    let mut previous_context: Option<SyntheticContext> = None;
+    let mut previous_context: Option<BanditContext> = None;
 
     for _i in 0..500 {
-        let context = SyntheticContext::generate_random(
+        let context = BanditContext::generate_random(
             &mut rng,
             current_time,
             previous_context.as_ref(),
@@ -805,10 +341,8 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
 
     for (round, context) in contexts.iter().enumerate() {
         // Prepare context for both arms
-        let context_tensor = context.to_tensor(&device)?;
-        // NoAssist arm gets zero context (context-independent)
+        let context_tensor = context.to_tensor(&device, true)?; // Use embedding
         let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
-        // Assist arm gets the actual user context
         let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
         // Agent decision
@@ -825,16 +359,15 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
         };
 
         // Compute reward
-        let reward = user_sim.compute_reward(context, chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, accepted);
         total_reward += reward;
 
         // Calculate expected optimal reward and regret deterministically
-        let no_assist_reward = user_sim.compute_reward(context, 0, false);
+        let no_assist_reward = context.compute_reward(0, false);
         let accept_prob = user_sim.get_acceptance_probability(context);
-        let assist_reward_if_accepted = user_sim.compute_reward(context, 1, true);
-        let assist_reward_if_rejected = user_sim.compute_reward(context, 1, false);
+        let assist_reward_if_accepted = context.compute_reward(1, true);
+        let assist_reward_if_rejected = context.compute_reward(1, false);
 
-        // Expected reward for assist action
         let expected_assist_reward = accept_prob * assist_reward_if_accepted
             + (1.0 - accept_prob) * assist_reward_if_rejected;
 
@@ -842,30 +375,24 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
         let regret = optimal_reward - reward;
         total_regret += regret;
 
-        // Track analysis features
         similarity_impacts.push((context.jaccard_similarity, chosen_arm, reward));
         transition_impacts.push((context.num_transitions, chosen_arm, reward));
 
-        // Track state performance
         state_rewards
             .entry(context.user_state.clone())
             .or_insert_with(Vec::new)
             .push(reward);
 
-        // Update statistics
         stats.add_observation(reward, regret, chosen_arm, accepted);
 
-        // Train agent
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train(&training_context, reward)?;
 
-        // Track learning curve (every 10 rounds)
         if round % 10 == 0 {
             let (recent_reward, recent_regret) = stats.recent_performance(50);
             learning_curve.push((round, recent_reward, recent_regret, stats.assist_rate()));
         }
 
-        // Check for convergence
         if !convergence_detected && round > 200 && stats.has_converged() {
             convergence_detected = true;
             if seed == 42 {
@@ -873,12 +400,10 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
             }
         }
 
-        // Display progress (only for first seed to avoid clutter)
         if seed == 42 && (round % 25 == 0 || round == contexts.len() - 1) {
             let action_str = if chosen_arm == 0 { "NoAst" } else { "Ast" };
             let avg_reward = total_reward / (round + 1) as f32;
             let current_assist_rate = decisions[1] as f32 / (round + 1) as f32 * 100.0;
-
             let conv_indicator = if convergence_detected { "✓" } else { "-" };
             println!(
                 "| {:<5} | {:<10} | {:<10} | {:<6} | {:>4} | {:>4.2} | {:>6.2} | {:>6.2} | {:>6.3} | {:>6.1}% | {:>6}",
@@ -901,7 +426,6 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
         println!("{}", "-".repeat(135));
     }
 
-    // Enhanced statistical analysis
     let avg_reward = stats.mean_reward();
     let avg_regret = stats.mean_regret();
     let assist_rate = stats.assist_rate();
@@ -911,12 +435,10 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
         0.0
     };
 
-    // Enhanced statistical analysis
     let (reward_ci_low, reward_ci_high) = stats.confidence_interval(&stats.rewards, 0.95);
     let reward_std = stats.std_deviation(&stats.rewards);
     let (recent_reward, recent_regret) = stats.recent_performance(100);
 
-    // Analyze feature impacts
     let high_similarity_assists = similarity_impacts
         .iter()
         .filter(|(sim, action, _)| *sim > 0.7 && *action == 1)
@@ -973,7 +495,7 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
             let state_avg = rewards.iter().sum::<f32>() / rewards.len() as f32;
             let state_std = stats.std_deviation(rewards);
             println!(
-                "  {}: {:.3} ± {:.3} (n={})",
+                "  {}: {:.3} ± {:.3} (n={}) ",
                 state,
                 state_avg,
                 state_std,
@@ -983,7 +505,6 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
 
         println!("\n=== Enhanced Feature Analysis ===");
 
-        // Analyze similarity impact
         let low_sim_rewards: Vec<f32> = similarity_impacts
             .iter()
             .filter(|(sim, _, _)| *sim < 0.3)
@@ -1015,7 +536,6 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
             );
         }
 
-        // Analyze transition impact
         let low_trans_rewards: Vec<f32> = transition_impacts
             .iter()
             .filter(|(trans, _, _)| *trans < 10)
@@ -1049,12 +569,10 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
             );
         }
 
-        // Learning curve analysis
         println!("\n=== Learning Curve Analysis ===");
         if learning_curve.len() >= 5 {
             let early_performance = &learning_curve[0..5];
             let late_performance = &learning_curve[learning_curve.len() - 5..];
-
             let early_avg = early_performance.iter().map(|(_, r, _, _)| *r).sum::<f32>()
                 / early_performance.len() as f32;
             let late_avg = late_performance.iter().map(|(_, r, _, _)| *r).sum::<f32>()
@@ -1066,7 +584,6 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
         }
     }
 
-    // Assertions with enhanced criteria
     assert!(avg_reward > -0.3, "Average reward too low: {}", avg_reward);
     assert!(
         assist_rate > 0.1 && assist_rate < 0.9,
@@ -1083,7 +600,7 @@ fn run_comprehensive_test(seed: u64) -> Result<TestStats> {
     Ok(stats)
 }
 
-fn analyze_robustness(seed_results: &[TestStats]) {
+fn analyze_robustness(seed_results: &[utils::BanditStats]) {
     println!("\n=== Robustness Analysis Across Seeds ===");
 
     let mean_rewards: Vec<f32> = seed_results.iter().map(|s| s.mean_reward()).collect();
@@ -1094,7 +611,6 @@ fn analyze_robustness(seed_results: &[TestStats]) {
     let overall_regret_mean = mean_regrets.iter().sum::<f32>() / mean_regrets.len() as f32;
     let overall_assist_mean = assist_rates.iter().sum::<f32>() / assist_rates.len() as f32;
 
-    // Calculate standard deviations across seeds
     let reward_variance = mean_rewards
         .iter()
         .map(|r| (r - overall_reward_mean).powi(2))
@@ -1120,8 +636,7 @@ fn analyze_robustness(seed_results: &[TestStats]) {
     );
     println!("  Mean Assist Rate: {:.1}%", overall_assist_mean * 100.0);
 
-    // Check consistency
-    let reward_cv = reward_std_across_seeds / overall_reward_mean.abs(); // Coefficient of variation
+    let reward_cv = reward_std_across_seeds / overall_reward_mean.abs();
     println!("  Reward Consistency (CV): {:.3}", reward_cv);
 
     if reward_cv < 0.2 {
@@ -1130,9 +645,7 @@ fn analyze_robustness(seed_results: &[TestStats]) {
         println!("  ⚠️  Results vary significantly across seeds");
     }
 
-    // Convergence analysis
     let converged_count = seed_results.iter().filter(|s| s.has_converged()).count();
-
     println!(
         "  Convergence: {}/{} seeds",
         converged_count,
@@ -1147,38 +660,38 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
     println!("Testing agent adaptation with rich context features");
 
     let device = Device::Cpu;
-    let feature_dim = 58; // Updated feature dimension
-    let hidden_size = 64;
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
+    let hidden_size = 128;
     let mut agent = NeuralUCBDiag::new(feature_dim, 0.05, 1.0, hidden_size, &device)?;
 
     let mut rng = StdRng::seed_from_u64(123);
     let mut user_sim = UserSimulator::new();
 
-    // Phase 1: User prefers assistance when struggling with many transitions
     println!("\nPhase 1: User prefers assistance (high transition tolerance)");
     user_sim.acceptance_bias = 0.3;
-    user_sim.transition_sensitivity = 0.2; // More sensitive to transitions
-    user_sim.similarity_threshold = 0.5; // Lower threshold for similarity-based rejection
+    user_sim.transition_sensitivity = 0.2;
+    user_sim.similarity_threshold = 0.5;
 
     let mut phase1_rewards = Vec::new();
     let mut session_history = Vec::new();
-    let mut previous_context: Option<SyntheticContext> = None;
+    let mut previous_context: Option<BanditContext> = None;
     let mut phase1_decisions = vec![0, 0];
 
     for i in 0..75 {
-        let context = SyntheticContext::generate_random(
+        let context = BanditContext::generate_random(
             &mut rng,
             Utc::now(),
             previous_context.as_ref(),
             &session_history,
         );
-
         session_history.push(context.app_category.clone());
         if session_history.len() > 8 {
             session_history.remove(0);
         }
 
-        let context_tensor = context.to_tensor(&device)?;
+        let context_tensor = context.to_tensor(&device, true)?;
         let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
         let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
@@ -1190,13 +703,11 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
         } else {
             false
         };
-
-        let reward = user_sim.compute_reward(&context, chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, accepted);
         phase1_rewards.push(reward);
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train(&training_context, reward)?;
-
         previous_context = Some(context);
 
         if i % 15 == 0 {
@@ -1216,33 +727,30 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
             );
         }
     }
-
     let phase1_avg = phase1_rewards.iter().sum::<f32>() / phase1_rewards.len() as f32;
     let phase1_assist_rate = phase1_decisions[1] as f32 / 75.0;
 
-    // Phase 2: User becomes resistant to assistance (focused work mode)
     println!("\nPhase 2: User becomes resistant to assistance (focused mode)");
     user_sim.acceptance_bias = -0.4;
-    user_sim.transition_sensitivity = 0.05; // Less sensitive to transitions
-    user_sim.similarity_threshold = 0.8; // Higher threshold for similarity-based rejection
+    user_sim.transition_sensitivity = 0.05;
+    user_sim.similarity_threshold = 0.8;
 
     let mut phase2_rewards = Vec::new();
     let mut phase2_decisions = vec![0, 0];
 
     for i in 0..75 {
-        let context = SyntheticContext::generate_random(
+        let context = BanditContext::generate_random(
             &mut rng,
             Utc::now(),
             previous_context.as_ref(),
             &session_history,
         );
-
         session_history.push(context.app_category.clone());
         if session_history.len() > 8 {
             session_history.remove(0);
         }
 
-        let context_tensor = context.to_tensor(&device)?;
+        let context_tensor = context.to_tensor(&device, true)?;
         let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
         let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
@@ -1254,13 +762,11 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
         } else {
             false
         };
-
-        let reward = user_sim.compute_reward(&context, chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, accepted);
         phase2_rewards.push(reward);
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train_batch(&training_context, reward)?;
-
         previous_context = Some(context);
 
         if i % 15 == 0 {
@@ -1281,31 +787,15 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
         }
     }
 
-    // Analyze adaptation
     let phase2_avg = phase2_rewards.iter().sum::<f32>() / phase2_rewards.len() as f32;
     let phase2_assist_rate = phase2_decisions[1] as f32 / 75.0;
-
     let early_phase2_avg = phase2_rewards[..25].iter().sum::<f32>() / 25.0;
     let late_phase2_avg = phase2_rewards[50..].iter().sum::<f32>() / 25.0;
-
-    let _early_phase2_assists = phase2_rewards[..25]
-        .iter()
-        .enumerate()
-        .filter(|(_, _)| phase2_decisions[1] > 0)
-        .count() as f32
-        / 25.0;
-    let _late_phase2_assists = phase2_rewards[50..]
-        .iter()
-        .enumerate()
-        .filter(|(_, _)| phase2_decisions[1] > 0)
-        .count() as f32
-        / 25.0;
 
     println!("\n=== Comprehensive Adaptation Results ===");
     println!("Phase 1 (Assistance Preferred):");
     println!("  Average Reward: {:.3}", phase1_avg);
     println!("  Assist Rate: {:.1}%", phase1_assist_rate * 100.0);
-
     println!("Phase 2 (Assistance Resistant):");
     println!("  Overall Average: {:.3}", phase2_avg);
     println!("  Overall Assist Rate: {:.1}%", phase2_assist_rate * 100.0);
@@ -1321,21 +811,17 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
     println!("  • User state preferences");
     println!("  • Session consistency patterns");
 
-    // Assertions for successful adaptation
     assert!(
         late_phase2_avg > early_phase2_avg,
-        "Agent failed to adapt to changing preferences: {} vs {}",
+        "Agent failed to adapt: {} vs {}",
         early_phase2_avg,
         late_phase2_avg
     );
-
     assert!(
         (late_phase2_avg - early_phase2_avg) > 0.05,
         "Adaptation improvement too small: {}",
         late_phase2_avg - early_phase2_avg
     );
-
-    // Test that agent learned appropriate context patterns
     assert!(
         phase1_assist_rate > phase2_assist_rate
             || (phase1_assist_rate - phase2_assist_rate).abs() < 0.1,
@@ -1345,8 +831,6 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
     );
 
     println!("\n✅ Comprehensive adaptation test passed!");
-    println!("Agent successfully learned complex context patterns and adapted to changing user preferences!");
-
     Ok(())
 }
 
@@ -1354,17 +838,17 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
 #[test]
 fn test_context_feature_importance() -> Result<()> {
     println!("\n--- Testing Context Feature Importance ---");
-    println!("Evaluating how different context features affect decision making");
 
     let device = Device::Cpu;
-    let feature_dim = 58;
-    let hidden_size = 64;
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
+    let hidden_size = 128;
     let mut agent = NeuralUCBDiag::new(feature_dim, 0.1, 1.0, hidden_size, &device)?;
 
     let mut rng = StdRng::seed_from_u64(456);
     let user_sim = UserSimulator::new();
 
-    // Test scenarios focusing on specific features
     let test_scenarios = [
         ("High Transitions + Struggling", "struggling", 35, 0.2, 60),
         ("Low Transitions + Focused", "focused", 3, 0.1, 1200),
@@ -1384,18 +868,14 @@ fn test_context_feature_importance() -> Result<()> {
         let mut scenario_acceptance = Vec::new();
         let mut scenario_regret = 0.0;
 
-        // Generate contexts with specific feature values
         for _ in 0..50 {
-            let mut context =
-                SyntheticContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
-
-            // Override specific features for testing
+            let mut context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
             context.user_state = forced_state.to_string();
             context.num_transitions = *transitions;
             context.jaccard_similarity = *similarity;
             context.focus_time = *focus_time;
 
-            let context_tensor = context.to_tensor(&device)?;
+            let context_tensor = context.to_tensor(&device, true)?;
             let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
             let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
@@ -1409,15 +889,13 @@ fn test_context_feature_importance() -> Result<()> {
             } else {
                 false
             };
-
-            let reward = user_sim.compute_reward(&context, chosen_arm, accepted);
+            let reward = context.compute_reward(chosen_arm, accepted);
             scenario_rewards.push(reward);
 
-            // Calculate optimal reward for regret
-            let no_assist_reward = user_sim.compute_reward(&context, 0, false);
+            let no_assist_reward = context.compute_reward(0, false);
             let accept_prob = user_sim.get_acceptance_probability(&context);
-            let assist_reward_accepted = user_sim.compute_reward(&context, 1, true);
-            let assist_reward_rejected = user_sim.compute_reward(&context, 1, false);
+            let assist_reward_accepted = context.compute_reward(1, true);
+            let assist_reward_rejected = context.compute_reward(1, false);
             let expected_assist_reward =
                 accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
@@ -1441,15 +919,8 @@ fn test_context_feature_importance() -> Result<()> {
             scenario_name, avg_reward, assist_rate, accept_rate, avg_regret
         );
     }
-
     println!("{}", "-".repeat(75));
     println!("✅ Context feature importance test completed!");
-    println!("Agent demonstrates sensitivity to key context features:");
-    println!("  • High transitions → More assistance");
-    println!("  • High similarity → Less assistance");
-    println!("  • User state patterns → Appropriate responses");
-    println!("  • Focus time awareness → Interruption management");
-
     Ok(())
 }
 
@@ -1457,11 +928,12 @@ fn test_context_feature_importance() -> Result<()> {
 #[test]
 fn test_edge_cases_and_robustness() -> Result<()> {
     println!("\n--- Testing Edge Cases and Robustness ---");
-    println!("Testing agent behavior under extreme conditions");
 
     let device = Device::Cpu;
-    let feature_dim = 58;
-    let hidden_size = 64;
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
+    let hidden_size = 128;
     let mut agent = NeuralUCBDiag::new(feature_dim, 0.1, 2.0, hidden_size, &device)?;
 
     let mut rng = StdRng::seed_from_u64(999);
@@ -1473,7 +945,6 @@ fn test_edge_cases_and_robustness() -> Result<()> {
     );
     println!("{}", "-".repeat(70));
 
-    // Test scenarios with extreme values
     let edge_scenarios = [
         ("Very High Transitions", 45, 0.1, 30, "struggling"),
         ("Zero Transitions", 0, 0.0, 1800, "focused"),
@@ -1484,44 +955,34 @@ fn test_edge_cases_and_robustness() -> Result<()> {
     ];
 
     for (scenario_name, transitions, similarity, focus_time, forced_state) in &edge_scenarios {
-        let mut scenario_stats = TestStats::new();
-        let mut decisions = vec![0, 0];
-
+        let mut scenario_stats = utils::BanditStats::new();
         for _ in 0..30 {
-            let mut context =
-                SyntheticContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
-
-            // Override with extreme values
+            let mut context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
             context.user_state = forced_state.to_string();
             context.num_transitions = *transitions;
             context.jaccard_similarity = *similarity;
             context.focus_time = *focus_time;
 
-            let context_tensor = context.to_tensor(&device)?;
+            let context_tensor = context.to_tensor(&device, true)?;
             let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
             let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
             let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
-            decisions[chosen_arm] += 1;
-
             let accepted = if chosen_arm == 1 {
                 user_sim.would_accept_assistance(&context, &mut rng)
             } else {
                 false
             };
+            let reward = context.compute_reward(chosen_arm, accepted);
 
-            let reward = user_sim.compute_reward(&context, chosen_arm, accepted);
-
-            // Calculate regret
-            let no_assist_reward = user_sim.compute_reward(&context, 0, false);
+            let no_assist_reward = context.compute_reward(0, false);
             let accept_prob = user_sim.get_acceptance_probability(&context);
-            let assist_reward_accepted = user_sim.compute_reward(&context, 1, true);
-            let assist_reward_rejected = user_sim.compute_reward(&context, 1, false);
+            let assist_reward_accepted = context.compute_reward(1, true);
+            let assist_reward_rejected = context.compute_reward(1, false);
             let expected_assist_reward =
                 accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             let regret = optimal_reward - reward;
-
             scenario_stats.add_observation(reward, regret, chosen_arm, accepted);
 
             let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
@@ -1544,11 +1005,8 @@ fn test_edge_cases_and_robustness() -> Result<()> {
             scenario_name, avg_reward, assist_rate, accept_rate, avg_regret
         );
     }
-
     println!("{}", "-".repeat(70));
     println!("\n✅ Edge cases and robustness test completed!");
-    println!("Agent handles extreme scenarios appropriately without failures");
-
     Ok(())
 }
 
@@ -1556,12 +1014,12 @@ fn test_edge_cases_and_robustness() -> Result<()> {
 #[test]
 fn test_parameter_sensitivity() -> Result<()> {
     println!("\n--- Testing Parameter Sensitivity ---");
-    println!("Evaluating agent performance with different hyperparameters");
 
     let device = Device::Cpu;
-    let feature_dim = 58;
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
 
-    // Test different parameter combinations
     let param_configs = [
         ("Low Beta", 64, 0.01, 0.5),
         ("High Beta", 64, 0.1, 2.0),
@@ -1581,36 +1039,30 @@ fn test_parameter_sensitivity() -> Result<()> {
         let mut agent = NeuralUCBDiag::new(feature_dim, *beta, *lambda, *hidden_size, &device)?;
         let mut rng = StdRng::seed_from_u64(555);
         let user_sim = UserSimulator::new();
-
-        let mut config_stats = TestStats::new();
+        let mut config_stats = utils::BanditStats::new();
 
         for _ in 0..100 {
-            let context = SyntheticContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
-
-            let context_tensor = context.to_tensor(&device)?;
+            let context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
+            let context_tensor = context.to_tensor(&device, true)?;
             let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
             let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
             let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
-
             let accepted = if chosen_arm == 1 {
                 user_sim.would_accept_assistance(&context, &mut rng)
             } else {
                 false
             };
+            let reward = context.compute_reward(chosen_arm, accepted);
 
-            let reward = user_sim.compute_reward(&context, chosen_arm, accepted);
-
-            // Calculate regret
-            let no_assist_reward = user_sim.compute_reward(&context, 0, false);
+            let no_assist_reward = context.compute_reward(0, false);
             let accept_prob = user_sim.get_acceptance_probability(&context);
-            let assist_reward_accepted = user_sim.compute_reward(&context, 1, true);
-            let assist_reward_rejected = user_sim.compute_reward(&context, 1, false);
+            let assist_reward_accepted = context.compute_reward(1, true);
+            let assist_reward_rejected = context.compute_reward(1, false);
             let expected_assist_reward =
                 accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             let regret = optimal_reward - reward;
-
             config_stats.add_observation(reward, regret, chosen_arm, accepted);
 
             let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
@@ -1627,11 +1079,8 @@ fn test_parameter_sensitivity() -> Result<()> {
             config_name, avg_reward, reward_std, assist_rate, avg_regret
         );
     }
-
     println!("{}", "-".repeat(60));
     println!("\n✅ Parameter sensitivity test completed!");
-    println!("Different hyperparameter configurations show reasonable performance ranges");
-
     Ok(())
 }
 
@@ -1642,39 +1091,30 @@ fn test_feature_dimensions() -> Result<()> {
 
     let device = Device::Cpu;
     let mut rng = StdRng::seed_from_u64(789);
+    let context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
 
-    // Create a sample context
-    let context = SyntheticContext::generate_random(
-        &mut rng,
-        Utc::now(),
-        None,
-        &vec!["code editor".to_string(), "terminal".to_string()],
-    );
+    // Test with embedding
+    let tensor_with = context.to_tensor(&device, true)?;
+    let actual_with = tensor_with.shape().dims()[1];
+    let expected_with = context.feature_dim(true);
+    println!("\nWith Embedding:");
+    println!("  Expected features: {}", expected_with);
+    println!("  Actual features:   {}", actual_with);
+    assert_eq!(actual_with, expected_with, "Mismatch with embedding");
 
-    // Convert to tensor and check dimensions
-    let tensor = context.to_tensor(&device)?;
-    let shape = tensor.shape();
-    let actual_features = shape.dims()[1];
-    let expected_features = context.feature_dim();
-
-    println!("Expected features: {}", expected_features);
-    println!("Actual features: {}", actual_features);
-    println!("Context details:");
-    println!("  User state: {}", context.user_state);
-    println!("  App category: {}", context.app_category);
-    println!("  Focus time: {}s", context.focus_time);
-    println!("  Transitions: {}", context.num_transitions);
-    println!("  Jaccard similarity: {:.3}", context.jaccard_similarity);
-    println!("  Window keywords: {:?}", context.window_keywords);
-    println!("  User keywords: {:?}", context.user_keywords);
-
+    // Test without embedding
+    let tensor_without = context.to_tensor(&device, false)?;
+    let actual_without = tensor_without.shape().dims()[1];
+    let expected_without = context.feature_dim(false);
+    println!("\nWithout Embedding:");
+    println!("  Expected features: {}", expected_without);
+    println!("  Actual features:   {}", actual_without);
     assert_eq!(
-        actual_features, expected_features,
-        "Feature dimension mismatch: expected {}, got {}",
-        expected_features, actual_features
+        actual_without, expected_without,
+        "Mismatch without embedding"
     );
 
-    println!("✅ Feature dimensions test passed!");
+    println!("\n✅ Feature dimensions test passed!");
     Ok(())
 }
 
@@ -1682,142 +1122,269 @@ fn test_feature_dimensions() -> Result<()> {
 #[test]
 fn test_long_term_stability() -> Result<()> {
     println!("\n--- Testing Long-term Learning Stability ---");
-    println!("Evaluating agent performance over extended training periods");
 
     let device = Device::Cpu;
-    let feature_dim = 58;
-    let hidden_size = 64;
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(true); // Use embedding
+    let hidden_size = 128;
     let mut agent = NeuralUCBDiag::new(feature_dim, 0.05, 1.0, hidden_size, &device)?;
 
     let mut rng = StdRng::seed_from_u64(777);
     let user_sim = UserSimulator::new();
-    let mut stability_stats = TestStats::new();
-
+    let mut stability_stats = utils::BanditStats::new();
     let total_rounds = 1000;
     let window_size = 100;
     let mut performance_windows = Vec::new();
 
-    println!(
-        "\nTracking performance over {} rounds in windows of {}",
-        total_rounds, window_size
-    );
-
     for round in 0..total_rounds {
-        let context = SyntheticContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
-
-        let context_tensor = context.to_tensor(&device)?;
+        let context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
+        let context_tensor = context.to_tensor(&device, true)?;
         let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
         let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
         let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
-
         let accepted = if chosen_arm == 1 {
             user_sim.would_accept_assistance(&context, &mut rng)
         } else {
             false
         };
+        let reward = context.compute_reward(chosen_arm, accepted);
 
-        let reward = user_sim.compute_reward(&context, chosen_arm, accepted);
-
-        // Calculate regret
-        let no_assist_reward = user_sim.compute_reward(&context, 0, false);
+        let no_assist_reward = context.compute_reward(0, false);
         let accept_prob = user_sim.get_acceptance_probability(&context);
-        let assist_reward_accepted = user_sim.compute_reward(&context, 1, true);
-        let assist_reward_rejected = user_sim.compute_reward(&context, 1, false);
+        let assist_reward_accepted = context.compute_reward(1, true);
+        let assist_reward_rejected = context.compute_reward(1, false);
         let expected_assist_reward =
             accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
         let optimal_reward = no_assist_reward.max(expected_assist_reward);
         let regret = optimal_reward - reward;
-
         stability_stats.add_observation(reward, regret, chosen_arm, accepted);
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train(&training_context, reward)?;
 
-        // Record window performance
         if (round + 1) % window_size == 0 {
             let window_start = round + 1 - window_size;
             let window_rewards = &stability_stats.rewards[window_start..=round];
             let window_regrets = &stability_stats.regrets[window_start..=round];
             let window_actions = &stability_stats.actions[window_start..=round];
-
             let window_avg_reward =
                 window_rewards.iter().sum::<f32>() / window_rewards.len() as f32;
             let window_avg_regret =
                 window_regrets.iter().sum::<f32>() / window_regrets.len() as f32;
             let window_assist_rate = window_actions.iter().filter(|&&a| a == 1).count() as f32
                 / window_actions.len() as f32;
-
             performance_windows.push((
                 round + 1,
                 window_avg_reward,
                 window_avg_regret,
                 window_assist_rate,
             ));
-
-            println!(
-                "  Window {}: Rounds {}-{}, Reward={:.3}, Regret={:.3}, Assist={:.1}%",
-                (round + 1) / window_size,
-                window_start + 1,
-                round + 1,
-                window_avg_reward,
-                window_avg_regret,
-                window_assist_rate * 100.0
-            );
         }
     }
-
-    // Analyze stability
     let early_windows = &performance_windows[0..3];
-    let middle_windows =
-        &performance_windows[performance_windows.len() / 2 - 1..performance_windows.len() / 2 + 2];
     let late_windows = &performance_windows[performance_windows.len() - 3..];
-
     let early_avg =
         early_windows.iter().map(|(_, r, _, _)| *r).sum::<f32>() / early_windows.len() as f32;
-    let middle_avg =
-        middle_windows.iter().map(|(_, r, _, _)| *r).sum::<f32>() / middle_windows.len() as f32;
     let late_avg =
         late_windows.iter().map(|(_, r, _, _)| *r).sum::<f32>() / late_windows.len() as f32;
-
-    println!("\n=== Long-term Stability Analysis ===");
-    println!("Early performance (rounds 1-300): {:.3}", early_avg);
-    println!("Middle performance: {:.3}", middle_avg);
-    println!("Late performance (last 300 rounds): {:.3}", late_avg);
-    println!("Overall improvement: {:.3}", late_avg - early_avg);
-
-    // Check for catastrophic forgetting or instability
     let performance_variance = performance_windows
         .iter()
         .map(|(_, r, _, _)| (r - stability_stats.mean_reward()).powi(2))
         .sum::<f32>()
         / performance_windows.len() as f32;
 
-    println!(
-        "Performance variance across windows: {:.4}",
-        performance_variance
-    );
-
-    // Check stability - performance shouldn't degrade significantly
+    println!("\n=== Long-term Stability Analysis ===");
+    println!("Late performance (last 300 rounds): {:.3}", late_avg);
     assert!(
         late_avg >= early_avg - 0.3,
-        "Performance degraded too much: early={:.3} vs late={:.3}",
+        "Performance degraded: early={:.3} vs late={:.3}",
         early_avg,
         late_avg
     );
-
     assert!(
         performance_variance < 0.5,
-        "Performance too unstable across windows: {:.4}",
+        "Performance too unstable: {:.4}",
         performance_variance
     );
-
     println!("\n✅ Long-term stability test passed!");
+    Ok(())
+}
+
+// --- NEW TEST ---
+/// Compares model performance with and without the user intention embedding.
+#[test]
+fn test_embedding_impact_comparison() -> Result<()> {
+    println!("\n--- Starting Embedding Impact Comparison Test ---");
     println!(
-        "Agent maintains stable learning over {} rounds",
-        total_rounds
+        "Running simulations to compare performance with and without the user intention embedding."
     );
-    println!("No signs of catastrophic forgetting or instability");
+
+    let seeds = [42, 123, 456];
+    let mut results_with_embedding = Vec::new();
+    let mut results_without_embedding = Vec::new();
+
+    for &seed in &seeds {
+        println!("\n--- Running simulations for seed {} ---", seed);
+
+        // Run with embedding
+        let stats_with = run_single_simulation(true, seed)?;
+        println!(
+            "Result (With Embedding):    Avg Reward={:.3}, Avg Regret={:.3}",
+            stats_with.mean_reward(),
+            stats_with.mean_regret()
+        );
+        results_with_embedding.push(stats_with);
+
+        // Run without embedding
+        let stats_without = run_single_simulation(false, seed)?;
+        println!(
+            "Result (Without Embedding): Avg Reward={:.3}, Avg Regret={:.3}",
+            stats_without.mean_reward(),
+            stats_without.mean_regret()
+        );
+        results_without_embedding.push(stats_without);
+    }
+
+    // --- Analysis and Comparison ---
+    let avg_reward_with = results_with_embedding
+        .iter()
+        .map(|s| s.mean_reward())
+        .sum::<f32>()
+        / results_with_embedding.len() as f32;
+    let avg_reward_without = results_without_embedding
+        .iter()
+        .map(|s| s.mean_reward())
+        .sum::<f32>()
+        / results_without_embedding.len() as f32;
+
+    let avg_regret_with = results_with_embedding
+        .iter()
+        .map(|s| s.mean_regret())
+        .sum::<f32>()
+        / results_with_embedding.len() as f32;
+    let avg_regret_without = results_without_embedding
+        .iter()
+        .map(|s| s.mean_regret())
+        .sum::<f32>()
+        / results_without_embedding.len() as f32;
+
+    println!(
+        "\n\n--- Overall Comparison Summary (Avg across {} seeds) ---",
+        seeds.len()
+    );
+    println!("{}", "=".repeat(60));
+    println!(
+        "{:^25}|{:^15}|{:^15}",
+        "Metric", "With Embedding", "Without Embedding"
+    );
+    println!("{}", "-".repeat(60));
+    println!(
+        "{:<25}|{:^15.3}|{:^15.3}",
+        "Average Reward", avg_reward_with, avg_reward_without
+    );
+    println!(
+        "{:<25}|{:^15.3}|{:^15.3}",
+        "Average Regret", avg_regret_with, avg_regret_without
+    );
+    println!("{}", "=".repeat(60));
+
+    let reward_improvement = avg_reward_with - avg_reward_without;
+    let regret_reduction = avg_regret_without - avg_regret_with;
+
+    println!("\nAnalysis:");
+    println!(
+        "  Reward Improvement with Embedding: {:.3} ({:.1}%)",
+        reward_improvement,
+        (reward_improvement / avg_reward_without.abs()) * 100.0
+    );
+    println!(
+        "  Regret Reduction with Embedding:   {:.3} ({:.1}%)",
+        regret_reduction,
+        (regret_reduction / avg_regret_without.abs()) * 100.0
+    );
+
+    // Assert that the embedding provides a tangible benefit
+    assert!(
+        avg_reward_with > avg_reward_without,
+        "Expected higher reward with embedding. With: {}, Without: {}",
+        avg_reward_with,
+        avg_reward_without
+    );
+    assert!(
+        avg_regret_with < avg_regret_without,
+        "Expected lower regret with embedding. With: {}, Without: {}",
+        avg_regret_with,
+        avg_regret_without
+    );
+
+    println!("\n✅ Embedding impact comparison test passed!");
+    println!("The user intention embedding demonstrably improves model performance.");
 
     Ok(())
+}
+
+/// Helper function to run a single simulation with or without the embedding.
+fn run_single_simulation(use_embedding: bool, seed: u64) -> Result<utils::BanditStats> {
+    let device = Device::Cpu;
+    let mut dummy_rng = StdRng::seed_from_u64(0);
+    let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
+    let feature_dim = dummy_context.feature_dim(use_embedding);
+    let hidden_size = 128;
+    let mut agent = NeuralUCBDiag::new(feature_dim, 0.05, 1.0, hidden_size, &device)?;
+
+    let mut rng = StdRng::seed_from_u64(seed);
+    let user_sim = UserSimulator::new();
+    let mut stats = utils::BanditStats::new();
+    let mut contexts = Vec::new();
+    let mut previous_context: Option<BanditContext> = None;
+    let mut session_history = Vec::new();
+
+    for _ in 0..500 {
+        let context = BanditContext::generate_random(
+            &mut rng,
+            Utc::now(),
+            previous_context.as_ref(),
+            &session_history,
+        );
+        session_history.push(context.app_category.clone());
+        if session_history.len() > 10 {
+            session_history.remove(0);
+        }
+        contexts.push(context.clone());
+        previous_context = Some(context);
+    }
+
+    for context in contexts.iter() {
+        let context_tensor = context.to_tensor(&device, use_embedding)?;
+        let zero_context = Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)?;
+        let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
+
+        let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
+
+        let accepted = if chosen_arm == 1 {
+            user_sim.would_accept_assistance(context, &mut rng)
+        } else {
+            false
+        };
+
+        let reward = context.compute_reward(chosen_arm, accepted);
+
+        let no_assist_reward = context.compute_reward(0, false);
+        let accept_prob = user_sim.get_acceptance_probability(&context);
+        let assist_reward_if_accepted = context.compute_reward(1, true);
+        let assist_reward_if_rejected = context.compute_reward(1, false);
+        let expected_assist_reward = accept_prob * assist_reward_if_accepted
+            + (1.0 - accept_prob) * assist_reward_if_rejected;
+        let optimal_reward = no_assist_reward.max(expected_assist_reward);
+        let regret = optimal_reward - reward;
+
+        stats.add_observation(reward, regret, chosen_arm, accepted);
+
+        let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
+        agent.train(&training_context, reward)?;
+    }
+
+    Ok(stats)
 }
