@@ -1,9 +1,12 @@
 use anyhow::Result;
-use candle_core::{DType, Device, Tensor};
+use candle_core::{safetensors, DType, Device, Tensor};
 use candle_nn::{AdamW, Linear, Module, Optimizer, VarBuilder, VarMap};
 use rand::prelude::IndexedRandom;
 use rand::seq::SliceRandom;
-
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::Path;
 // A simple 2-layer neural network with ReLU activation
 struct Network {
     w1: Linear,
@@ -27,6 +30,16 @@ impl Network {
     }
 }
 
+// Configuration struct for serialization
+#[derive(Serialize, Deserialize, Clone)]
+pub struct NeuralUCBDiagConfig {
+    pub dim: usize,
+    pub hidden_size: usize,
+    pub lambda: f32,
+    pub nu: f32,
+    pub total_param: usize,
+}
+
 // Implements the bandit algorithm logic
 pub struct NeuralUCBDiag {
     varmap: VarMap,
@@ -37,6 +50,7 @@ pub struct NeuralUCBDiag {
     nu: f64,
     u: Tensor,
     device: Device,
+    config: NeuralUCBDiagConfig,
 }
 
 impl NeuralUCBDiag {
@@ -57,6 +71,14 @@ impl NeuralUCBDiag {
         // Initialize U as lambda * ones vector
         let u = Tensor::ones(total_param, DType::F32, device)?.affine(lambda as f64, 0.0)?;
 
+        let config = NeuralUCBDiagConfig {
+            dim,
+            hidden_size,
+            lambda,
+            nu,
+            total_param,
+        };
+
         Ok(Self {
             varmap,
             network,
@@ -66,6 +88,104 @@ impl NeuralUCBDiag {
             nu: nu as f64,
             u,
             device: device.clone(),
+            config,
+        })
+    }
+
+    /// Saves the agent's state to files (model weights and configuration).
+    pub fn save<P: AsRef<Path>>(&self, base_path: P) -> Result<()> {
+        let base_path = base_path.as_ref();
+
+        // Save configuration to JSON
+        let config_path = format!("{}.config.json", base_path.display());
+        let config_json = serde_json::to_string_pretty(&self.config)?;
+        fs::write(&config_path, config_json)?;
+
+        // Save model weights and u tensor to safetensors
+        let model_path = format!("{}.safetensors", base_path.display());
+        let mut tensors_to_save = HashMap::new();
+
+        // Save network weights using the actual variable names from varmap
+        for (name, var) in self.varmap.data().lock().unwrap().iter() {
+            tensors_to_save.insert(name.clone(), var.as_tensor().clone());
+        }
+
+        // Save the u tensor (diagonal approximation)
+        tensors_to_save.insert("u".to_string(), self.u.clone());
+
+        // Save context and reward history as tensors if they exist
+        if !self.context_list.is_empty() {
+            let contexts = Tensor::cat(&self.context_list, 0)?;
+            tensors_to_save.insert("context_history".to_string(), contexts);
+
+            let rewards = Tensor::new(self.reward_list.as_slice(), &self.device)?;
+            tensors_to_save.insert("reward_history".to_string(), rewards);
+        }
+
+        safetensors::save(&tensors_to_save, &model_path)?;
+        Ok(())
+    }
+
+    /// Loads an agent from saved files.
+    pub fn load<P: AsRef<Path>>(base_path: P, device: &Device) -> Result<Self> {
+        let base_path = base_path.as_ref();
+
+        // Load configuration from JSON
+        let config_path = format!("{}.config.json", base_path.display());
+        let config_json = fs::read_to_string(&config_path)?;
+        let config: NeuralUCBDiagConfig = serde_json::from_str(&config_json)?;
+
+        // Create new agent with loaded config
+        let varmap = VarMap::new();
+        let vb = VarBuilder::from_varmap(&varmap, DType::F32, device);
+        let network = Network::new(vb, config.dim, config.hidden_size)?;
+
+        // Load tensors from safetensors
+        let model_path = format!("{}.safetensors", base_path.display());
+        let tensors = safetensors::load(&model_path, device)?;
+
+        // Load network parameters using the actual variable names
+        for (name, var) in varmap.data().lock().unwrap().iter() {
+            if let Some(loaded_tensor) = tensors.get(name) {
+                var.set(loaded_tensor)?;
+            }
+        }
+
+        // Load the u tensor
+        let u = tensors
+            .get("u")
+            .ok_or_else(|| anyhow::anyhow!("Missing 'u' tensor in saved model"))?
+            .clone();
+
+        // Load history if it exists
+        let mut context_list = Vec::new();
+        let mut reward_list = Vec::new();
+
+        if let (Some(context_tensor), Some(reward_tensor)) = (
+            tensors.get("context_history"),
+            tensors.get("reward_history"),
+        ) {
+            let reward_vec = reward_tensor.to_vec1::<f32>()?;
+            reward_list = reward_vec;
+
+            // Split context tensor back into individual contexts
+            let num_contexts = context_tensor.dim(0)?;
+            for i in 0..num_contexts {
+                let ctx = context_tensor.narrow(0, i, 1)?;
+                context_list.push(ctx);
+            }
+        }
+
+        Ok(Self {
+            varmap,
+            network,
+            context_list,
+            reward_list,
+            lambda: config.lambda as f64,
+            nu: config.nu as f64,
+            u,
+            device: device.clone(),
+            config,
         })
     }
 
@@ -266,6 +386,7 @@ mod tests {
     use candle_core::Device;
     use rand::Rng;
     use rand_distr::{Distribution, Normal};
+    use std::fs;
 
     const DUMMY_DIM: usize = 4;
     const DUMMY_ARMS: usize = 2;
@@ -735,6 +856,126 @@ mod tests {
             final_accuracy > 0.70,
             "Final accuracy {} was not > 70%",
             final_accuracy
+        );
+
+        Ok(())
+    }
+
+    /// Test 7: Save and load functionality
+    #[test]
+    fn test_save_and_load() -> Result<()> {
+        let device = Device::Cpu;
+        let dim = 8;
+        let hidden_size = 16;
+        let lambda = 0.1;
+        let nu = 0.2;
+
+        // Create and train an agent
+        let mut original_agent = NeuralUCBDiag::new(dim, lambda, nu, hidden_size, &device)?;
+
+        // Train the agent with some data
+        for i in 0..10 {
+            let context = Tensor::randn(0f32, 1f32, (1, dim), &device)?;
+            let reward = (i as f32) * 0.1;
+            original_agent.train(&context, reward)?;
+        }
+
+        // Test selection to update the u tensor
+        let test_contexts = Tensor::randn(0f32, 1f32, (3, dim), &device)?;
+        let (arm1, _, _, _) = original_agent.select(&test_contexts)?;
+
+        // Save the agent first
+        let base_path = "test_neural_ucb";
+        original_agent.save(base_path)?;
+
+        // Get original predictions and u tensor state after first save
+        let test_context = Tensor::randn(0f32, 1f32, (1, dim), &device)?;
+        let original_prediction = original_agent
+            .network
+            .forward(&test_context)?
+            .squeeze(1)?
+            .squeeze(0)?
+            .to_scalar::<f32>()?;
+
+        // Test overwriting by training more and saving again with the same base_path
+        let additional_context = Tensor::randn(0f32, 1f32, (1, dim), &device)?;
+        original_agent.train(&additional_context, 0.5)?;
+
+        // Get the state after additional training
+        let updated_prediction = original_agent
+            .network
+            .forward(&test_context)?
+            .squeeze(1)?
+            .squeeze(0)?
+            .to_scalar::<f32>()?;
+        let updated_u_sum = original_agent.u.sum_all()?.to_scalar::<f32>()?;
+
+        // Save again - this should overwrite the previous save with updated weights
+        original_agent.save(base_path)?;
+
+        // Load the agent
+        let mut loaded_agent = NeuralUCBDiag::load(base_path, &device)?;
+
+        // Verify configuration matches
+        assert_eq!(loaded_agent.config.dim, dim);
+        assert_eq!(loaded_agent.config.hidden_size, hidden_size);
+        assert_eq!(loaded_agent.config.lambda, lambda);
+        assert_eq!(loaded_agent.config.nu, nu);
+
+        // Verify network produces same predictions as the updated (overwritten) model
+        let loaded_prediction = loaded_agent
+            .network
+            .forward(&test_context)?
+            .squeeze(1)?
+            .squeeze(0)?
+            .to_scalar::<f32>()?;
+
+        let prediction_diff = (updated_prediction - loaded_prediction).abs();
+        assert!(
+            prediction_diff < 1e-6,
+            "Predictions differ: {} vs {} (should match updated model after overwrite)",
+            updated_prediction,
+            loaded_prediction
+        );
+
+        // Verify u tensor matches the updated state (after overwrite)
+        let loaded_u_sum = loaded_agent.u.sum_all()?.to_scalar::<f32>()?;
+        let u_diff = (updated_u_sum - loaded_u_sum).abs();
+        assert!(
+            u_diff < 1e-6,
+            "U tensor differs: {} vs {} (should match updated model after overwrite)",
+            updated_u_sum,
+            loaded_u_sum
+        );
+
+        // Verify that the loaded model is different from the original (proving overwrite worked)
+        let original_vs_loaded_diff = (original_prediction - loaded_prediction).abs();
+        assert!(
+            original_vs_loaded_diff > 1e-6,
+            "Loaded model should be different from original after overwrite, but diff was {}",
+            original_vs_loaded_diff
+        );
+
+        // Verify hyperparameters are preserved
+        assert_eq!(loaded_agent.lambda, original_agent.lambda);
+        assert_eq!(loaded_agent.nu, original_agent.nu);
+
+        // Test that loaded agent can still make selections
+        let (arm2, _, _, _) = loaded_agent.select(&test_contexts)?;
+
+        // Clean up test files
+        let _ = fs::remove_file("test_neural_ucb.config.json");
+        let _ = fs::remove_file("test_neural_ucb.safetensors");
+
+        println!("Save/Load test passed!");
+        println!("Original prediction: {:.6}", original_prediction);
+        println!("Updated prediction: {:.6}", updated_prediction);
+        println!("Loaded prediction: {:.6}", loaded_prediction);
+        println!("Original arm selection: {}", arm1);
+        println!("Loaded agent arm selection: {}", arm2);
+        println!(
+            "Overwrite test: Original vs Loaded diff = {:.6}",
+            original_vs_loaded_diff
         );
 
         Ok(())
