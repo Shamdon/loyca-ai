@@ -193,14 +193,14 @@ pub fn determine_chosen_arm(context: &BanditContext) -> Result<usize, String> {
             .map_err(|e| format!("Failed to concatenate context tensors: {}", e))?;
 
         // Get agent's decision
-        let (chosen_arm, _, _, _) = agent
+        let (chosen_arm, _g_norm, _ave_sigma, _ave_rew) = agent
             .select(&contexts_for_agent)
             .map_err(|e| format!("Failed to select arm: {}", e))?;
 
         #[cfg(debug_assertions)]
         println!(
-            "Bandit agent chose arm: {} (0=no_assist, 1=assist)",
-            chosen_arm
+            "Bandit agent chose arm: {} (0=no_assist, 1=assist) [g={:.2}, ave_sigma={:.2}, ave_rew={:.2}]",
+            chosen_arm, _g_norm, _ave_sigma, _ave_rew
         );
 
         Ok(chosen_arm)
