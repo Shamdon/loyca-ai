@@ -21,6 +21,17 @@ pub const WINDOW_LABELS: &[&str] = &[
     "other",
 ];
 
+//// Possible user states
+pub const USER_STATES: &[&str] = &[
+    "flowing",
+    "struggling",
+    "idle",
+    "focused",
+    "learning",
+    "communicating",
+    "entertaining",
+];
+
 // For image analysis
 pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
 pub const TIME_DIFFERENCE_THRESHOLD: f32 = 60.0;
@@ -32,3 +43,6 @@ pub const JACCARD_SIMILARITY_THRESHOLD: f64 = 0.7;
 pub const EMBEDDING_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
 pub const EMBEDDING_MODEL_REVISION: &str = "refs/pr/21";
 pub const EMBEDDING_SIZE: usize = 384;
+
+// Context Bandit Model name
+pub const BANDIT_MODEL_PATH: &str = "context_bandit_model";

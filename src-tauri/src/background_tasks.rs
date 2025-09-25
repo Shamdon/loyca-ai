@@ -1,4 +1,6 @@
+use crate::contextual_bandit::manager;
 use crate::llm::{image_analysis, user_intention};
+
 use crate::sql;
 use once_cell::sync::Lazy;
 use std::sync::{Arc, Mutex};
@@ -40,6 +42,35 @@ async fn start_automatic_intention_analysis(
                         "Automatic analysis: {} - {}",
                         intention_data.llm_user_state, intention_data.llm_user_intention
                     );
+
+                    // Generate bandit context and determine chosen arm
+                    match manager::generate_bandit_context(&intention_data) {
+                        Ok(bandit_context) => {
+                            match manager::determine_chosen_arm_and_notify(
+                                &app_handle_clone,
+                                &bandit_context,
+                                false, // from_test is false here, so we train the model
+                            )
+                            .await
+                            {
+                                Ok(_chosen_arm) => {
+                                    #[cfg(debug_assertions)]
+                                    println!(
+                                    "Bandit decision for user intention: {} (0=no_assist, 1=assist)",
+                                    _chosen_arm
+                                );
+                                }
+                                Err(_e) => {
+                                    #[cfg(debug_assertions)]
+                                    eprintln!("Failed to determine chosen arm: {}", _e);
+                                }
+                            }
+                        }
+                        Err(_e) => {
+                            #[cfg(debug_assertions)]
+                            eprintln!("Failed to generate bandit context: {}", _e);
+                        }
+                    }
                 }
                 Err(e) => {
                     // Don't log every error as it's normal to have periods without transitions
@@ -79,16 +110,16 @@ async fn start_automatic_screenshots(
             match image_analysis::take_screenshot(app_handle_clone.clone(), "window".to_string())
                 .await
             {
-                Ok(window_info) => {
+                Ok(_window_info) => {
                     #[cfg(debug_assertions)]
                     println!(
                         "Debug: Automatic screenshot: {} - {} - {}",
-                        window_info.title, window_info.llm_category, window_info.llm_keywords
+                        _window_info.title, _window_info.llm_category, _window_info.llm_keywords
                     );
                 }
-                Err(e) => {
+                Err(_e) => {
                     #[cfg(debug_assertions)]
-                    eprintln!("Debug: Automatic screenshot failed: {}", e);
+                    eprintln!("Debug: Automatic screenshot failed: {}", _e);
                 }
             }
         }

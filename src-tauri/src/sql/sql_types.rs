@@ -47,6 +47,7 @@ pub struct GlobalConfig {
     pub enable_background_tasks: String,
     pub screenshot_delay: String,
     pub user_intention_delay: String,
+    pub app_path: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -70,6 +71,18 @@ impl GlobalConfig {
             "enable_background_tasks",
             "screenshot_delay",
             "user_intention_delay",
+            "app_path",
         ]
     }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct BanditStat {
+    pub id: Option<i64>,
+    pub user_state: String,
+    pub reward: f32,
+    pub to_assist: bool,
+    pub user_action: String,
+    #[serde(default = "chrono::Utc::now")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
 }

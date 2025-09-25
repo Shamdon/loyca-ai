@@ -3,7 +3,8 @@ use crate::{
     sql::{
         sql_errors::DataError,
         sql_types::{
-            AppData, AppTransitionData, GlobalConfig, UserIntentionHistory, WindowInfoData,
+            AppData, AppTransitionData, BanditStat, GlobalConfig, UserIntentionHistory,
+            WindowInfoData,
         },
     },
 };
@@ -11,9 +12,9 @@ use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::{ffi::sqlite3_auto_extension, Connection};
 use sqlite_vec::sqlite3_vec_init;
-use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
+use std::{collections::HashMap, path::Path};
 use tauri::{App, Manager};
 use zerocopy::IntoBytes;
 
@@ -40,7 +41,7 @@ pub fn init(app: &App) -> Result<(), DataError> {
 
     let conn = Connection::open(&db_path)?;
 
-    setup_database(&conn)?;
+    setup_database(&conn, &app_data_dir)?;
 
     // Store the connection in our static variable for later use.
     // The `set` method will fail if it's already been set, which is fine.
@@ -49,7 +50,7 @@ pub fn init(app: &App) -> Result<(), DataError> {
     Ok(())
 }
 
-fn setup_database(conn: &Connection) -> Result<(), DataError> {
+fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataError> {
     // enable foreign key support
     conn.execute("PRAGMA foreign_keys = ON", ())?;
 
@@ -106,13 +107,34 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
         (),
     )?;
 
-    // Create config key-value store table
     conn.execute(
-        "CREATE TABLE IF NOT EXISTS config (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
+        "CREATE TABLE IF NOT EXISTS user_intention_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            llm_user_intention TEXT NOT NULL,
+            llm_user_state TEXT NOT NULL,
+            llm_keywords TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )",
         (),
+    )?;
+
+    // Create config key-value store table
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS bandit_stats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_state TEXT NOT NULL,
+            reward REAL NOT NULL,
+            to_assist BOOLEAN NOT NULL,
+            user_action TEXT NOT NULL,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        )",
+        (),
+    )?;
+
+    // save app_path
+    conn.execute(
+        "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+        rusqlite::params!["app_path", app_data_dir.to_str()],
     )?;
 
     /* EMBEDDINGS SUPPORT
@@ -182,6 +204,7 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         enable_background_tasks: get_value("enable_background_tasks", String::new()),
         screenshot_delay: get_value("screenshot_delay", String::new()),
         user_intention_delay: get_value("user_intention_delay", String::new()),
+        app_path: get_value("app_path", String::new()),
     })
 }
 
@@ -703,4 +726,121 @@ pub fn get_recent_user_intentions(limit: u32) -> Result<Vec<UserIntentionHistory
     }
 
     Ok(intentions)
+}
+
+/// Gets user intention by id
+pub fn get_user_intention_by_id(id: i64) -> Result<UserIntentionHistory, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            uih.id,
+            llm_user_intention,
+            llm_user_state,
+            llm_keywords,
+            uih.created_at,
+            uie.user_intention_embedding
+         FROM user_intention_history uih
+         LEFT JOIN user_intention_embeddings uie ON uih.id = uie.user_intention_id
+         WHERE uih.id = ?
+         LIMIT 1",
+    )?;
+
+    let intention = stmt.query_row([id], |row| {
+        let created_at_str: String = row.get(4)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let user_intention_embedding_raw: Vec<_> = row.get(5)?;
+        let user_intention_embedding = user_intention_embedding_raw
+            .iter()
+            .map(|&e| e as f32)
+            .collect();
+        Ok(UserIntentionHistory {
+            id: Some(row.get(0)?),
+            llm_user_intention: row.get(1)?,
+            llm_user_state: row.get(2)?,
+            llm_keywords: row.get(3)?,
+            created_at,
+            user_intention_embedding,
+        })
+    })?;
+
+    Ok(intention)
+}
+
+/* Insert a bandit stat
+ */
+pub fn insert_bandit_stat(bandit_stat: BanditStat) -> Result<i64, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO bandit_stats (
+            user_state,
+            reward,
+            to_assist,
+            user_action
+        ) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            &bandit_stat.user_state,
+            &bandit_stat.reward,
+            &bandit_stat.to_assist,
+            &bandit_stat.user_action,
+        ],
+    )?;
+
+    let id = conn.last_insert_rowid();
+
+    Ok(id)
+}
+
+/// Gets all bandit stats ordered by timestamp descending
+pub fn get_all_bandit_stats() -> Result<Vec<BanditStat>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            id,
+            user_state,
+            reward,
+            to_assist,
+            user_action,
+            timestamp
+         FROM bandit_stats
+         ORDER BY timestamp DESC",
+    )?;
+
+    let stats_iter = stmt.query_map([], |row| {
+        let created_at_str: String = row.get(5)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        Ok(BanditStat {
+            id: Some(row.get(0)?),
+            user_state: row.get(1)?,
+            reward: row.get(2)?,
+            to_assist: row.get(3)?,
+            user_action: row.get(4)?,
+            created_at,
+        })
+    })?;
+
+    let mut stats = Vec::new();
+    for stat in stats_iter {
+        stats.push(stat?);
+    }
+
+    Ok(stats)
+}
+
+/// Deletes all bandit stats from the database
+pub fn delete_all_bandit_stats() -> Result<(), DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute("DELETE FROM bandit_stats", [])?;
+
+    Ok(())
 }

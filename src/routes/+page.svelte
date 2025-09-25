@@ -5,6 +5,7 @@
     import ConfigForm from "$lib/components/ConfigForm.svelte";
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import ResultDisplay from "$lib/components/ResultDisplay.svelte";
+    import BanditStatsPanel from "$lib/components/BanditStatsPanel.svelte";
     // import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
     import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
@@ -100,6 +101,17 @@
                         Testing
                     </Button>
                 </li>
+                <li>
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "bandit"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
+                        onclick={() => (activeSection = "bandit")}
+                    >
+                        Bandit Stats
+                    </Button>
+                </li>
             </ul>
         </nav>
     </div>
@@ -161,6 +173,10 @@
                             />
                         </div>
                     </div>
+                </div>
+            {:else if activeSection === "bandit"}
+                <div class="max-w-6xl mx-auto space-y-8">
+                    <BanditStatsPanel />
                 </div>
             {/if}
         </div>

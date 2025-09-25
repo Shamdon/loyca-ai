@@ -1,3 +1,4 @@
+use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -5,6 +6,7 @@ use transformer_js::ClassificationManager;
 
 mod background_tasks;
 mod constants;
+mod contextual_bandit;
 mod embedding;
 mod llm;
 mod sql;
@@ -116,6 +118,8 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
             .map_err(|e| format!("Failed to close main window: {}", e))?;
     }
 
+    cb_manager::save_bandit_agent()?;
+
     Ok(())
 }
 
@@ -180,6 +184,12 @@ pub fn run() {
                 std::process::exit(1);
             }
             sql::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
+
+            // Initialize bandit agent
+            if let Err(e) = contextual_bandit::manager::initialize_bandit_agent() {
+                eprintln!("Failed to initialize bandit agent: {}", e);
+            }
+
             Ok(())
         })
         .manage(ClassificationManager::new())
@@ -215,6 +225,12 @@ pub fn run() {
             background_tasks::stop_all_background_tasks,
             background_tasks::manage_background_tasks,
             background_tasks::get_background_tasks_status,
+            // contextual bandit
+            cb_manager::get_choosen_arm_from_user_intention_id,
+            cb_manager::get_bandit_stats,
+            cb_manager::restart_contextual_bandit,
+            notifications::send_notification,
+            notifications::handle_notification_response,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

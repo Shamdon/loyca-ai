@@ -244,9 +244,9 @@ async fn extract_user_intention_at_time(
 
     let user_intention_embedding = create_embedding_internal(&app_handle, intention.clone(), true)
         .await
-        .unwrap_or_else(|e| {
+        .unwrap_or_else(|_e| {
             #[cfg(debug_assertions)]
-            println!("Failed to create embedding for description: {}", e);
+            println!("Failed to create embedding for description: {}", _e);
             vec![0.0; EMBEDDING_SIZE]
         });
 
