@@ -137,51 +137,24 @@
         }
     }
 
-    const handleNotificationAccept = async (id: string) => {
+    const handleNotification = async (id: string, action: string) => {
         try {
+            currentNotificationId = null;
+
             await invoke("handle_notification_response", {
                 response: {
                     id,
-                    action: "accept",
+                    action,
                     timestamp: Date.now(),
                 },
             });
-            lastMessage = "...";
-            toggleMessage();
+            if (action === "accept") {
+                lastMessage = "...";
+                toggleMessage();
+            }
         } catch (err) {
             console.error("Failed to handle notification accept:", err);
         }
-        currentNotificationId = null;
-    };
-
-    const handleNotificationReject = async (id: string) => {
-        try {
-            await invoke("handle_notification_response", {
-                response: {
-                    id,
-                    action: "reject",
-                    timestamp: Date.now(),
-                },
-            });
-        } catch (err) {
-            console.error("Failed to handle notification reject:", err);
-        }
-        currentNotificationId = null;
-    };
-
-    const handleNotificationOmit = async (id: string) => {
-        try {
-            await invoke("handle_notification_response", {
-                response: {
-                    id,
-                    action: "omit",
-                    timestamp: Date.now(),
-                },
-            });
-        } catch (err) {
-            console.error("Failed to handle notification omit:", err);
-        }
-        currentNotificationId = null;
     };
 
     onMount(async () => {
@@ -293,9 +266,7 @@
     <!-- Notification Circle -->
     <NotificationCircle
         notificationId={currentNotificationId}
-        onAccept={handleNotificationAccept}
-        onReject={handleNotificationReject}
-        onOmit={handleNotificationOmit}
+        {handleNotification}
     />
 
     {#if isMessageVisible}

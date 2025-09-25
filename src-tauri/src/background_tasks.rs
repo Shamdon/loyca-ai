@@ -46,7 +46,12 @@ async fn start_automatic_intention_analysis(
                     // Generate bandit context and determine chosen arm
                     match manager::generate_bandit_context(&intention_data) {
                         Ok(bandit_context) => {
-                            match manager::determine_chosen_arm(&bandit_context) {
+                            match manager::determine_chosen_arm_and_notify(
+                                &app_handle_clone,
+                                &bandit_context,
+                            )
+                            .await
+                            {
                                 Ok(chosen_arm) => {
                                     #[cfg(debug_assertions)]
                                     println!(

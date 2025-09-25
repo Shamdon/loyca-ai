@@ -1,4 +1,4 @@
-use contextual_bandit::manager as cb_manager;
+use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -9,7 +9,6 @@ mod constants;
 mod contextual_bandit;
 mod embedding;
 mod llm;
-mod notifications;
 mod sql;
 mod transformer_js;
 mod types;
@@ -226,9 +225,7 @@ pub fn run() {
             background_tasks::get_background_tasks_status,
             // contextual bandit
             cb_manager::get_choosen_arm_from_user_intention_id,
-            // notifications
-            notifications::start_notification_service,
-            notifications::stop_notification_service,
+            notifications::send_notification,
             notifications::handle_notification_response,
         ])
         .run(tauri::generate_context!())

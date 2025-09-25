@@ -1,16 +1,24 @@
-use crate::contextual_bandit::{
-    context::{BanditContext, UserAction},
-    neural_ucb_diag::NeuralUCBDiag,
-};
 use crate::sql;
 use crate::sql::sql_types::UserIntentionHistory;
+use crate::{
+    contextual_bandit::{
+        context::{BanditContext, UserAction},
+        neural_ucb_diag::NeuralUCBDiag,
+    },
+    notifications::send_notification,
+};
 use candle_core::Device;
 use chrono::{Datelike, Timelike, Utc};
 use once_cell::sync::Lazy;
 use std::sync::{Arc, Mutex};
+use tauri::AppHandle;
 
 // Global bandit agent instance
 static BANDIT_AGENT: Lazy<Arc<Mutex<Option<NeuralUCBDiag>>>> =
+    Lazy::new(|| Arc::new(Mutex::new(None)));
+
+// Global storage for the latest bandit context
+static LATEST_BANDIT_CONTEXT: Lazy<Arc<Mutex<Option<BanditContext>>>> =
     Lazy::new(|| Arc::new(Mutex::new(None)));
 
 /// Initialize the Neural UCB bandit agent
@@ -160,7 +168,7 @@ pub fn generate_bandit_context(
         vec![]
     };
 
-    Ok(BanditContext {
+    let context = BanditContext {
         user_state: user_intention.llm_user_state.clone(),
         app_category,
         focus_time: current_app.focus_time as i64,
@@ -174,42 +182,64 @@ pub fn generate_bandit_context(
         user_intention_embedding: user_intention.user_intention_embedding.clone(),
         hour_of_day: user_intention.created_at.hour(),
         day_of_week: user_intention.created_at.weekday().num_days_from_monday(),
-    })
+    };
+
+    // Store the latest context
+    store_latest_bandit_context(&context);
+
+    Ok(context)
 }
 
-/// Determine the chosen arm using the bandit agent
-pub fn determine_chosen_arm(context: &BanditContext) -> Result<usize, String> {
-    let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
+/// Determine the chosen arm using the bandit agent and notify the user
+pub async fn determine_chosen_arm_and_notify(
+    app_handle: &AppHandle,
+    context: &BanditContext,
+) -> Result<usize, String> {
+    let chosen_arm = {
+        let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
 
-    if let Some(ref mut agent) = bandit_agent.as_mut() {
-        let device = Device::Cpu;
-        let feature_dim = context.feature_dim(true);
+        if let Some(ref mut agent) = bandit_agent.as_mut() {
+            let device = Device::Cpu;
+            let feature_dim = context.feature_dim(true);
 
-        // Prepare context tensor for both arms (0: no assist, 1: assist)
-        let context_tensor = context
-            .to_tensor(&device, true)
-            .map_err(|e| format!("Failed to create context tensor: {}", e))?;
-        let zero_context =
-            candle_core::Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)
-                .map_err(|e| format!("Failed to create zero context tensor: {}", e))?;
-        let contexts_for_agent = candle_core::Tensor::cat(&[&zero_context, &context_tensor], 0)
-            .map_err(|e| format!("Failed to concatenate context tensors: {}", e))?;
+            // Prepare context tensor for both arms (0: no assist, 1: assist)
+            let context_tensor = context
+                .to_tensor(&device, true)
+                .map_err(|e| format!("Failed to create context tensor: {}", e))?;
+            let zero_context =
+                candle_core::Tensor::zeros((1, feature_dim), candle_core::DType::F32, &device)
+                    .map_err(|e| format!("Failed to create zero context tensor: {}", e))?;
+            let contexts_for_agent = candle_core::Tensor::cat(&[&zero_context, &context_tensor], 0)
+                .map_err(|e| format!("Failed to concatenate context tensors: {}", e))?;
 
-        // Get agent's decision
-        let (chosen_arm, _g_norm, _ave_sigma, _ave_rew) = agent
-            .select(&contexts_for_agent)
-            .map_err(|e| format!("Failed to select arm: {}", e))?;
+            // Get agent's decision
+            let (chosen_arm, _g_norm, _ave_sigma, _ave_rew) = agent
+                .select(&contexts_for_agent)
+                .map_err(|e| format!("Failed to select arm: {}", e))?;
 
-        #[cfg(debug_assertions)]
-        println!(
-            "Bandit agent chose arm: {} (0=no_assist, 1=assist) [g={:.2}, ave_sigma={:.2}, ave_rew={:.2}]",
-            chosen_arm, _g_norm, _ave_sigma, _ave_rew
-        );
+            #[cfg(debug_assertions)]
+            println!(
+                "Bandit agent chose arm: {} (0=no_assist, 1=assist) [g={:.2}, ave_sigma={:.2}, ave_rew={:.2}]",
+                chosen_arm, _g_norm, _ave_sigma, _ave_rew
+            );
 
-        Ok(chosen_arm)
+            Ok(chosen_arm)
+        } else {
+            Err("Bandit agent not initialized".to_string())
+        }
+    }?; // Drop the mutex guard here
+
+    // Now handle the chosen arm without holding the mutex
+    if chosen_arm == 0 {
+        // No notification, train with omit
+        train_bandit_agent(&context, 0, UserAction::Omit)?;
+        drop_latest_bandit_context();
     } else {
-        Err("Bandit agent not initialized".to_string())
+        // Notify the user and wait for feedback
+        send_notification(app_handle.clone()).await?;
     }
+
+    Ok(chosen_arm)
 }
 
 /// Train the bandit agent with reward feedback (to be called later when we have user feedback)
@@ -255,18 +285,47 @@ pub fn train_bandit_agent(
     }
 }
 
+/// Store the latest bandit context
+pub fn store_latest_bandit_context(context: &BanditContext) {
+    let mut latest_context = LATEST_BANDIT_CONTEXT.lock().unwrap();
+    *latest_context = Some(context.clone());
+
+    #[cfg(debug_assertions)]
+    println!("Stored latest bandit context");
+}
+
+/// Get the latest stored bandit context
+pub fn get_latest_bandit_context() -> Option<BanditContext> {
+    let latest_context = LATEST_BANDIT_CONTEXT.lock().unwrap();
+    latest_context.clone()
+}
+
+/// Drop the latest stored bandit context
+pub fn drop_latest_bandit_context() {
+    let mut latest_context = LATEST_BANDIT_CONTEXT.lock().unwrap();
+    *latest_context = None;
+
+    #[cfg(debug_assertions)]
+    println!("Dropped latest bandit context");
+}
+
 #[tauri::command]
-pub fn get_choosen_arm_from_user_intention_id(user_intention_id: i64) -> Result<usize, String> {
+pub async fn get_choosen_arm_from_user_intention_id(
+    app_handle: tauri::AppHandle,
+    user_intention_id: i64,
+) -> Result<usize, String> {
     let user_intention = sql::get_user_intention_by_id(user_intention_id).unwrap();
     match generate_bandit_context(&user_intention) {
-        Ok(bandit_context) => match determine_chosen_arm(&bandit_context) {
-            Ok(chosen_arm) => Ok(chosen_arm),
-            Err(e) => {
-                #[cfg(debug_assertions)]
-                eprintln!("Failed to determine chosen arm: {}", e);
-                Err(e)
+        Ok(bandit_context) => {
+            match determine_chosen_arm_and_notify(&app_handle, &bandit_context).await {
+                Ok(chosen_arm) => Ok(chosen_arm),
+                Err(e) => {
+                    #[cfg(debug_assertions)]
+                    eprintln!("Failed to determine chosen arm: {}", e);
+                    Err(e)
+                }
             }
-        },
+        }
         Err(e) => {
             #[cfg(debug_assertions)]
             eprintln!("Failed to generate bandit context: {}", e);

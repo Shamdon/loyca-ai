@@ -3,16 +3,9 @@
     import { elasticOut } from "svelte/easing";
     import { Bell, ThumbsUp, ThumbsDown } from "lucide-svelte";
 
-    let {
-        notificationId = null,
-        onAccept,
-        onReject,
-        onOmit,
-    } = $props<{
+    let { notificationId = null, handleNotification } = $props<{
         notificationId: string | null;
-        onAccept: (id: string) => void;
-        onReject: (id: string) => void;
-        onOmit: (id: string) => void;
+        handleNotification: (id: string, action: string) => void;
     }>();
 
     let timeLeft = $state(10);
@@ -57,21 +50,21 @@
 
     const handleAccept = () => {
         if (notificationId) {
-            onAccept(notificationId);
+            handleNotification(notificationId, "accept");
             cleanup();
         }
     };
 
     const handleReject = () => {
         if (notificationId) {
-            onReject(notificationId);
+            handleNotification(notificationId, "reject");
             cleanup();
         }
     };
 
     const handleOmit = () => {
         if (notificationId) {
-            onOmit(notificationId);
+            handleNotification(notificationId, "omit");
             cleanup();
         }
     };
