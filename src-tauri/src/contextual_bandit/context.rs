@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::constants;
 use anyhow::Result;
 use candle_core::{Device, Tensor};
@@ -8,6 +10,16 @@ pub enum UserAction {
     Accept,
     Reject,
     Omit,
+}
+
+impl fmt::Display for UserAction {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        match self {
+            UserAction::Accept => write!(f, "accept"),
+            UserAction::Reject => write!(f, "reject"),
+            UserAction::Omit => write!(f, "omit"),
+        }
+    }
 }
 
 /// Represents synthetic context data similar to what would be stored in the database

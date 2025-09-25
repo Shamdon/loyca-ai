@@ -75,3 +75,14 @@ impl GlobalConfig {
         ]
     }
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct BanditStat {
+    pub id: Option<i64>,
+    pub user_state: String,
+    pub reward: f32,
+    pub to_assist: bool,
+    pub user_action: String,
+    #[serde(default = "chrono::Utc::now")]
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

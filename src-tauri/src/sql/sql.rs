@@ -3,7 +3,8 @@ use crate::{
     sql::{
         sql_errors::DataError,
         sql_types::{
-            AppData, AppTransitionData, GlobalConfig, UserIntentionHistory, WindowInfoData,
+            AppData, AppTransitionData, BanditStat, GlobalConfig, UserIntentionHistory,
+            WindowInfoData,
         },
     },
 };
@@ -106,11 +107,26 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         (),
     )?;
 
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS user_intention_history (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            llm_user_intention TEXT NOT NULL,
+            llm_user_state TEXT NOT NULL,
+            llm_keywords TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )",
+        (),
+    )?;
+
     // Create config key-value store table
     conn.execute(
-        "CREATE TABLE IF NOT EXISTS config (
-            key TEXT PRIMARY KEY,
-            value TEXT NOT NULL
+        "CREATE TABLE IF NOT EXISTS bandit_stats (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_state TEXT NOT NULL,
+            reward REAL NOT NULL,
+            to_assist BOOLEAN NOT NULL,
+            user_action TEXT NOT NULL,
+            timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
         )",
         (),
     )?;
@@ -750,4 +766,33 @@ pub fn get_user_intention_by_id(id: i64) -> Result<UserIntentionHistory, DataErr
     })?;
 
     Ok(intention)
+}
+
+/* Insert a bandit stat
+ */
+pub fn insert_bandit_stat(bandit_stat: BanditStat) -> Result<i64, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO bandit_stats (
+            user_state,
+            reward,
+            to_assist,
+            user_action
+        ) VALUES (?1, ?2, ?3, ?4)",
+        rusqlite::params![
+            &bandit_stat.user_state,
+            &bandit_stat.reward,
+            &bandit_stat.to_assist,
+            &bandit_stat.user_action,
+        ],
+    )?;
+
+    let id = conn.last_insert_rowid();
+
+    Ok(id)
 }

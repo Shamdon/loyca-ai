@@ -1,4 +1,4 @@
-use crate::sql::sql_types::UserIntentionHistory;
+use crate::sql::sql_types::{BanditStat, UserIntentionHistory};
 use crate::{constants, sql};
 use crate::{
     contextual_bandit::{
@@ -340,6 +340,15 @@ pub fn train_bandit_agent(
             "Trained bandit agent with reward: {} for arm: {}",
             reward, chosen_arm
         );
+
+        sql::insert_bandit_stat(BanditStat {
+            id: None,
+            user_state: context.user_state.clone(),
+            to_assist: chosen_arm == 1,
+            user_action: user_action.to_string(),
+            reward,
+            created_at: chrono::Utc::now(),
+        })?;
 
         // Drop the mutex guard before calling save to avoid deadlock
         drop(bandit_agent);

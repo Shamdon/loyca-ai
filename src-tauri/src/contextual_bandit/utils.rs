@@ -1,17 +1,47 @@
 use std::collections::HashSet;
 
+/// Calculate Jaccard similarity between two keyword sets
+pub fn calculate_jaccard_similarity(keywords1: &[String], keywords2: &[String]) -> f32 {
+    if keywords1.is_empty() && keywords2.is_empty() {
+        return 1.0;
+    }
+    if keywords1.is_empty() || keywords2.is_empty() {
+        return 0.0;
+    }
+
+    let set1: HashSet<&String> = keywords1.iter().collect();
+    let set2: HashSet<&String> = keywords2.iter().collect();
+
+    let intersection_size = set1.intersection(&set2).count();
+    let union_size = set1.union(&set2).count();
+
+    if union_size == 0 {
+        0.0
+    } else {
+        intersection_size as f32 / union_size as f32
+    }
+}
+
+/////////////////////////
+//// SIMULATION ONLY ////
+////////////////////////
+
 /// Statistics for tracking performance
+#[cfg(test)]
 #[derive(Debug, Clone)]
 pub struct BanditStats {
+    pub user_states: Vec<String>,
     pub rewards: Vec<f32>,
     pub regrets: Vec<f32>,
     pub actions: Vec<usize>,
     pub acceptance_rates: Vec<f32>,
 }
 
+#[cfg(test)]
 impl BanditStats {
     pub fn new() -> Self {
         Self {
+            user_states: Vec::new(),
             rewards: Vec::new(),
             regrets: Vec::new(),
             actions: Vec::new(),
@@ -19,7 +49,15 @@ impl BanditStats {
         }
     }
 
-    pub fn add_observation(&mut self, reward: f32, regret: f32, action: usize, accepted: bool) {
+    pub fn add_observation(
+        &mut self,
+        user_state: String,
+        reward: f32,
+        regret: f32,
+        action: usize,
+        accepted: bool,
+    ) {
+        self.user_states.push(user_state);
         self.rewards.push(reward);
         self.regrets.push(regret);
         self.actions.push(action);
@@ -90,32 +128,6 @@ impl BanditStats {
         (avg_reward, avg_regret)
     }
 }
-
-/// Calculate Jaccard similarity between two keyword sets
-pub fn calculate_jaccard_similarity(keywords1: &[String], keywords2: &[String]) -> f32 {
-    if keywords1.is_empty() && keywords2.is_empty() {
-        return 1.0;
-    }
-    if keywords1.is_empty() || keywords2.is_empty() {
-        return 0.0;
-    }
-
-    let set1: HashSet<&String> = keywords1.iter().collect();
-    let set2: HashSet<&String> = keywords2.iter().collect();
-
-    let intersection_size = set1.intersection(&set2).count();
-    let union_size = set1.union(&set2).count();
-
-    if union_size == 0 {
-        0.0
-    } else {
-        intersection_size as f32 / union_size as f32
-    }
-}
-
-/////////////////////////
-//// SIMULATION ONLY ////
-////////////////////////
 
 /// Generate realistic window keywords based on category
 #[cfg(test)]

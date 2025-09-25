@@ -258,7 +258,7 @@ impl UserSimulator {
     }
 
     fn get_user_action(&self, context: &BanditContext, rng: &mut impl Rng) -> UserAction {
-        let (accept_prob, reject_prob, omit_prob) = self.get_action_probabilities(context);
+        let (accept_prob, reject_prob, _) = self.get_action_probabilities(context);
         let rand_val = rng.random::<f32>();
 
         if rand_val < accept_prob {
@@ -423,6 +423,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
             .push(reward);
 
         stats.add_observation(
+            context.user_state.clone(),
             reward,
             regret,
             chosen_arm,
@@ -1134,6 +1135,7 @@ fn test_edge_cases_and_robustness() -> Result<()> {
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             let regret = optimal_reward - reward;
             scenario_stats.add_observation(
+                context.user_state.clone(),
                 reward,
                 regret,
                 chosen_arm,
@@ -1221,6 +1223,7 @@ fn test_parameter_sensitivity() -> Result<()> {
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             let regret = optimal_reward - reward;
             config_stats.add_observation(
+                context.user_state.clone(),
                 reward,
                 regret,
                 chosen_arm,
@@ -1324,6 +1327,7 @@ fn test_long_term_stability() -> Result<()> {
         let optimal_reward = no_assist_reward.max(expected_assist_reward);
         let regret = optimal_reward - reward;
         stability_stats.add_observation(
+            context.user_state.clone(),
             reward,
             regret,
             chosen_arm,
@@ -1552,6 +1556,7 @@ fn run_single_simulation(use_embedding: bool, seed: u64) -> Result<utils::Bandit
         let regret = optimal_reward - reward;
 
         stats.add_observation(
+            context.user_state.clone(),
             reward,
             regret,
             chosen_arm,
