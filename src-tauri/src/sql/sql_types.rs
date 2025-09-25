@@ -47,6 +47,7 @@ pub struct GlobalConfig {
     pub enable_background_tasks: String,
     pub screenshot_delay: String,
     pub user_intention_delay: String,
+    pub app_path: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -70,6 +71,7 @@ impl GlobalConfig {
             "enable_background_tasks",
             "screenshot_delay",
             "user_intention_delay",
+            "app_path",
         ]
     }
 }

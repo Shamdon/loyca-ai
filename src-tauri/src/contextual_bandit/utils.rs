@@ -7,7 +7,6 @@ pub struct BanditStats {
     pub regrets: Vec<f32>,
     pub actions: Vec<usize>,
     pub acceptance_rates: Vec<f32>,
-    pub convergence_window: usize,
 }
 
 impl BanditStats {
@@ -17,7 +16,6 @@ impl BanditStats {
             regrets: Vec::new(),
             actions: Vec::new(),
             acceptance_rates: Vec::new(),
-            convergence_window: 50,
         }
     }
 
@@ -90,22 +88,6 @@ impl BanditStats {
         };
 
         (avg_reward, avg_regret)
-    }
-
-    pub fn has_converged(&self) -> bool {
-        if self.rewards.len() < self.convergence_window * 2 {
-            return false;
-        }
-
-        let mid_point = self.rewards.len() - self.convergence_window;
-        let early_window = &self.rewards[mid_point - self.convergence_window..mid_point];
-        let recent_window = &self.rewards[mid_point..];
-
-        let early_mean = early_window.iter().sum::<f32>() / early_window.len() as f32;
-        let recent_mean = recent_window.iter().sum::<f32>() / recent_window.len() as f32;
-
-        // Consider converged if recent performance is within 5% of earlier performance
-        (recent_mean - early_mean).abs() < 0.05
     }
 }
 

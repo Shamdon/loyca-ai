@@ -280,7 +280,6 @@ fn test_neural_ucb_with_synthetic_data() -> Result<()> {
     println!("- Keyword similarity analysis");
     println!("- Focus time patterns");
     println!("- Session context and consistency");
-    println!("- Statistical analysis and convergence detection");
 
     // Test multiple random seeds for robustness
     let test_seeds = [42, 123, 456, 789];
@@ -347,11 +346,10 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
     let mut similarity_impacts = Vec::new();
     let mut transition_impacts = Vec::new();
     let mut learning_curve = Vec::new();
-    let mut convergence_detected = false;
 
     if seed == 42 {
         println!(
-            "\n{:^7}|{:^12}|{:^12}|{:^8}|{:^6}|{:^6}|{:^8}|{:^8}|{:^8}|{:^8}|{:^8}",
+            "\n{:^7}|{:^12}|{:^12}|{:^8}|{:^6}|{:^6}|{:^8}|{:^8}|{:^8}|{:^8}",
             "Round",
             "State",
             "Category",
@@ -362,9 +360,8 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
             "Regret",
             "Avg",
             "Assist%",
-            "Conv?"
         );
-        println!("{}", "-".repeat(135));
+        println!("{}", "-".repeat(120));
     }
 
     for (round, context) in contexts.iter().enumerate() {
@@ -440,20 +437,12 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
             learning_curve.push((round, recent_reward, recent_regret, stats.assist_rate()));
         }
 
-        if !convergence_detected && round > 200 && stats.has_converged() {
-            convergence_detected = true;
-            if seed == 42 {
-                println!(">>> Convergence detected at round {}", round + 1);
-            }
-        }
-
         if seed == 42 && (round % 25 == 0 || round == contexts.len() - 1) {
             let action_str = if chosen_arm == 0 { "NoAst" } else { "Ast" };
             let avg_reward = total_reward / (round + 1) as f32;
             let current_assist_rate = decisions[1] as f32 / (round + 1) as f32 * 100.0;
-            let conv_indicator = if convergence_detected { "✓" } else { "-" };
             println!(
-                "| {:<5} | {:<10} | {:<10} | {:<6} | {:>4} | {:>4.2} | {:>6.2} | {:>6.2} | {:>6.3} | {:>6.1}% | {:>6}",
+                "| {:<5} | {:<10} | {:<10} | {:<6} | {:>4} | {:>4.2} | {:>6.2} | {:>6.2} | {:>6.3} | {:>6.1}%",
                 round + 1,
                 &context.user_state[..10.min(context.user_state.len())],
                 &context.app_category[..10.min(context.app_category.len())],
@@ -463,8 +452,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
                 reward,
                 regret,
                 avg_reward,
-                current_assist_rate,
-                conv_indicator
+                current_assist_rate
             );
         }
     }
@@ -510,14 +498,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
         );
         println!("Assist Rate: {:.1}%", assist_rate * 100.0);
         println!("Acceptance Rate: {:.1}%", avg_acceptance * 100.0);
-        println!(
-            "Convergence: {}",
-            if convergence_detected {
-                "Detected"
-            } else {
-                "Not detected"
-            }
-        );
+
         println!(
             "High Similarity Assists: {} ({:.1}%)",
             high_similarity_assists,
@@ -813,13 +794,6 @@ fn analyze_robustness(seed_results: &[utils::BanditStats]) {
     } else {
         println!("  ⚠️  Results vary significantly across seeds");
     }
-
-    let converged_count = seed_results.iter().filter(|s| s.has_converged()).count();
-    println!(
-        "  Convergence: {}/{} seeds",
-        converged_count,
-        seed_results.len()
-    );
 }
 
 /// Test adaptation with comprehensive context features

@@ -36,6 +36,7 @@
                 "get_choosen_arm_from_user_intention_id",
                 {
                     userIntentionId: userIntention.id,
+                    fromTest: true,
                 },
             );
             chosenArm = arm;

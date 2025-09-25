@@ -43,3 +43,6 @@ pub const JACCARD_SIMILARITY_THRESHOLD: f64 = 0.7;
 pub const EMBEDDING_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
 pub const EMBEDDING_MODEL_REVISION: &str = "refs/pr/21";
 pub const EMBEDDING_SIZE: usize = 384;
+
+// Context Bandit Model name
+pub const BANDIT_MODEL_NAME: &str = "context_bandit_model";

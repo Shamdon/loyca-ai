@@ -1,5 +1,5 @@
-use crate::sql;
 use crate::sql::sql_types::UserIntentionHistory;
+use crate::{constants, sql};
 use crate::{
     contextual_bandit::{
         context::{BanditContext, UserAction},
@@ -10,6 +10,7 @@ use crate::{
 use candle_core::Device;
 use chrono::{Datelike, Timelike, Utc};
 use once_cell::sync::Lazy;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use tauri::AppHandle;
 
@@ -21,8 +22,68 @@ static BANDIT_AGENT: Lazy<Arc<Mutex<Option<NeuralUCBDiag>>>> =
 static LATEST_BANDIT_CONTEXT: Lazy<Arc<Mutex<Option<BanditContext>>>> =
     Lazy::new(|| Arc::new(Mutex::new(None)));
 
+/// Save the bandit agent to disk
+pub fn save_bandit_agent() -> Result<(), String> {
+    let global_config = sql::get_config()?;
+    let bandit_agent = BANDIT_AGENT.lock().unwrap();
+    if let Some(ref agent) = bandit_agent.as_ref() {
+        let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_NAME);
+        agent
+            .save(&save_path)
+            .map_err(|e| format!("Failed to save bandit agent: {}", e))?;
+
+        #[cfg(debug_assertions)]
+        println!("Saved bandit agent to: {}", save_path.display());
+
+        Ok(())
+    } else {
+        Err("Bandit agent not initialized".to_string())
+    }
+}
+
+/// Load the bandit agent from disk if it exists
+pub fn load_bandit_agent() -> Result<bool, String> {
+    let global_config = sql::get_config()?;
+    let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_NAME);
+
+    let device = Device::Cpu;
+    let agent = NeuralUCBDiag::load(&save_path, &device)
+        .map_err(|e| format!("Failed to load bandit agent: {}", e))?;
+
+    let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
+    *bandit_agent = Some(agent);
+
+    #[cfg(debug_assertions)]
+    println!("Loaded bandit agent from: {}", save_path.display());
+
+    Ok(true)
+}
+
 /// Initialize the Neural UCB bandit agent
 pub fn initialize_bandit_agent() -> Result<(), String> {
+    // First try to load existing model
+    match load_bandit_agent() {
+        Ok(true) => {
+            // Successfully loaded existing model
+            #[cfg(debug_assertions)]
+            println!("Initialized bandit agent from saved model");
+            return Ok(());
+        }
+        Ok(false) => {
+            // No saved model found, create new one
+            #[cfg(debug_assertions)]
+            println!("No saved model found, creating new bandit agent");
+        }
+        Err(e) => {
+            // Error loading, create new one
+            #[cfg(debug_assertions)]
+            println!(
+                "Error loading saved model ({}), creating new bandit agent",
+                e
+            );
+        }
+    }
+
     let device = Device::Cpu;
 
     // Calculate feature dimension (with embedding)
@@ -55,7 +116,7 @@ pub fn initialize_bandit_agent() -> Result<(), String> {
 
     #[cfg(debug_assertions)]
     println!(
-        "Initialized Neural UCB bandit agent with feature_dim={}",
+        "Initialized new Neural UCB bandit agent with feature_dim={}",
         feature_dim
     );
 
@@ -194,6 +255,7 @@ pub fn generate_bandit_context(
 pub async fn determine_chosen_arm_and_notify(
     app_handle: &AppHandle,
     context: &BanditContext,
+    from_test: bool,
 ) -> Result<usize, String> {
     let chosen_arm = {
         let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
@@ -230,13 +292,13 @@ pub async fn determine_chosen_arm_and_notify(
     }?; // Drop the mutex guard here
 
     // Now handle the chosen arm without holding the mutex
-    if chosen_arm == 0 {
+    if chosen_arm == 0 && !from_test {
         // No notification, train with omit
         train_bandit_agent(&context, 0, UserAction::Omit)?;
         drop_latest_bandit_context();
     } else {
         // Notify the user and wait for feedback
-        send_notification(app_handle.clone()).await?;
+        send_notification(app_handle.clone(), from_test).await?;
     }
 
     Ok(chosen_arm)
@@ -279,6 +341,13 @@ pub fn train_bandit_agent(
             reward, chosen_arm
         );
 
+        // Drop the mutex guard before calling save to avoid deadlock
+        drop(bandit_agent);
+        if let Err(e) = save_bandit_agent() {
+            #[cfg(debug_assertions)]
+            eprintln!("Failed to save bandit agent: {}", e);
+        }
+
         Ok(())
     } else {
         Err("Bandit agent not initialized".to_string())
@@ -313,11 +382,12 @@ pub fn drop_latest_bandit_context() {
 pub async fn get_choosen_arm_from_user_intention_id(
     app_handle: tauri::AppHandle,
     user_intention_id: i64,
+    from_test: bool,
 ) -> Result<usize, String> {
     let user_intention = sql::get_user_intention_by_id(user_intention_id).unwrap();
     match generate_bandit_context(&user_intention) {
         Ok(bandit_context) => {
-            match determine_chosen_arm_and_notify(&app_handle, &bandit_context).await {
+            match determine_chosen_arm_and_notify(&app_handle, &bandit_context, from_test).await {
                 Ok(chosen_arm) => Ok(chosen_arm),
                 Err(e) => {
                     #[cfg(debug_assertions)]

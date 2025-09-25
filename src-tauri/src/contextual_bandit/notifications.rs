@@ -5,20 +5,32 @@ use uuid::Uuid;
 use crate::contextual_bandit::{context::UserAction, manager};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationPayload {
+    pub id: String,
+    pub from_test: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotificationResponse {
     pub id: String,
     pub action: String, // "accept", "reject", "omit"
     pub timestamp: i64,
+    pub from_test: bool,
 }
 
 /// Send a notification with a generated UUID
 #[tauri::command]
-pub async fn send_notification(app_handle: AppHandle) -> Result<String, String> {
+pub async fn send_notification(app_handle: AppHandle, from_test: bool) -> Result<String, String> {
     // Generate a unique UUID for this notification
     let notification_uuid = Uuid::new_v4().to_string();
 
+    let payload = NotificationPayload {
+        id: notification_uuid.clone(),
+        from_test,
+    };
+
     app_handle
-        .emit("notification", &notification_uuid)
+        .emit("notification", &payload)
         .map_err(|e| format!("Failed to emit notification: {}", e))?;
 
     #[cfg(debug_assertions)]
@@ -35,6 +47,10 @@ pub async fn handle_notification_response(response: NotificationResponse) -> Res
         "Received notification response: {} - {} at {}",
         response.id, response.action, response.timestamp
     );
+
+    if response.from_test {
+        return Ok(());
+    }
 
     match manager::get_latest_bandit_context() {
         Some(context) => {

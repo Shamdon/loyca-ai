@@ -3,9 +3,12 @@
     import { elasticOut } from "svelte/easing";
     import { Bell, ThumbsUp, ThumbsDown } from "lucide-svelte";
 
-    let { notificationId = null, handleNotification } = $props<{
-        notificationId: string | null;
-        handleNotification: (id: string, action: string) => void;
+    let { notification = null, handleNotification } = $props<{
+        notification: {
+            id: string;
+            fromTest: boolean;
+        } | null;
+        handleNotification: (action: string) => void;
     }>();
 
     let timeLeft = $state(10);
@@ -14,7 +17,7 @@
     let countdownId: number | null = null;
 
     $effect(() => {
-        if (notificationId) {
+        if (notification) {
             // Reset state for new notification
             timeLeft = 10;
             isExpanded = false;
@@ -49,24 +52,18 @@
     });
 
     const handleAccept = () => {
-        if (notificationId) {
-            handleNotification(notificationId, "accept");
-            cleanup();
-        }
+        handleNotification("accept");
+        cleanup();
     };
 
     const handleReject = () => {
-        if (notificationId) {
-            handleNotification(notificationId, "reject");
-            cleanup();
-        }
+        handleNotification("reject");
+        cleanup();
     };
 
     const handleOmit = () => {
-        if (notificationId) {
-            handleNotification(notificationId, "omit");
-            cleanup();
-        }
+        handleNotification("omit");
+        cleanup();
     };
 
     const cleanup = () => {
@@ -85,7 +82,7 @@
     };
 </script>
 
-{#if notificationId}
+{#if notification}
     <div
         class="absolute bottom-4 right-5 z-100"
         transition:scale={{ duration: 400, easing: elasticOut }}

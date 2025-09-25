@@ -49,25 +49,26 @@ async fn start_automatic_intention_analysis(
                             match manager::determine_chosen_arm_and_notify(
                                 &app_handle_clone,
                                 &bandit_context,
+                                false, // from_test is false here, so we train the model
                             )
                             .await
                             {
-                                Ok(chosen_arm) => {
+                                Ok(_chosen_arm) => {
                                     #[cfg(debug_assertions)]
                                     println!(
                                     "Bandit decision for user intention: {} (0=no_assist, 1=assist)",
-                                    chosen_arm
+                                    _chosen_arm
                                 );
                                 }
-                                Err(e) => {
+                                Err(_e) => {
                                     #[cfg(debug_assertions)]
-                                    eprintln!("Failed to determine chosen arm: {}", e);
+                                    eprintln!("Failed to determine chosen arm: {}", _e);
                                 }
                             }
                         }
-                        Err(e) => {
+                        Err(_e) => {
                             #[cfg(debug_assertions)]
-                            eprintln!("Failed to generate bandit context: {}", e);
+                            eprintln!("Failed to generate bandit context: {}", _e);
                         }
                     }
                 }

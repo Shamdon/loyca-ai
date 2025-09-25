@@ -11,9 +11,9 @@ use chrono::{DateTime, TimeZone, Utc};
 use once_cell::sync::OnceCell;
 use rusqlite::{ffi::sqlite3_auto_extension, Connection};
 use sqlite_vec::sqlite3_vec_init;
-use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
+use std::{collections::HashMap, path::Path};
 use tauri::{App, Manager};
 use zerocopy::IntoBytes;
 
@@ -40,7 +40,7 @@ pub fn init(app: &App) -> Result<(), DataError> {
 
     let conn = Connection::open(&db_path)?;
 
-    setup_database(&conn)?;
+    setup_database(&conn, &app_data_dir)?;
 
     // Store the connection in our static variable for later use.
     // The `set` method will fail if it's already been set, which is fine.
@@ -49,7 +49,7 @@ pub fn init(app: &App) -> Result<(), DataError> {
     Ok(())
 }
 
-fn setup_database(conn: &Connection) -> Result<(), DataError> {
+fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataError> {
     // enable foreign key support
     conn.execute("PRAGMA foreign_keys = ON", ())?;
 
@@ -113,6 +113,12 @@ fn setup_database(conn: &Connection) -> Result<(), DataError> {
             value TEXT NOT NULL
         )",
         (),
+    )?;
+
+    // save app_path
+    conn.execute(
+        "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+        rusqlite::params!["app_path", app_data_dir.to_str()],
     )?;
 
     /* EMBEDDINGS SUPPORT
@@ -182,6 +188,7 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         enable_background_tasks: get_value("enable_background_tasks", String::new()),
         screenshot_delay: get_value("screenshot_delay", String::new()),
         user_intention_delay: get_value("user_intention_delay", String::new()),
+        app_path: get_value("app_path", String::new()),
     })
 }
 

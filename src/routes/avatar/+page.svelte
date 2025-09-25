@@ -19,7 +19,9 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
-    let currentNotificationId = $state<string | null>(null);
+    let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
+        null,
+    );
 
     // --- Constants ---
     const AVATAR_SIZE = 80;
@@ -137,15 +139,19 @@
         }
     }
 
-    const handleNotification = async (id: string, action: string) => {
+    const handleNotification = async (action: string) => {
         try {
-            currentNotificationId = null;
+            if (!currentNotification) return;
+
+            const { id, fromTest } = currentNotification;
+            currentNotification = null;
 
             await invoke("handle_notification_response", {
                 response: {
                     id,
                     action,
                     timestamp: Date.now(),
+                    from_test: fromTest,
                 },
             });
             if (action === "accept") {
@@ -188,12 +194,15 @@
             },
         );
 
-        const unlistenNotification = await listen<string>(
-            "notification",
-            (event) => {
-                currentNotificationId = event.payload;
-            },
-        );
+        const unlistenNotification = await listen<{
+            id: string;
+            from_test: boolean;
+        }>("notification", (event) => {
+            currentNotification = {
+                id: event.payload.id,
+                fromTest: event.payload.from_test,
+            };
+        });
 
         // Start notification service
         try {
@@ -265,7 +274,7 @@
 
     <!-- Notification Circle -->
     <NotificationCircle
-        notificationId={currentNotificationId}
+        notification={currentNotification}
         {handleNotification}
     />
 

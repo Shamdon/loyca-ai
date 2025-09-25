@@ -118,6 +118,8 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
             .map_err(|e| format!("Failed to close main window: {}", e))?;
     }
 
+    cb_manager::save_bandit_agent()?;
+
     Ok(())
 }
 
