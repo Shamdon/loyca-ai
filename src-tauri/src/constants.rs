@@ -45,4 +45,4 @@ pub const EMBEDDING_MODEL_REVISION: &str = "refs/pr/21";
 pub const EMBEDDING_SIZE: usize = 384;
 
 // Context Bandit Model name
-pub const BANDIT_MODEL_NAME: &str = "context_bandit_model";
+pub const BANDIT_MODEL_PATH: &str = "context_bandit_model";

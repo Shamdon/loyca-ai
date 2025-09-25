@@ -96,13 +96,16 @@ impl NeuralUCBDiag {
     pub fn save<P: AsRef<Path>>(&self, base_path: P) -> Result<()> {
         let base_path = base_path.as_ref();
 
+        // Create directory if it doesn't exist
+        fs::create_dir_all(base_path)?;
+
         // Save configuration to JSON
-        let config_path = format!("{}.config.json", base_path.display());
+        let config_path = format!("{}/config.json", base_path.display());
         let config_json = serde_json::to_string_pretty(&self.config)?;
         fs::write(&config_path, config_json)?;
 
         // Save model weights and u tensor to safetensors
-        let model_path = format!("{}.safetensors", base_path.display());
+        let model_path = format!("{}/model.safetensors", base_path.display());
         let mut tensors_to_save = HashMap::new();
 
         // Save network weights using the actual variable names from varmap
@@ -131,7 +134,7 @@ impl NeuralUCBDiag {
         let base_path = base_path.as_ref();
 
         // Load configuration from JSON
-        let config_path = format!("{}.config.json", base_path.display());
+        let config_path = format!("{}/config.json", base_path.display());
         let config_json = fs::read_to_string(&config_path)?;
         let config: NeuralUCBDiagConfig = serde_json::from_str(&config_json)?;
 
@@ -141,7 +144,7 @@ impl NeuralUCBDiag {
         let network = Network::new(vb, config.dim, config.hidden_size)?;
 
         // Load tensors from safetensors
-        let model_path = format!("{}.safetensors", base_path.display());
+        let model_path = format!("{}/model.safetensors", base_path.display());
         let tensors = safetensors::load(&model_path, device)?;
 
         // Load network parameters using the actual variable names
@@ -964,8 +967,7 @@ mod tests {
         let (arm2, _, _, _) = loaded_agent.select(&test_contexts)?;
 
         // Clean up test files
-        let _ = fs::remove_file("test_neural_ucb.config.json");
-        let _ = fs::remove_file("test_neural_ucb.safetensors");
+        let _ = fs::remove_dir_all("test_neural_ucb");
 
         println!("Save/Load test passed!");
         println!("Original prediction: {:.6}", original_prediction);

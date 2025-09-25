@@ -227,6 +227,8 @@ pub fn run() {
             background_tasks::get_background_tasks_status,
             // contextual bandit
             cb_manager::get_choosen_arm_from_user_intention_id,
+            cb_manager::get_bandit_stats,
+            cb_manager::restart_contextual_bandit,
             notifications::send_notification,
             notifications::handle_notification_response,
         ])

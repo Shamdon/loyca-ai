@@ -27,7 +27,7 @@ pub fn save_bandit_agent() -> Result<(), String> {
     let global_config = sql::get_config()?;
     let bandit_agent = BANDIT_AGENT.lock().unwrap();
     if let Some(ref agent) = bandit_agent.as_ref() {
-        let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_NAME);
+        let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_PATH);
         agent
             .save(&save_path)
             .map_err(|e| format!("Failed to save bandit agent: {}", e))?;
@@ -44,7 +44,7 @@ pub fn save_bandit_agent() -> Result<(), String> {
 /// Load the bandit agent from disk if it exists
 pub fn load_bandit_agent() -> Result<bool, String> {
     let global_config = sql::get_config()?;
-    let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_NAME);
+    let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_PATH);
 
     let device = Device::Cpu;
     let agent = NeuralUCBDiag::load(&save_path, &device)
@@ -385,6 +385,58 @@ pub fn drop_latest_bandit_context() {
 
     #[cfg(debug_assertions)]
     println!("Dropped latest bandit context");
+}
+
+/// Delete the bandit model checkpoint from disk
+pub fn delete_bandit_model_checkpoint() -> Result<(), String> {
+    let global_config = sql::get_config()?;
+    let model_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_PATH);
+
+    if model_path.exists() {
+        std::fs::remove_dir_all(&model_path)
+            .map_err(|e| format!("Failed to delete model checkpoint: {}", e))?;
+
+        #[cfg(debug_assertions)]
+        println!("Deleted bandit model checkpoint: {}", model_path.display());
+    }
+
+    Ok(())
+}
+
+/// Restart the bandit by clearing stats, deleting model, and reinitializing
+pub fn restart_bandit() -> Result<(), String> {
+    // Clear bandit stats from database
+    sql::delete_all_bandit_stats().map_err(|e| format!("Failed to delete bandit stats: {}", e))?;
+
+    // Delete model checkpoint
+    delete_bandit_model_checkpoint()?;
+
+    // Clear in-memory agent
+    {
+        let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
+        *bandit_agent = None;
+    }
+
+    // Clear latest context
+    drop_latest_bandit_context();
+
+    // Reinitialize with fresh model
+    initialize_bandit_agent()?;
+
+    #[cfg(debug_assertions)]
+    println!("Successfully restarted bandit");
+
+    Ok(())
+}
+
+#[tauri::command]
+pub fn get_bandit_stats() -> Result<Vec<sql::sql_types::BanditStat>, String> {
+    sql::get_all_bandit_stats().map_err(|e| format!("Failed to get bandit stats: {}", e))
+}
+
+#[tauri::command]
+pub fn restart_contextual_bandit() -> Result<(), String> {
+    restart_bandit()
 }
 
 #[tauri::command]

@@ -52,3 +52,12 @@ export interface EmbeddingResponse {
   embeddings: number[];
   dimension: number;
 }
+
+export interface BanditStat {
+  id?: number;
+  user_state: string;
+  reward: number;
+  to_assist: boolean;
+  user_action: string;
+  created_at: string;
+}
