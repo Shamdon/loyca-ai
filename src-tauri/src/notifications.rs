@@ -9,15 +9,6 @@ static NOTIFICATION_TASK_HANDLE: Lazy<Arc<Mutex<Option<JoinHandle<()>>>>> =
     Lazy::new(|| Arc::new(Mutex::new(None)));
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct NotificationData {
-    pub id: String,
-    pub title: String,
-    pub message: String,
-    pub timestamp: i64,
-    pub notification_type: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotificationResponse {
     pub id: String,
     pub action: String, // "accept", "reject", "omit"
@@ -41,20 +32,14 @@ pub async fn start_notification_service(app_handle: AppHandle) -> Result<String,
         loop {
             interval.tick().await;
 
-            let notification_data = NotificationData {
-                id: uuid::Uuid::new_v4().to_string(),
-                title: "System Update".to_string(),
-                message: get_random_notification_message(),
-                timestamp: chrono::Utc::now().timestamp(),
-                notification_type: "info".to_string(),
-            };
+            let notification_id = uuid::Uuid::new_v4().to_string();
 
-            if let Err(e) = app_handle_clone.emit("notification", &notification_data) {
+            if let Err(e) = app_handle_clone.emit("notification", &notification_id) {
                 #[cfg(debug_assertions)]
                 eprintln!("Failed to emit notification: {}", e);
             } else {
                 #[cfg(debug_assertions)]
-                println!("Emitted notification: {}", notification_data.id);
+                println!("Emitted notification: {}", notification_id);
             }
         }
     });
@@ -103,23 +88,4 @@ pub async fn handle_notification_response(
         "omit" => Ok(format!("Notification {} omitted", response.id)),
         _ => Err(format!("Invalid action: {}", response.action)),
     }
-}
-
-/// Generate random notification messages for demo purposes
-fn get_random_notification_message() -> String {
-    let messages = vec![
-        "Your system is running optimally",
-        "New insights are available",
-        "AI analysis completed",
-        "Background tasks updated",
-        "System health check complete",
-        "New recommendations ready",
-        "Performance metrics updated",
-        "User behavior patterns detected",
-        "Optimization suggestions available",
-        "System synchronization complete",
-    ];
-
-    let index = chrono::Utc::now().timestamp() as usize % messages.len();
-    messages[index].to_string()
 }

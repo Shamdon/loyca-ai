@@ -9,8 +9,6 @@
     import { Settings } from "lucide-svelte";
     import { fade } from "svelte/transition";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
-    import { takeScreenshot } from "$lib/utils/takeScreenshot";
-    import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -21,13 +19,7 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
-    let currentNotification = $state<{
-        id: string;
-        title: string;
-        message: string;
-        timestamp: number;
-        notification_type: string;
-    } | null>(null);
+    let currentNotificationId = $state<string | null>(null);
 
     // --- Constants ---
     const AVATAR_SIZE = 80;
@@ -154,11 +146,12 @@
                     timestamp: Date.now(),
                 },
             });
+            lastMessage = "...";
             toggleMessage();
         } catch (err) {
             console.error("Failed to handle notification accept:", err);
         }
-        currentNotification = null;
+        currentNotificationId = null;
     };
 
     const handleNotificationReject = async (id: string) => {
@@ -173,7 +166,7 @@
         } catch (err) {
             console.error("Failed to handle notification reject:", err);
         }
-        currentNotification = null;
+        currentNotificationId = null;
     };
 
     const handleNotificationOmit = async (id: string) => {
@@ -188,13 +181,10 @@
         } catch (err) {
             console.error("Failed to handle notification omit:", err);
         }
-        currentNotification = null;
+        currentNotificationId = null;
     };
 
     onMount(async () => {
-        // Initialize the zero-shot classification worker for this window
-        await zeroShotClassifier.initWorker();
-
         const unlistenChunk = await listen<string>("call-chunk", (event) => {
             if (!isMessageVisible) {
                 isMessageVisible = true;
@@ -225,29 +215,12 @@
             },
         );
 
-        const unlistenZeroShotClassification = await listen<{
-            id: string;
-            text: string;
-            labels: string[];
-        }>("zero-shot-classification", async (event) => {
-            const { id, text, labels } = event.payload;
-            const result = await zeroShotClassifier.classifySingle(
-                text,
-                labels,
-            );
-
-            await invoke("zero_shot_classification", { id, result });
-        });
-
-        const unlistenNotification = await listen<{
-            id: string;
-            title: string;
-            message: string;
-            timestamp: number;
-            notification_type: string;
-        }>("notification", (event) => {
-            currentNotification = event.payload;
-        });
+        const unlistenNotification = await listen<string>(
+            "notification",
+            (event) => {
+                currentNotificationId = event.payload;
+            },
+        );
 
         // Start notification service
         try {
@@ -284,7 +257,7 @@
 >
     <div
         bind:this={avatarContainer}
-        class="absolute bottom-5 right-5 w-[80px] h-[80px] rounded-full overflow-hidden transition-all duration-300 ease-out bg-gradient-to-br from-indigo-400 to-purple-500"
+        class="absolute bottom-5 right-5 w-[80px] h-[80px] rounded-full overflow-hidden transition-all duration-300 ease-out z-2"
         onclick={toggleMessage}
         role="button"
         tabindex="0"
@@ -294,15 +267,20 @@
         <img
             src="https://i.pravatar.cc/80"
             alt="AI Assistant Avatar"
-            class="w-full h-full object-cover pointer-events-none rounded-full"
+            class="w-full h-full object-cover pointer-events-none rounded-full z-2"
         />
     </div>
+    <!-- {#if currentNotification}
+        <div
+            class="absolute bottom-7.5 right-7.5 w-[60px] h-[60px] rounded-full bg-yellow-400 animate-ping z-1 [animation-duration:_1.5s]"
+        ></div>
+    {/if} -->
 
     {#if isFocused}
         <button
             class="absolute bottom-2 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
             border-black/10 shadow-lg hover:bg-white hover:shadow-xl transition-all duration-200
-            flex items-center justify-center text-gray-600 hover:text-indigo-600"
+            flex items-center justify-center text-gray-600 hover:text-indigo-600 z-30"
             onclick={openConfigWindow}
             title="Open Configuration"
             type="button"
@@ -314,7 +292,7 @@
 
     <!-- Notification Circle -->
     <NotificationCircle
-        notification={currentNotification}
+        notificationId={currentNotificationId}
         onAccept={handleNotificationAccept}
         onReject={handleNotificationReject}
         onOmit={handleNotificationOmit}
