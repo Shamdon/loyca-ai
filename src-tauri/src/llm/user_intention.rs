@@ -6,7 +6,7 @@ use crate::utils;
 use chrono::{DateTime, Duration, Utc};
 use tauri::AppHandle;
 
-use crate::sql::{sql, sql_types::UserIntentionHistory};
+use crate::sql::{self, sql_types::UserIntentionHistory};
 use crate::types::{ApiResponse, Content, LLMRequest, Message};
 
 fn get_user_intention_system_prompt() -> String {

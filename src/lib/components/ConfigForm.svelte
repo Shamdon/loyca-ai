@@ -24,6 +24,13 @@
         device: "CPU",
     });
 
+    const providers = {
+        OpenRouter: "https://openrouter.ai/api",
+        "LM-Studio": "http://127.0.0.1:1234",
+        Ollama: "http://127.0.0.1:11434",
+        Custom: "",
+    };
+
     onMount(async () => {
         invoke("init_embedding_service");
 
@@ -58,29 +65,6 @@
     </Card.Header>
     <Card.Content class="space-y-4">
         <div class="grid w-full items-center gap-1.5">
-            <Label for="provider">Provider</Label>
-            <Select.Root
-                type="single"
-                bind:value={globalConfig.provider}
-                onValueChange={(v) => {
-                    if (v) globalConfig.debounceSaveConfig("provider", v);
-                }}
-            >
-                <Select.Trigger id="provider" placeholder="Select a provider"
-                    >{globalConfig.provider == "openai-compatible"
-                        ? "OpenAI-compatible"
-                        : "OpenRouter"}</Select.Trigger
-                >
-                <Select.Content>
-                    <Select.Item value="openai-compatible"
-                        >OpenAI-compatible</Select.Item
-                    >
-                    <Select.Item value="openrouter">OpenRouter</Select.Item>
-                </Select.Content>
-            </Select.Root>
-        </div>
-
-        <div class="grid w-full items-center gap-1.5">
             <Label for="api-key">API Key</Label>
             <Input
                 id="api-key"
@@ -95,22 +79,32 @@
             />
         </div>
 
-        {#if globalConfig.provider === "openai-compatible"}
-            <div class="grid w-full items-center gap-1.5">
-                <Label for="url">API URL</Label>
-                <Input
-                    id="url"
-                    type="text"
-                    placeholder="http://127.0.0.1:1234"
-                    bind:value={globalConfig.base_url}
-                    oninput={(e) =>
-                        globalConfig.debounceSaveConfig(
-                            "base_url",
-                            e.currentTarget.value,
-                        )}
-                />
+        <div class="grid w-full items-center gap-1.5">
+            <Label for="url">API URL</Label>
+            <Input
+                id="url"
+                type="text"
+                placeholder="http://127.0.0.1:1234"
+                bind:value={globalConfig.base_url}
+                oninput={(e) =>
+                    globalConfig.debounceSaveConfig(
+                        "base_url",
+                        e.currentTarget.value,
+                    )}
+            />
+            <div class="flex flex-row gap-x-2 px-20 text-xs underline">
+                {#each Object.entries(providers) as [key, value]}
+                    <div class="grid w-full items-center gap-1.">
+                        <button
+                            class="cursor-pointer"
+                            onclick={() => (globalConfig.base_url = value)}
+                        >
+                            {key}
+                        </button>
+                    </div>
+                {/each}
             </div>
-        {/if}
+        </div>
 
         <div class="grid w-full items-center gap-1.5">
             <Label for="model">Model</Label>
@@ -126,6 +120,8 @@
                     )}
             />
         </div>
+
+        <div class="border-b border-gray-300 my-4"></div>
 
         <div
             class="flex flex-col gap-y-4 items-center justify-center space-x-2 rounded-lg border p-4"
@@ -197,6 +193,8 @@
             </div>
         </div>
     </Card.Content>
+
+    <div class="border-b border-gray-300 my-4"></div>
 
     <Card.Content>
         <div class="flex flex-col gap-y-">

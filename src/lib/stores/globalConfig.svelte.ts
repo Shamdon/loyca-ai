@@ -9,7 +9,6 @@ const debouncedSetConfig = debounce(async (key: string, value: string) => {
 export class GlobalConfig {
   api_key = $state<string>("NONE");
   base_url = $state<string>("https://openrouter.ai/api");
-  provider = $state<string>("openrouter");
   model = $state<string>("baidu/ernie-4.5-vl-28b-a3b");
   enable_background_tasks = $state<boolean>(false);
   screenshot_delay = $state<number>(5);
@@ -28,9 +27,7 @@ export class GlobalConfig {
     if (sqlGlobalConfig.base_url) {
       this.base_url = sqlGlobalConfig.base_url;
     }
-    if (sqlGlobalConfig.provider) {
-      this.provider = sqlGlobalConfig.provider;
-    }
+
     if (sqlGlobalConfig.model) {
       this.model = sqlGlobalConfig.model;
     }
@@ -48,20 +45,6 @@ export class GlobalConfig {
 
   async debounceSaveConfig(key: string, value: string) {
     await debouncedSetConfig(key, value);
-
-    if (key == "provider") {
-      if (value == "openrouter") {
-        await invoke("set_config_value", {
-          key: "base_url",
-          value: "https://openrouter.ai/api",
-        });
-      } else if (value == "openai-compatible") {
-        await invoke("set_config_value", {
-          key: "base_url",
-          value: this.base_url,
-        });
-      }
-    }
   }
 }
 
