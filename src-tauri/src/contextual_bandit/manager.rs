@@ -1,4 +1,7 @@
-use crate::contextual_bandit::{context::BanditContext, neural_ucb_diag::NeuralUCBDiag};
+use crate::contextual_bandit::{
+    context::{BanditContext, UserAction},
+    neural_ucb_diag::NeuralUCBDiag,
+};
 use crate::sql;
 use crate::sql::sql_types::UserIntentionHistory;
 use candle_core::Device;
@@ -213,7 +216,7 @@ pub fn determine_chosen_arm(context: &BanditContext) -> Result<usize, String> {
 pub fn train_bandit_agent(
     context: &BanditContext,
     chosen_arm: usize,
-    accepted: bool,
+    user_action: UserAction,
 ) -> Result<(), String> {
     let mut bandit_agent = BANDIT_AGENT.lock().unwrap();
 
@@ -231,7 +234,7 @@ pub fn train_bandit_agent(
         let contexts_for_agent = candle_core::Tensor::cat(&[&zero_context, &context_tensor], 0)
             .map_err(|e| format!("Failed to concatenate context tensors: {}", e))?;
 
-        let reward = context.compute_reward(chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, user_action);
 
         let training_context = contexts_for_agent
             .narrow(0, chosen_arm, 1)

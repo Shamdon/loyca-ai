@@ -1,6 +1,10 @@
 use crate::{
     constants,
-    contextual_bandit::{context::BanditContext, neural_ucb_diag::NeuralUCBDiag, utils},
+    contextual_bandit::{
+        context::{BanditContext, UserAction},
+        neural_ucb_diag::NeuralUCBDiag,
+        utils,
+    },
 };
 
 use anyhow::Result;
@@ -169,9 +173,9 @@ impl UserSimulator {
         }
     }
 
-    /// Get the acceptance probability for a context (deterministic)
-    fn get_acceptance_probability(&self, context: &BanditContext) -> f32 {
-        let base_prob = self
+    /// Get the probabilities for each user action (accept, reject, omit) for a context (deterministic)
+    fn get_action_probabilities(&self, context: &BanditContext) -> (f32, f32, f32) {
+        let base_accept_prob = self
             .state_preferences
             .get(&context.user_state)
             .unwrap_or(&0.5);
@@ -226,7 +230,7 @@ impl UserSimulator {
             0.1
         };
 
-        (base_prob
+        let accept_prob = (base_accept_prob
             + self.acceptance_bias
             + focus_adjustment
             + transition_adjustment
@@ -235,12 +239,35 @@ impl UserSimulator {
             + duration_adjustment
             + consistency_adjustment)
             .max(0.0)
-            .min(1.0)
+            .min(1.0);
+
+        // Calculate reject and omit probabilities based on context
+        let reject_prob = match context.user_state.as_str() {
+            "flowing" | "focused" => 0.6, // High rejection rate when focused
+            "struggling" => 0.1,          // Low rejection rate when struggling
+            _ => 0.3,
+        };
+
+        // Omit probability is what's left, with some randomization
+        let omit_prob = 1.0 - accept_prob - reject_prob;
+        let omit_prob = omit_prob.max(0.1).min(0.5); // Keep omit between 10% and 50%
+
+        // Normalize probabilities to sum to 1.0
+        let total = accept_prob + reject_prob + omit_prob;
+        (accept_prob / total, reject_prob / total, omit_prob / total)
     }
 
-    fn would_accept_assistance(&self, context: &BanditContext, rng: &mut impl Rng) -> bool {
-        let final_prob = self.get_acceptance_probability(context);
-        rng.random::<f32>() < final_prob
+    fn get_user_action(&self, context: &BanditContext, rng: &mut impl Rng) -> UserAction {
+        let (accept_prob, reject_prob, omit_prob) = self.get_action_probabilities(context);
+        let rand_val = rng.random::<f32>();
+
+        if rand_val < accept_prob {
+            UserAction::Accept
+        } else if rand_val < accept_prob + reject_prob {
+            UserAction::Reject
+        } else {
+            UserAction::Omit
+        }
     }
 }
 
@@ -315,6 +342,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
     let mut total_regret = 0.0;
     let mut decisions = vec![0, 0]; // [no_assist, assist]
     let mut state_rewards: HashMap<String, Vec<f32>> = HashMap::new();
+    let mut state_assists: HashMap<String, (u32, u32)> = HashMap::new(); // (total_decisions, assist_decisions)
     let mut acceptance_rate = Vec::new();
     let mut similarity_impacts = Vec::new();
     let mut transition_impacts = Vec::new();
@@ -349,27 +377,41 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
         let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
         decisions[chosen_arm] += 1;
 
+        // Track assists by state
+        let state_entry = state_assists
+            .entry(context.user_state.clone())
+            .or_insert((0, 0));
+        state_entry.0 += 1; // total decisions for this state
+        if chosen_arm == 1 {
+            state_entry.1 += 1; // assist decisions for this state
+        }
+
         // User response
-        let accepted = if chosen_arm == 1 {
-            let acc = user_sim.would_accept_assistance(context, &mut rng);
-            acceptance_rate.push(if acc { 1.0 } else { 0.0 });
-            acc
+        let user_action = if chosen_arm == 1 {
+            let action = user_sim.get_user_action(context, &mut rng);
+            acceptance_rate.push(match action {
+                UserAction::Accept => 1.0,
+                _ => 0.0,
+            });
+            action
         } else {
-            false
+            UserAction::Omit // No assistance offered, so user takes no action
         };
 
         // Compute reward
-        let reward = context.compute_reward(chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, user_action);
         total_reward += reward;
 
         // Calculate expected optimal reward and regret deterministically
-        let no_assist_reward = context.compute_reward(0, false);
-        let accept_prob = user_sim.get_acceptance_probability(context);
-        let assist_reward_if_accepted = context.compute_reward(1, true);
-        let assist_reward_if_rejected = context.compute_reward(1, false);
+        let no_assist_reward = context.compute_reward(0, UserAction::Omit);
+        let (accept_prob, reject_prob, omit_prob) = user_sim.get_action_probabilities(context);
+        let assist_reward_if_accepted = context.compute_reward(1, UserAction::Accept);
+        let assist_reward_if_rejected = context.compute_reward(1, UserAction::Reject);
+        let assist_reward_if_omitted = context.compute_reward(1, UserAction::Omit);
 
         let expected_assist_reward = accept_prob * assist_reward_if_accepted
-            + (1.0 - accept_prob) * assist_reward_if_rejected;
+            + reject_prob * assist_reward_if_rejected
+            + omit_prob * assist_reward_if_omitted;
 
         let optimal_reward = no_assist_reward.max(expected_assist_reward);
         let regret = optimal_reward - reward;
@@ -383,7 +425,12 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
             .or_insert_with(Vec::new)
             .push(reward);
 
-        stats.add_observation(reward, regret, chosen_arm, accepted);
+        stats.add_observation(
+            reward,
+            regret,
+            chosen_arm,
+            user_action == UserAction::Accept,
+        );
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train(&training_context, reward)?;
@@ -494,13 +541,135 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
         for (state, rewards) in state_rewards.iter() {
             let state_avg = rewards.iter().sum::<f32>() / rewards.len() as f32;
             let state_std = stats.std_deviation(rewards);
+            let (total_decisions, assist_decisions) = state_assists.get(state).unwrap_or(&(0, 0));
+            let state_assist_rate = if *total_decisions > 0 {
+                *assist_decisions as f32 / *total_decisions as f32 * 100.0
+            } else {
+                0.0
+            };
             println!(
-                "  {}: {:.3} ± {:.3} (n={}) ",
+                "  {}: {:.3} ± {:.3} (n={}) - Assist Rate: {:.1}%",
                 state,
                 state_avg,
                 state_std,
-                rewards.len()
+                rewards.len(),
+                state_assist_rate
             );
+        }
+
+        println!("\n=== Assist Rate by State Analysis ===");
+        println!(
+            "{:^15}|{:^12}|{:^12}|{:^12}",
+            "User State", "Total", "Assists", "Rate"
+        );
+        println!("{}", "-".repeat(55));
+        for (state, (total_decisions, assist_decisions)) in state_assists.iter() {
+            let assist_rate = if *total_decisions > 0 {
+                *assist_decisions as f32 / *total_decisions as f32 * 100.0
+            } else {
+                0.0
+            };
+            println!(
+                "{:^15}|{:^12}|{:^12}|{:^11.1}%",
+                state, total_decisions, assist_decisions, assist_rate
+            );
+        }
+        println!("{}", "-".repeat(55));
+
+        // Validate expected assist rate patterns based on user state characteristics
+        let struggling_rate = state_assists
+            .get("struggling")
+            .map(|(total, assists)| {
+                if *total > 0 {
+                    *assists as f32 / *total as f32
+                } else {
+                    0.0
+                }
+            })
+            .unwrap_or(0.0);
+        let focused_rate = state_assists
+            .get("focused")
+            .map(|(total, assists)| {
+                if *total > 0 {
+                    *assists as f32 / *total as f32
+                } else {
+                    0.0
+                }
+            })
+            .unwrap_or(0.0);
+        let flowing_rate = state_assists
+            .get("flowing")
+            .map(|(total, assists)| {
+                if *total > 0 {
+                    *assists as f32 / *total as f32
+                } else {
+                    0.0
+                }
+            })
+            .unwrap_or(0.0);
+        let idle_rate = state_assists
+            .get("idle")
+            .map(|(total, assists)| {
+                if *total > 0 {
+                    *assists as f32 / *total as f32
+                } else {
+                    0.0
+                }
+            })
+            .unwrap_or(0.0);
+
+        println!("\n=== State-Based Assist Rate Insights ===");
+        if struggling_rate > 0.0 && focused_rate > 0.0 {
+            println!(
+                "  • Struggling vs Focused: {:.1}% vs {:.1}% assist rate",
+                struggling_rate * 100.0,
+                focused_rate * 100.0
+            );
+            if struggling_rate > focused_rate {
+                println!("    ✓ Agent correctly offers more assistance when struggling");
+            } else {
+                println!("    ⚠ Unexpected: focused users getting equal/more assistance");
+            }
+        }
+
+        if flowing_rate > 0.0 && idle_rate > 0.0 {
+            println!(
+                "  • Flowing vs Idle: {:.1}% vs {:.1}% assist rate",
+                flowing_rate * 100.0,
+                idle_rate * 100.0
+            );
+            if idle_rate > flowing_rate {
+                println!("    ✓ Agent correctly offers more assistance when idle");
+            }
+        }
+
+        // Find highest and lowest assist rate states
+        let mut state_rates: Vec<(&String, f32)> = state_assists
+            .iter()
+            .map(|(state, (total, assists))| {
+                let rate = if *total > 0 {
+                    *assists as f32 / *total as f32
+                } else {
+                    0.0
+                };
+                (state, rate)
+            })
+            .collect();
+        state_rates.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap());
+
+        if !state_rates.is_empty() {
+            println!(
+                "  • Highest assist rate: {} ({:.1}%)",
+                state_rates[0].0,
+                state_rates[0].1 * 100.0
+            );
+            if state_rates.len() > 1 {
+                println!(
+                    "  • Lowest assist rate: {} ({:.1}%)",
+                    state_rates.last().unwrap().0,
+                    state_rates.last().unwrap().1 * 100.0
+                );
+            }
         }
 
         println!("\n=== Enhanced Feature Analysis ===");
@@ -698,12 +867,12 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
         let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
         phase1_decisions[chosen_arm] += 1;
 
-        let accepted = if chosen_arm == 1 {
-            user_sim.would_accept_assistance(&context, &mut rng)
+        let user_action = if chosen_arm == 1 {
+            user_sim.get_user_action(&context, &mut rng)
         } else {
-            false
+            UserAction::Omit
         };
-        let reward = context.compute_reward(chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, user_action);
         phase1_rewards.push(reward);
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
@@ -757,12 +926,12 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
         let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
         phase2_decisions[chosen_arm] += 1;
 
-        let accepted = if chosen_arm == 1 {
-            user_sim.would_accept_assistance(&context, &mut rng)
+        let user_action = if chosen_arm == 1 {
+            user_sim.get_user_action(&context, &mut rng)
         } else {
-            false
+            UserAction::Omit
         };
-        let reward = context.compute_reward(chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, user_action);
         phase2_rewards.push(reward);
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
@@ -882,22 +1051,27 @@ fn test_context_feature_importance() -> Result<()> {
             let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
             scenario_decisions[chosen_arm] += 1;
 
-            let accepted = if chosen_arm == 1 {
-                let acc = user_sim.would_accept_assistance(&context, &mut rng);
-                scenario_acceptance.push(if acc { 1.0 } else { 0.0 });
-                acc
+            let user_action = if chosen_arm == 1 {
+                let action = user_sim.get_user_action(&context, &mut rng);
+                scenario_acceptance.push(match action {
+                    UserAction::Accept => 1.0,
+                    _ => 0.0,
+                });
+                action
             } else {
-                false
+                UserAction::Omit
             };
-            let reward = context.compute_reward(chosen_arm, accepted);
+            let reward = context.compute_reward(chosen_arm, user_action);
             scenario_rewards.push(reward);
 
-            let no_assist_reward = context.compute_reward(0, false);
-            let accept_prob = user_sim.get_acceptance_probability(&context);
-            let assist_reward_accepted = context.compute_reward(1, true);
-            let assist_reward_rejected = context.compute_reward(1, false);
-            let expected_assist_reward =
-                accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
+            let no_assist_reward = context.compute_reward(0, UserAction::Omit);
+            let (accept_prob, reject_prob, omit_prob) = user_sim.get_action_probabilities(&context);
+            let assist_reward_accepted = context.compute_reward(1, UserAction::Accept);
+            let assist_reward_rejected = context.compute_reward(1, UserAction::Reject);
+            let assist_reward_omitted = context.compute_reward(1, UserAction::Omit);
+            let expected_assist_reward = accept_prob * assist_reward_accepted
+                + reject_prob * assist_reward_rejected
+                + omit_prob * assist_reward_omitted;
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             scenario_regret += optimal_reward - reward;
 
@@ -968,22 +1142,29 @@ fn test_edge_cases_and_robustness() -> Result<()> {
             let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
             let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
-            let accepted = if chosen_arm == 1 {
-                user_sim.would_accept_assistance(&context, &mut rng)
+            let user_action = if chosen_arm == 1 {
+                user_sim.get_user_action(&context, &mut rng)
             } else {
-                false
+                UserAction::Omit
             };
-            let reward = context.compute_reward(chosen_arm, accepted);
+            let reward = context.compute_reward(chosen_arm, user_action);
 
-            let no_assist_reward = context.compute_reward(0, false);
-            let accept_prob = user_sim.get_acceptance_probability(&context);
-            let assist_reward_accepted = context.compute_reward(1, true);
-            let assist_reward_rejected = context.compute_reward(1, false);
-            let expected_assist_reward =
-                accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
+            let no_assist_reward = context.compute_reward(0, UserAction::Omit);
+            let (accept_prob, reject_prob, omit_prob) = user_sim.get_action_probabilities(&context);
+            let assist_reward_accepted = context.compute_reward(1, UserAction::Accept);
+            let assist_reward_rejected = context.compute_reward(1, UserAction::Reject);
+            let assist_reward_omitted = context.compute_reward(1, UserAction::Omit);
+            let expected_assist_reward = accept_prob * assist_reward_accepted
+                + reject_prob * assist_reward_rejected
+                + omit_prob * assist_reward_omitted;
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             let regret = optimal_reward - reward;
-            scenario_stats.add_observation(reward, regret, chosen_arm, accepted);
+            scenario_stats.add_observation(
+                reward,
+                regret,
+                chosen_arm,
+                user_action == UserAction::Accept,
+            );
 
             let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
             agent.train(&training_context, reward)?;
@@ -1048,22 +1229,29 @@ fn test_parameter_sensitivity() -> Result<()> {
             let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
             let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
-            let accepted = if chosen_arm == 1 {
-                user_sim.would_accept_assistance(&context, &mut rng)
+            let user_action = if chosen_arm == 1 {
+                user_sim.get_user_action(&context, &mut rng)
             } else {
-                false
+                UserAction::Omit
             };
-            let reward = context.compute_reward(chosen_arm, accepted);
+            let reward = context.compute_reward(chosen_arm, user_action);
 
-            let no_assist_reward = context.compute_reward(0, false);
-            let accept_prob = user_sim.get_acceptance_probability(&context);
-            let assist_reward_accepted = context.compute_reward(1, true);
-            let assist_reward_rejected = context.compute_reward(1, false);
-            let expected_assist_reward =
-                accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
+            let no_assist_reward = context.compute_reward(0, UserAction::Omit);
+            let (accept_prob, reject_prob, omit_prob) = user_sim.get_action_probabilities(&context);
+            let assist_reward_accepted = context.compute_reward(1, UserAction::Accept);
+            let assist_reward_rejected = context.compute_reward(1, UserAction::Reject);
+            let assist_reward_omitted = context.compute_reward(1, UserAction::Omit);
+            let expected_assist_reward = accept_prob * assist_reward_accepted
+                + reject_prob * assist_reward_rejected
+                + omit_prob * assist_reward_omitted;
             let optimal_reward = no_assist_reward.max(expected_assist_reward);
             let regret = optimal_reward - reward;
-            config_stats.add_observation(reward, regret, chosen_arm, accepted);
+            config_stats.add_observation(
+                reward,
+                regret,
+                chosen_arm,
+                user_action == UserAction::Accept,
+            );
 
             let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
             agent.train(&training_context, reward)?;
@@ -1144,22 +1332,29 @@ fn test_long_term_stability() -> Result<()> {
         let contexts_for_agent = Tensor::cat(&[&zero_context, &context_tensor], 0)?;
 
         let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
-        let accepted = if chosen_arm == 1 {
-            user_sim.would_accept_assistance(&context, &mut rng)
+        let user_action = if chosen_arm == 1 {
+            user_sim.get_user_action(&context, &mut rng)
         } else {
-            false
+            UserAction::Omit
         };
-        let reward = context.compute_reward(chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, user_action);
 
-        let no_assist_reward = context.compute_reward(0, false);
-        let accept_prob = user_sim.get_acceptance_probability(&context);
-        let assist_reward_accepted = context.compute_reward(1, true);
-        let assist_reward_rejected = context.compute_reward(1, false);
-        let expected_assist_reward =
-            accept_prob * assist_reward_accepted + (1.0 - accept_prob) * assist_reward_rejected;
+        let no_assist_reward = context.compute_reward(0, UserAction::Omit);
+        let (accept_prob, reject_prob, omit_prob) = user_sim.get_action_probabilities(&context);
+        let assist_reward_accepted = context.compute_reward(1, UserAction::Accept);
+        let assist_reward_rejected = context.compute_reward(1, UserAction::Reject);
+        let assist_reward_omitted = context.compute_reward(1, UserAction::Omit);
+        let expected_assist_reward = accept_prob * assist_reward_accepted
+            + reject_prob * assist_reward_rejected
+            + omit_prob * assist_reward_omitted;
         let optimal_reward = no_assist_reward.max(expected_assist_reward);
         let regret = optimal_reward - reward;
-        stability_stats.add_observation(reward, regret, chosen_arm, accepted);
+        stability_stats.add_observation(
+            reward,
+            regret,
+            chosen_arm,
+            user_action == UserAction::Accept,
+        );
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train(&training_context, reward)?;
@@ -1363,24 +1558,31 @@ fn run_single_simulation(use_embedding: bool, seed: u64) -> Result<utils::Bandit
 
         let (chosen_arm, _, _, _) = agent.select(&contexts_for_agent)?;
 
-        let accepted = if chosen_arm == 1 {
-            user_sim.would_accept_assistance(context, &mut rng)
+        let user_action = if chosen_arm == 1 {
+            user_sim.get_user_action(context, &mut rng)
         } else {
-            false
+            UserAction::Omit
         };
 
-        let reward = context.compute_reward(chosen_arm, accepted);
+        let reward = context.compute_reward(chosen_arm, user_action);
 
-        let no_assist_reward = context.compute_reward(0, false);
-        let accept_prob = user_sim.get_acceptance_probability(&context);
-        let assist_reward_if_accepted = context.compute_reward(1, true);
-        let assist_reward_if_rejected = context.compute_reward(1, false);
+        let no_assist_reward = context.compute_reward(0, UserAction::Omit);
+        let (accept_prob, reject_prob, omit_prob) = user_sim.get_action_probabilities(&context);
+        let assist_reward_if_accepted = context.compute_reward(1, UserAction::Accept);
+        let assist_reward_if_rejected = context.compute_reward(1, UserAction::Reject);
+        let assist_reward_if_omitted = context.compute_reward(1, UserAction::Omit);
         let expected_assist_reward = accept_prob * assist_reward_if_accepted
-            + (1.0 - accept_prob) * assist_reward_if_rejected;
+            + reject_prob * assist_reward_if_rejected
+            + omit_prob * assist_reward_if_omitted;
         let optimal_reward = no_assist_reward.max(expected_assist_reward);
         let regret = optimal_reward - reward;
 
-        stats.add_observation(reward, regret, chosen_arm, accepted);
+        stats.add_observation(
+            reward,
+            regret,
+            chosen_arm,
+            user_action == UserAction::Accept,
+        );
 
         let training_context = contexts_for_agent.narrow(0, chosen_arm, 1)?;
         agent.train(&training_context, reward)?;

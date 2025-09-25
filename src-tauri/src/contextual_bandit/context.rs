@@ -2,6 +2,14 @@ use crate::constants;
 use anyhow::Result;
 use candle_core::{Device, Tensor};
 
+/// Possible user actions in response to assistance
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum UserAction {
+    Accept,
+    Reject,
+    Omit,
+}
+
 /// Represents synthetic context data similar to what would be stored in the database
 #[derive(Clone)]
 pub struct BanditContext {
@@ -89,7 +97,7 @@ impl BanditContext {
         )?)
     }
 
-    pub fn compute_reward(&self, action: usize, accepted: bool) -> f32 {
+    pub fn compute_reward(&self, action: usize, user_action: UserAction) -> f32 {
         const NO_ASSIST: usize = 0;
         const ASSIST: usize = 1;
 
@@ -109,35 +117,56 @@ impl BanditContext {
                 base_reward + transition_penalty
             }
             ASSIST => {
-                if accepted {
-                    let base_reward = match self.user_state.as_str() {
-                        "struggling" => 1.0,
-                        "idle" => 0.7,
-                        "learning" => 0.6,
-                        "focused" | "flowing" => 0.3,
-                        _ => 0.1,
-                    };
+                match user_action {
+                    UserAction::Accept => {
+                        let base_reward = match self.user_state.as_str() {
+                            "struggling" => 1.0,
+                            "idle" => 0.7,
+                            "learning" => 0.6,
+                            "focused" | "flowing" => 0.3,
+                            _ => 0.1,
+                        };
 
-                    // Bonus for helping when there are many transitions
-                    let transition_bonus = if self.num_transitions > 20 { 0.2 } else { 0.0 };
+                        // Bonus for helping when there are many transitions
+                        let transition_bonus = if self.num_transitions > 20 { 0.2 } else { 0.0 };
 
-                    // Penalty for repetitive assistance (high similarity)
-                    let similarity_penalty = if self.jaccard_similarity > 0.8 {
-                        -0.2
-                    } else {
-                        0.0
-                    };
+                        // Penalty for repetitive assistance (high similarity)
+                        let similarity_penalty = if self.jaccard_similarity > 0.8 {
+                            -0.2
+                        } else {
+                            0.0
+                        };
 
-                    base_reward + transition_bonus + similarity_penalty
-                } else {
-                    // Assistance was offered but rejected
-                    let base_penalty = match self.user_state.as_str() {
-                        "flowing" | "focused" => -1.0,
-                        "struggling" => -0.2,
-                        _ => -0.5,
-                    };
+                        base_reward + transition_bonus + similarity_penalty
+                    }
+                    UserAction::Reject => {
+                        // Assistance was offered but rejected
+                        let base_penalty = match self.user_state.as_str() {
+                            "flowing" | "focused" => -1.0,
+                            "struggling" => -0.2,
+                            _ => -0.5,
+                        };
 
-                    base_penalty
+                        base_penalty
+                    }
+                    UserAction::Omit => {
+                        // Assistance was offered but user ignored it
+                        // This is less negative than rejection but still indicates poor timing
+                        let base_penalty = match self.user_state.as_str() {
+                            "flowing" | "focused" => -0.5,
+                            "struggling" => -0.1,
+                            _ => -0.3,
+                        };
+
+                        // Less penalty for omitting when similarity is high (repetitive context)
+                        let similarity_adjustment = if self.jaccard_similarity > 0.8 {
+                            0.1
+                        } else {
+                            0.0
+                        };
+
+                        base_penalty + similarity_adjustment
+                    }
                 }
             }
             _ => 0.0,
