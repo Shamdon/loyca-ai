@@ -11,6 +11,7 @@
     import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
+    import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
     import { X } from "lucide-svelte";
 
     let screenshot = $state<Screenshot | null>(null);
@@ -77,8 +78,21 @@
             <p class="text-sm text-muted-foreground">Your AI companion</p>
         </div>
 
-        <nav class="flex-1 p-4">
+        <nav class="relative flex-1 p-4">
             <ul class="space-y-2">
+                <li class="w-40 absolute bottom-4 left-4 overflow-auto">
+                    <div class="border-b border-gray-300 w-full mb-4"></div>
+
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "testing"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
+                        onclick={() => (activeSection = "testing")}
+                    >
+                        Testing
+                    </Button>
+                </li>
                 <li>
                     <Button
                         variant="sidebar"
@@ -90,15 +104,16 @@
                         Configuration
                     </Button>
                 </li>
+                <div class="border-b border-gray-300"></div>
                 <li>
                     <Button
                         variant="sidebar"
-                        class={activeSection === "testing"
+                        class={activeSection === "window-info"
                             ? "bg-gray-200 font-bold"
                             : ""}
-                        onclick={() => (activeSection = "testing")}
+                        onclick={() => (activeSection = "window-info")}
                     >
-                        Testing
+                        Window Info
                     </Button>
                 </li>
                 <li>
@@ -173,6 +188,10 @@
                             />
                         </div>
                     </div>
+                </div>
+            {:else if activeSection === "window-info"}
+                <div class="max-w-6xl mx-auto space-y-8">
+                    <WindowInfoPanel />
                 </div>
             {:else if activeSection === "bandit"}
                 <div class="max-w-6xl mx-auto space-y-8">

@@ -97,7 +97,13 @@
                     <div class="grid w-full items-center gap-1.">
                         <button
                             class="cursor-pointer"
-                            onclick={() => (globalConfig.base_url = value)}
+                            onclick={() => {
+                                globalConfig.base_url = value;
+                                globalConfig.debounceSaveConfig(
+                                    "base_url",
+                                    value,
+                                );
+                            }}
                         >
                             {key}
                         </button>

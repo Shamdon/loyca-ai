@@ -160,6 +160,20 @@ async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
 }
 
 #[tauri::command]
+async fn get_window_info_by_pid(
+    pid: u32,
+    limit: u32,
+) -> Result<Vec<sql::sql_types::WindowInfoData>, String> {
+    sql::get_window_info_by_pid(pid, limit).map_err(|e| format!("Failed to get window info: {}", e))
+}
+
+#[tauri::command]
+async fn get_all_apps() -> Result<Vec<sql::sql_types::AppData>, String> {
+    // We'll create this function in sql.rs
+    sql::get_all_apps().map_err(|e| format!("Failed to get all apps: {}", e))
+}
+
+#[tauri::command]
 async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Result<(), String> {
     sql::set_config_value(key, value)?;
     if key == "screenshot_delay"
@@ -218,6 +232,8 @@ pub fn run() {
             // sql
             get_global_config,
             set_config_value,
+            get_window_info_by_pid,
+            get_all_apps,
             // getters
             llm::user_intention::get_user_intentions_command,
             // background tasks
