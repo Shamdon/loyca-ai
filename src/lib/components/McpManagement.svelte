@@ -356,7 +356,7 @@
 
                                     <Accordion.Content>
                                         <div
-                                            class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3"
+                                            class="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 max-h-80 overflow-auto"
                                         >
                                             {#each tools as tool}
                                                 <div

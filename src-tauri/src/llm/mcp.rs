@@ -1,8 +1,10 @@
-use anyhow::Result;
+use anyhow::{Context, Result};
 use futures::future::join_all;
 use rmcp::{service::RunningService, transport::ConfigureCommandExt, RoleClient, ServiceExt};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
 use tokio::process::Command;
@@ -15,6 +17,41 @@ pub struct McpServerConfig {
     pub args: Vec<String>,
     #[serde(default)]
     pub envs: HashMap<String, String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Default)]
+struct McpConfigFile {
+    #[serde(rename = "mcpServers")]
+    mcp_servers: HashMap<String, McpServerEntry>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct McpServerEntry {
+    command: String,
+    args: Vec<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    env: HashMap<String, String>,
+}
+
+impl From<&McpServerConfig> for McpServerEntry {
+    fn from(config: &McpServerConfig) -> Self {
+        Self {
+            command: config.command.clone(),
+            args: config.args.clone(),
+            env: config.envs.clone(),
+        }
+    }
+}
+
+impl McpServerEntry {
+    fn to_config(&self, name: &str) -> McpServerConfig {
+        McpServerConfig {
+            name: name.to_string(),
+            command: self.command.clone(),
+            args: self.args.clone(),
+            envs: self.env.clone(),
+        }
+    }
 }
 
 impl McpServerConfig {
@@ -62,18 +99,75 @@ struct ManagedServer {
 /// Manages a collection of running MCP servers.
 ///
 /// `McpManager` is a thread-safe, cloneable handle to the shared state of the servers.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct McpManager {
     servers: Arc<RwLock<HashMap<String, ManagedServer>>>,
+    config_path: PathBuf,
 }
 
 impl McpManager {
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            servers: Arc::new(RwLock::new(HashMap::new())),
+            config_path: PathBuf::from("mcp_config.json"), // Default path, will be updated
+        }
     }
 
-    /// Adds and starts a new MCP server based on the provided configuration.
-    pub async fn add_server(&self, config: McpServerConfig) -> Result<()> {
+    pub fn with_config_path(config_path: PathBuf) -> Self {
+        Self {
+            servers: Arc::new(RwLock::new(HashMap::new())),
+            config_path,
+        }
+    }
+
+    fn load_config_file(&self) -> Result<McpConfigFile> {
+        if !self.config_path.exists() {
+            return Ok(McpConfigFile::default());
+        }
+
+        let content = fs::read_to_string(&self.config_path)
+            .with_context(|| format!("Failed to read MCP config from {}", self.config_path.display()))?;
+
+        if content.trim().is_empty() {
+            return Ok(McpConfigFile::default());
+        }
+
+        let config: McpConfigFile = serde_json::from_str(&content)
+            .with_context(|| format!("Failed to parse MCP config from {}", self.config_path.display()))?;
+
+        Ok(config)
+    }
+
+    fn save_config_file(&self, config: &McpConfigFile) -> Result<()> {
+        let content = serde_json::to_string_pretty(config)
+            .context("Failed to serialize MCP config")?;
+
+        // Ensure the parent directory exists
+        if let Some(parent) = self.config_path.parent() {
+            fs::create_dir_all(parent)
+                .with_context(|| format!("Failed to create config directory {}", parent.display()))?;
+        }
+
+        fs::write(&self.config_path, content)
+            .with_context(|| format!("Failed to write MCP config to {}", self.config_path.display()))?;
+
+        Ok(())
+    }
+
+    pub async fn load_servers_from_config(&self) -> Result<()> {
+        let config_file = self.load_config_file()?;
+
+        for (name, entry) in config_file.mcp_servers {
+            let server_config = entry.to_config(&name);
+            if let Err(e) = self.add_server_without_saving(server_config).await {
+                eprintln!("Failed to load MCP server '{}': {}", name, e);
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn add_server_without_saving(&self, config: McpServerConfig) -> Result<()> {
         let name = config.name.clone();
         let mut servers = self.servers.write().await;
 
@@ -91,10 +185,32 @@ impl McpManager {
         Ok(())
     }
 
+    fn update_config_file(&self) -> Result<()> {
+        // This method will be called after server changes to update the config file
+        // We need to get the current servers and save them to the config file
+        let servers = futures::executor::block_on(self.servers.read());
+        let mut config_file = McpConfigFile::default();
+
+        for (name, server) in servers.iter() {
+            config_file.mcp_servers.insert(name.clone(), McpServerEntry::from(&server.config));
+        }
+
+        self.save_config_file(&config_file)
+    }
+
+    /// Adds and starts a new MCP server based on the provided configuration.
+    pub async fn add_server(&self, config: McpServerConfig) -> Result<()> {
+        self.add_server_without_saving(config).await?;
+        self.update_config_file()?;
+        Ok(())
+    }
+
     /// Stops and removes a server by its name.
     pub async fn remove_server(&self, name: &str) -> Result<()> {
         let mut servers = self.servers.write().await;
         if servers.remove(name).is_some() {
+            drop(servers); // Release the lock before updating config file
+            self.update_config_file()?;
             Ok(())
         } else {
             Err(anyhow::anyhow!("Server '{}' not found", name))
@@ -123,6 +239,7 @@ impl McpManager {
     /// Shuts down and removes all running servers.
     pub async fn shutdown_all(&self) {
         self.servers.write().await.clear();
+        // Don't update config file on shutdown - keep the servers for next startup
     }
 
     /// Lists the available tools for a specific server.
@@ -210,7 +327,7 @@ impl McpManager {
 
 #[cfg(test)]
 mod tests {
-    use std::iter::Map;
+
 
     use super::*;
     use anyhow::Result;

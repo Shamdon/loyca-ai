@@ -280,29 +280,26 @@ pub fn run() {
                 eprintln!("Failed to initialize bandit agent: {}", e);
             }
 
-            // Initialize MCP manager with filesystem server
+            // Get app data directory for MCP config and initialize manager
+            let app_data_dir = app.path().app_data_dir().unwrap();
+            let config_path = app_data_dir.join("mcp_config.json");
+            let mcp_manager = McpManager::with_config_path(config_path);
+
+            // Store the manager in app state
+            app.manage(mcp_manager.clone());
+
+            // Initialize MCP manager and load servers from config
             let app_handle = app.app_handle().clone();
             tauri::async_runtime::spawn(async move {
-                let mcp_manager = app_handle.state::<McpManager>();
-                let config = McpServerConfig::new(
-                    "filesystem".to_string(),
-                    "npx".to_string(),
-                    vec![
-                        "-y".to_string(),
-                        "@modelcontextprotocol/server-filesystem".to_string(),
-                        ".".to_string(),
-                    ],
-                );
-
-                if let Err(e) = mcp_manager.add_server(config).await {
-                    eprintln!("Failed to initialize filesystem MCP server: {}", e);
+                // Load existing servers from config file
+                if let Err(e) = mcp_manager.load_servers_from_config().await {
+                    eprintln!("Failed to load MCP servers from config: {}", e);
                 }
             });
 
             Ok(())
         })
         .manage(EmbeddingManager::new())
-        .manage(McpManager::new())
         .invoke_handler(tauri::generate_handler![
             create_avatar_window,
             create_main_window,
