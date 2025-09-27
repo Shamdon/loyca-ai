@@ -109,15 +109,12 @@ impl LLMClient {
         &self,
         app_handle: &AppHandle,
         response: HttpResponse,
-    ) -> Result<(String, bool), String> {
+    ) -> Result<(String, bool, Vec<crate::llm::model::ToolCall>), String> {
         let mut stream_response = response.bytes_stream();
         let mut buffer = String::new();
         let mut full_content = String::new();
-
-        let mcp_manager = app_handle.state::<McpManager>();
-        let mut tool_call_id = String::new();
-        let mut tool_call_name = String::new();
-        let mut tool_call_args = String::new();
+        let mut tool_calls: Vec<crate::llm::model::ToolCall> = Vec::new();
+        let mut current_tool_call: Option<crate::llm::model::ToolCall> = None;
 
         loop {
             tokio::select! {
@@ -130,7 +127,7 @@ impl LLMClient {
                     app_handle
                         .emit("call-cancelled", ())
                         .map_err(|e| format!("Failed to emit cancellation event: {}", e))?;
-                    return Ok((full_content, true));
+                    return Ok((full_content, true, tool_calls));
                 }
                 // Process stream chunks
                 chunk_result = stream_response.next() => {
@@ -155,10 +152,14 @@ impl LLMClient {
                                 let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
                                 *global_token = None;
                             }
+                            // Add any remaining tool call to the list
+                            if let Some(tool_call) = current_tool_call.take() {
+                                tool_calls.push(tool_call);
+                            }
                             app_handle
                                 .emit("call-complete", ())
                                 .map_err(|e| format!("Failed to emit completion event: {}", e))?;
-                            return Ok((full_content, false));
+                            return Ok((full_content, false, tool_calls));
                         }
 
                         // Attempt to parse the JSON data from the line.
@@ -174,45 +175,55 @@ impl LLMClient {
                                     }
 
                                     // Handle tool calls in streaming mode
-                                    if let Some(tool_calls) = &choice.delta.tool_calls {
-                                        // Handle only the first tool call
-                                        if let Some(tool_call) = tool_calls.first() {
-                                            if let Some(id) = &tool_call.id {
-                                                tool_call_id = id.clone();
-                                            }
+                                    if let Some(delta_tool_calls) = &choice.delta.tool_calls {
+                                        for delta_tool_call in delta_tool_calls {
+                                            // If we have an ID, this is a new tool call
+                                            if let Some(id) = &delta_tool_call.id {
+                                                // Save any existing tool call
+                                                if let Some(existing_tool_call) = current_tool_call.take() {
+                                                    tool_calls.push(existing_tool_call);
+                                                }
 
-                                            if let Some(name) = &tool_call.function.name {
-                                                tool_call_name = name.clone();
-                                            }
-                                            if let Some(arguments) = &tool_call.function.arguments {
-                                                tool_call_args.push_str(arguments);
+                                                // Start a new tool call
+                                                current_tool_call = Some(crate::llm::model::ToolCall {
+                                                    id: Some(id.clone()),
+                                                    _type: "function".to_string(),
+                                                    function: crate::llm::model::ToolFunction {
+                                                        name: delta_tool_call.function.name.clone(),
+                                                        arguments: delta_tool_call.function.arguments.clone(),
+                                                    },
+                                                });
+                                            } else if let Some(ref mut tool_call) = current_tool_call {
+                                                // Update existing tool call
+                                                if let Some(name) = &delta_tool_call.function.name {
+                                                    tool_call.function.name = Some(name.clone());
+                                                }
+                                                if let Some(arguments) = &delta_tool_call.function.arguments {
+                                                    if let Some(ref mut existing_args) = tool_call.function.arguments {
+                                                        existing_args.push_str(arguments);
+                                                    } else {
+                                                        tool_call.function.arguments = Some(arguments.clone());
+                                                    }
+                                                }
                                             }
                                         }
                                     }
 
                                     if let Some(finish_reason) = &choice.finish_reason {
-                                        if finish_reason== "tool_calls" {
-                                            app_handle
-                                                .emit("tool-call", tool_call_name.clone())
-                                                .map_err(|e| format!("Failed to emit tool call event: {}", e))?;
+                                        if finish_reason == "tool_calls" {
+                                            // Add any remaining tool call to the list
+                                            if let Some(tool_call) = current_tool_call.take() {
+                                                tool_calls.push(tool_call);
+                                            }
 
-                                            // Call tool and process it
-                                            let args: serde_json::Map<String, serde_json::Value> = serde_json::from_str(tool_call_args.as_str()).unwrap();
-                                            match mcp_manager.call_tool(tool_call_name.as_str(), Some(args)).await {
-                                                Ok(response) => {
-                                                    println!("Tool response: {:?}", response);
-                                                },
-                                                Err(e) => {
-                                                    println!("Error calling tool: {:?}", e);
+                                            // Emit tool call event
+                                            if let Some(first_tool) = tool_calls.first() {
+                                                if let Some(ref name) = first_tool.function.name {
+                                                    app_handle
+                                                        .emit("tool-call", name.clone())
+                                                        .map_err(|e| format!("Failed to emit tool call event: {}", e))?;
                                                 }
-                                            };
-
-
-                                            // Clean up
-                                            tool_call_id = String::new();
-                                            tool_call_name = String::new();
-                                            tool_call_args = String::new();
-
+                                            }
                                         } else {
                                             app_handle
                                                 .emit("tool-call", "")
@@ -233,6 +244,11 @@ impl LLMClient {
             }
         }
 
+        // Add any remaining tool call to the list
+        if let Some(tool_call) = current_tool_call.take() {
+            tool_calls.push(tool_call);
+        }
+
         {
             let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
             *global_token = None;
@@ -240,10 +256,12 @@ impl LLMClient {
         app_handle
             .emit("call-complete", ())
             .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
-        Ok((full_content, false))
+        Ok((full_content, false, tool_calls))
     }
 
-    async fn handle_non_stream(response: HttpResponse) -> Result<(String, bool), String> {
+    async fn handle_non_stream(
+        response: HttpResponse,
+    ) -> Result<(String, bool, Vec<crate::llm::model::ToolCall>), String> {
         let api_response: ApiResponse = response
             .json()
             .await
@@ -255,7 +273,8 @@ impl LLMClient {
         }
 
         if let Some(choice) = api_response.choices.first() {
-            Ok((choice.message.content.clone(), false))
+            let tool_calls = choice.message.tool_calls.clone().unwrap_or_default();
+            Ok((choice.message.content.clone(), false, tool_calls))
         } else {
             Err("No response content received from API".to_string())
         }
@@ -264,18 +283,91 @@ impl LLMClient {
     pub async fn complete_and_handle(
         &self,
         app_handle: &AppHandle,
-        messages: Vec<Message>,
+        mut messages: Vec<Message>,
     ) -> Result<(String, bool), String> {
-        let resp = self.complete(messages).await;
-        match resp {
-            Ok(response) => {
-                if self.stream {
-                    self.handle_stream(app_handle, response).await
-                } else {
-                    Self::handle_non_stream(response).await
+        let mut final_content = String::new();
+        let mut was_interrupted = false;
+        let mcp_manager = app_handle.state::<McpManager>();
+
+        loop {
+            let resp = self.complete(messages.clone()).await;
+            match resp {
+                Ok(response) => {
+                    let (content, interrupted, tool_calls) = if self.stream {
+                        self.handle_stream(app_handle, response).await?
+                    } else {
+                        Self::handle_non_stream(response).await?
+                    };
+
+                    final_content.push_str(&content);
+                    was_interrupted = interrupted;
+
+                    if interrupted {
+                        break;
+                    }
+
+                    // If no tools were called, we're done
+                    if tool_calls.is_empty() {
+                        break;
+                    }
+
+                    // Add assistant message with tool calls to conversation
+                    messages.push(Message::assistant(
+                        content.clone(),
+                        Some(tool_calls.clone()),
+                    ));
+
+                    // Process each tool call
+                    for tool_call in tool_calls {
+                        if let (Some(tool_name), Some(tool_args_str), Some(tool_id)) = (
+                            &tool_call.function.name,
+                            &tool_call.function.arguments,
+                            &tool_call.id,
+                        ) {
+                            // Parse tool arguments
+                            let tool_args: serde_json::Map<String, serde_json::Value> =
+                                match serde_json::from_str(tool_args_str) {
+                                    Ok(args) => args,
+                                    Err(e) => {
+                                        let error_content =
+                                            format!("Error parsing tool arguments: {}", e);
+                                        messages
+                                            .push(Message::tool(error_content, tool_id.clone()));
+                                        continue;
+                                    }
+                                };
+
+                            // Call the tool
+                            match mcp_manager.call_tool(tool_name, Some(tool_args)).await {
+                                Ok(tool_response) => {
+                                    // Delayed tool-call emission
+                                    let app_handle_clone = app_handle.clone();
+                                    tokio::spawn(async move {
+                                        tokio::time::sleep(tokio::time::Duration::from_millis(500))
+                                            .await;
+                                        let _ = app_handle_clone.emit("tool-call", "");
+                                    });
+                                    // Convert tool response to string
+                                    let response_content =
+                                        match serde_json::to_string(&tool_response) {
+                                            Ok(json_str) => json_str,
+                                            Err(_) => format!("{:?}", tool_response),
+                                        };
+                                    messages.push(Message::tool(response_content, tool_id.clone()));
+                                }
+                                Err(e) => {
+                                    let error_content =
+                                        format!("Error calling tool {}: {}", tool_name, e);
+                                    messages.push(Message::tool(error_content, tool_id.clone()));
+                                }
+                            }
+                        }
+                    }
                 }
+                Err(e) => return Err(e),
             }
-            Err(e) => Err(e),
         }
+
+        Ok((final_content, was_interrupted))
     }
 }

@@ -40,7 +40,7 @@ pub async fn call_model(
             messages.push(if msg.role == "user" {
                 Message::user(msg.content.clone(), None)
             } else {
-                Message::assistant(msg.content.clone())
+                Message::assistant(msg.content.clone(), None)
             });
         }
         session_id

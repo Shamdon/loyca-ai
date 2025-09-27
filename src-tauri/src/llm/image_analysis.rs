@@ -145,7 +145,9 @@ r#"<description>
 The screenshot shows the Zed code editor with a Rust project named "loyca-ai" open. The user is viewing a file called "sql.rs" located in the "src-tauri/src/sql" directory. The code visible on screen shows database setup functionality for a Tauri application, specifically implementing a SQLite database connection using Rust's OnceCell and Mutex for thread-safe singleton pattern. The code includes imports for standard library components, Tauri-specific modules, and database-related functionality. The file structure and syntax highlighting indicate active software development work on a desktop application with database integration.
 </description>
 <keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>
-<category>code editor</category>"#));
+<category>code editor</category>"#,
+    None
+    ));
 
     // Example 2: Reddit Browser
     let reddit_path = utils::resolve_resource(app_handle, "assets/screenshot_examples/reddit.png")?;
@@ -162,7 +164,8 @@ r#"<description>
 The screenshot shows the Reddit website open in Zen Browser. The user is viewing a humorous meme post that appears to be from a subreddit, featuring an image with text overlay suggesting a dramatic scenario at a fast-food establishment. The Reddit interface is clearly visible with typical elements like upvote/downvote buttons, comment sections, and the characteristic Reddit layout. This represents casual social media browsing behavior, where the user is consuming entertainment content and memes for leisure. The browser shows the standard Reddit dark theme with posts displayed in the familiar card-based layout.
 </description>
 <keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>
-<category>social media</category>"#
+<category>social media</category>"#,
+    None
     ));
 
     Ok(messages)

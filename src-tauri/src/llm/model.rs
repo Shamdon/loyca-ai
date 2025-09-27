@@ -6,6 +6,9 @@ pub struct Message {
     pub content: Vec<Content>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tool_calls: Option<Vec<ToolCall>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_call_id: Option<String>,
+
 }
 
 impl Message {
@@ -18,6 +21,8 @@ impl Message {
                 image_url: None,
             }],
             tool_calls: None,
+            tool_call_id: None,
+
         }
     }
 
@@ -40,10 +45,11 @@ impl Message {
             role: "user".to_string(),
             content: content_vec,
             tool_calls: None,
+            tool_call_id: None,
         }
     }
 
-    pub fn assistant(content: impl ToString) -> Self {
+    pub fn assistant(content: impl ToString, tool_calls: Option<Vec<ToolCall>>) -> Self {
         Self {
             role: "assistant".to_string(),
             content: vec![Content {
@@ -51,9 +57,24 @@ impl Message {
                 text: Some(content.to_string()),
                 image_url: None,
             }],
-            tool_calls: None,
+            tool_calls,
+            tool_call_id: None,
         }
     }
+
+    pub fn tool(content: impl ToString, tool_call_id: String) -> Self {
+        Self {
+            role: "tool".to_string(),
+            content: vec![Content {
+                content_type: "text".to_string(),
+                text: Some(content.to_string()),
+                image_url: None,
+            }],
+            tool_calls: None,
+            tool_call_id: Some(tool_call_id),
+        }
+    }
+
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -148,4 +169,6 @@ pub struct StreamDelta {
 #[derive(Serialize, Deserialize)]
 pub struct ResponseMessage {
     pub content: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_calls: Option<Vec<ToolCall>>,
 }
