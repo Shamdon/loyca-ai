@@ -2,15 +2,12 @@ use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use transformer_js::ClassificationManager;
-
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
 mod embedding;
 mod llm;
 mod sql;
-mod transformer_js;
 mod types;
 mod utils;
 mod window_manager;
@@ -192,7 +189,6 @@ pub fn run() {
 
             Ok(())
         })
-        .manage(ClassificationManager::new())
         .manage(EmbeddingManager::new())
         .invoke_handler(tauri::generate_handler![
             create_avatar_window,
@@ -205,8 +201,6 @@ pub fn run() {
             llm::chat::stop_model,
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
-            // Transformer.js (Handled by frontend)
-            transformer_js::zero_shot_classification,
             // Embedding service
             embedding::init_embedding_service,
             embedding::embedding_service_info,

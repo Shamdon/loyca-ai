@@ -6,7 +6,6 @@
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import ResultDisplay from "$lib/components/ResultDisplay.svelte";
     import BanditStatsPanel from "$lib/components/BanditStatsPanel.svelte";
-    // import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
     import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
@@ -60,10 +59,6 @@
         } catch (error) {
             console.error("Failed to create avatar window:", error);
         }
-
-        // await Promise.all([
-        //     zeroShotClassifier.initWorker(),
-        // ]);
     });
 </script>
 
