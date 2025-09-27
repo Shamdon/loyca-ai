@@ -106,9 +106,10 @@ impl LLMClient {
         &self,
         app_handle: &AppHandle,
         response: HttpResponse,
-    ) -> Result<String, String> {
+    ) -> Result<(String, bool), String> {
         let mut stream_response = response.bytes_stream();
         let mut buffer = String::new();
+        let mut full_content = String::new();
 
         loop {
             tokio::select! {
@@ -121,7 +122,7 @@ impl LLMClient {
                     app_handle
                         .emit("call-cancelled", ())
                         .map_err(|e| format!("Failed to emit cancellation event: {}", e))?;
-                    return Ok("Stream cancelled.".to_string());
+                    return Ok((full_content, true));
                 }
                 // Process stream chunks
                 chunk_result = stream_response.next() => {
@@ -149,7 +150,7 @@ impl LLMClient {
                             app_handle
                                 .emit("call-complete", ())
                                 .map_err(|e| format!("Failed to emit completion event: {}", e))?;
-                            return Ok("Stream completed.".to_string());
+                            return Ok((full_content, false));
                         }
 
                         // Attempt to parse the JSON data from the line.
@@ -157,6 +158,7 @@ impl LLMClient {
                             Ok(chunk_data) => {
                                 if let Some(choice) = chunk_data.choices.first() {
                                     if let Some(content) = &choice.delta.content {
+                                        full_content.push_str(content);
                                         // Emit the content piece to the frontend.
                                         app_handle
                                             .emit("call-chunk", content.clone())
@@ -181,10 +183,10 @@ impl LLMClient {
         app_handle
             .emit("call-complete", ())
             .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
-        Ok("Stream finished.".to_string())
+        Ok((full_content, false))
     }
 
-    async fn handle_non_stream(response: HttpResponse) -> Result<String, String> {
+    async fn handle_non_stream(response: HttpResponse) -> Result<(String, bool), String> {
         let api_response: ApiResponse = response
             .json()
             .await
@@ -196,7 +198,7 @@ impl LLMClient {
         }
 
         if let Some(choice) = api_response.choices.first() {
-            Ok(choice.message.content.clone())
+            Ok((choice.message.content.clone(), false))
         } else {
             Err("No response content received from API".to_string())
         }
@@ -206,7 +208,7 @@ impl LLMClient {
         &self,
         app_handle: &AppHandle,
         messages: Vec<Message>,
-    ) -> Result<String, String> {
+    ) -> Result<(String, bool), String> {
         let resp = self.complete(messages).await;
         match resp {
             Ok(response) => {

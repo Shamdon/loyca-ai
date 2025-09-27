@@ -84,3 +84,20 @@ pub struct BanditStat {
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ChatSession {
+    pub id: Option<i64>,
+    pub title: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ChatMessage {
+    pub id: Option<i64>,
+    pub session_id: i64,
+    pub role: String, // "user", "assistant", "system"
+    pub content: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}

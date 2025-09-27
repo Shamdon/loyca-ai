@@ -19,6 +19,7 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
+    let chatSessionId = $state<number | null>(null);
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
         null,
     );
@@ -110,9 +111,10 @@
         lastMessage = "";
 
         try {
-            await invoke<string>("call_model", {
+            chatSessionId = await invoke<number>("call_model", {
                 prompt: customPrompt.trim() || "Tell me a joke",
                 stream,
+                sessionId: chatSessionId,
             });
         } catch (err) {
             error = `Analysis failed: ${err}`;

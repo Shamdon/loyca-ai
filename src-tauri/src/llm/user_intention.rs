@@ -166,7 +166,7 @@ async fn extract_user_intention_at_time(
 
     let llm_client = LLMClient::from_config(global_config, false);
 
-    let llm_response = llm_client
+    let (llm_response, _) = llm_client
         .complete_and_handle(&app_handle, messages)
         .await?;
 

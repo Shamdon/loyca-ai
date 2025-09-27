@@ -3,8 +3,8 @@ use crate::{
     sql::{
         sql_errors::DataError,
         sql_types::{
-            AppData, AppTransitionData, BanditStat, GlobalConfig, UserIntentionHistory,
-            WindowInfoData,
+            AppData, AppTransitionData, BanditStat, ChatMessage, GlobalConfig,
+            UserIntentionHistory, WindowInfoData,
         },
     },
 };
@@ -118,7 +118,29 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         (),
     )?;
 
-    // Create config key-value store table
+    // Chat session and message history
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS chat_sessions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )",
+        (),
+    )?;
+
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS chat_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id INTEGER NOT NULL,
+            role TEXT NOT NULL,
+            content TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (session_id) REFERENCES chat_sessions(id)
+        )",
+        (),
+    )?;
+
     conn.execute(
         "CREATE TABLE IF NOT EXISTS bandit_stats (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -127,6 +149,15 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
             to_assist BOOLEAN NOT NULL,
             user_action TEXT NOT NULL,
             timestamp DATETIME DEFAULT CURRENT_TIMESTAMP
+        )",
+        (),
+    )?;
+
+    // Create config key-value store table
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS config (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL
         )",
         (),
     )?;
@@ -840,6 +871,95 @@ pub fn delete_all_bandit_stats() -> Result<(), DataError> {
     let conn = conn_mutex.lock().unwrap();
 
     conn.execute("DELETE FROM bandit_stats", [])?;
+
+    Ok(())
+}
+
+/// Insert a new chat session
+pub fn insert_chat_session(title: String) -> Result<i64, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO chat_sessions (
+            title
+        ) VALUES (?1)",
+        rusqlite::params![&title],
+    )?;
+
+    let id = conn.last_insert_rowid();
+
+    Ok(id)
+}
+
+/// Inserts a new chat message into the database
+pub fn insert_message(message: ChatMessage) -> Result<(), DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO chat_messages (
+            session_id,
+            role,
+            content
+        ) VALUES (?1, ?2, ?3)",
+        rusqlite::params![&message.session_id, &message.role, &message.content],
+    )?;
+    Ok(())
+}
+
+/// Get messages by session id
+pub fn get_messages_by_session_id(session_id: i64) -> Result<Vec<ChatMessage>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            id,
+            role,
+            content,
+            created_at
+         FROM chat_messages
+         WHERE session_id = ?
+         ORDER BY created_at ASC",
+    )?;
+
+    let chat_messages = stmt.query_map([session_id], |row| {
+        let created_at_str: String = row.get(3)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        Ok(ChatMessage {
+            id: Some(row.get(0)?),
+            session_id,
+            role: row.get(1)?,
+            content: row.get(2)?,
+            created_at,
+        })
+    })?;
+
+    let mut messages = Vec::new();
+    for message in chat_messages {
+        messages.push(message?);
+    }
+
+    Ok(messages)
+}
+
+/// Deletes messages by session id
+pub fn delete_session_id(session_id: i64) -> Result<(), DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "DELETE FROM chat_messages WHERE session_id = ?",
+        [session_id],
+    )?;
+    conn.execute("DELETE FROM chat_sessions WHERE id = ?", [session_id])?;
 
     Ok(())
 }
