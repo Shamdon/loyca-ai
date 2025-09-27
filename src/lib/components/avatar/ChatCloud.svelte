@@ -2,18 +2,20 @@
     import { slide } from "svelte/transition";
     import { messageProcessor } from "$lib/utils/messageProcessor";
     import * as Alert from "$lib/components/ui/alert";
-    import { Terminal } from "lucide-svelte";
+    import { Plus, SquarePlus, Terminal, Trash2 } from "lucide-svelte";
 
     let {
         message = "",
         error = "",
         visible = false,
         onContentChanged = () => {},
+        onNewChat = () => {},
     } = $props<{
         message: string;
         error: string;
         visible: boolean;
         onContentChanged?: () => void;
+        onNewChat?: () => void;
     }>();
 
     let messageContentEl = $state<HTMLDivElement | null>(null);
@@ -81,6 +83,16 @@
             transition:slide={{ axis: "y", duration: 300 }}
         ></div>
     {/if}
+
+    <button
+        class="absolute bottom-2 right-1 w-5 h-5 transition-all duration-200
+        flex items-center justify-center text-gray-600 hover:text-indigo-600 z-30"
+        onclick={onNewChat}
+        title="New Chat"
+        type="button"
+    >
+        <SquarePlus class="w-5 h-5" />
+    </button>
 </div>
 
 <style>

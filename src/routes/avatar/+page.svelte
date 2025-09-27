@@ -141,6 +141,11 @@
         }
     }
 
+    async function newChat() {
+        chatSessionId = null;
+        showMessage("*Waiting for user input*...");
+    }
+
     const handleNotification = async (action: string) => {
         try {
             if (!currentNotification) return;
@@ -296,6 +301,7 @@
             {error}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
+            onNewChat={newChat}
         />
     </div>
 </div>

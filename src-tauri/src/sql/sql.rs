@@ -3,7 +3,7 @@ use crate::{
     sql::{
         sql_errors::DataError,
         sql_types::{
-            AppData, AppTransitionData, BanditStat, ChatMessage, GlobalConfig,
+            AppData, AppTransitionData, BanditStat, GlobalConfig, MessageData,
             UserIntentionHistory, WindowInfoData,
         },
     },
@@ -896,7 +896,7 @@ pub fn insert_chat_session(title: String) -> Result<i64, DataError> {
 }
 
 /// Inserts a new chat message into the database
-pub fn insert_message(message: ChatMessage) -> Result<(), DataError> {
+pub fn insert_message(message: MessageData) -> Result<(), DataError> {
     let conn_mutex = DB
         .get()
         .ok_or("Database has not been initialized.")
@@ -915,7 +915,7 @@ pub fn insert_message(message: ChatMessage) -> Result<(), DataError> {
 }
 
 /// Get messages by session id
-pub fn get_messages_by_session_id(session_id: i64) -> Result<Vec<ChatMessage>, DataError> {
+pub fn get_messages_by_session_id(session_id: i64) -> Result<Vec<MessageData>, DataError> {
     let conn_mutex = DB.get().unwrap();
     let conn = conn_mutex.lock().unwrap();
 
@@ -933,7 +933,7 @@ pub fn get_messages_by_session_id(session_id: i64) -> Result<Vec<ChatMessage>, D
     let chat_messages = stmt.query_map([session_id], |row| {
         let created_at_str: String = row.get(3)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
-        Ok(ChatMessage {
+        Ok(MessageData {
             id: Some(row.get(0)?),
             session_id,
             role: row.get(1)?,

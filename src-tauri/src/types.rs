@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone)]
-pub struct AvatarChatMessage {
+pub struct AvatarMessageData {
     pub message: String,
     pub timestamp: String,
 }

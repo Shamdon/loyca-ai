@@ -1,10 +1,11 @@
 use crate::{
+    constants::CONTEXT_WINDOW,
     llm::{
         client::{LLMClient, CANCELLATION_TOKEN},
         model::Message,
         system_prompts::CHAT_SYSTEM_PROMPT,
     },
-    sql::{self, sql_types::ChatMessage},
+    sql::{self, sql_types::MessageData},
 };
 use tauri::AppHandle;
 
@@ -22,11 +23,11 @@ pub async fn call_model(
 
     let actual_session_id = if let Some(session_id) = session_id {
         let history = sql::get_messages_by_session_id(session_id)?;
-        for msg in history {
+        for msg in history.iter().take(CONTEXT_WINDOW) {
             messages.push(if msg.role == "user" {
-                Message::user(msg.content, None)
+                Message::user(msg.content.clone(), None)
             } else {
-                Message::assistant(msg.content)
+                Message::assistant(msg.content.clone())
             });
         }
         session_id
@@ -38,15 +39,12 @@ pub async fn call_model(
 
     messages.push(Message::user(prompt.clone(), None));
 
-    #[cfg(debug_assertions)]
-    println!("messages: {:?}", messages);
-
     let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true));
     match llm_client.complete_and_handle(&app_handle, messages).await {
         Ok((content, was_interrupted)) => {
             if !was_interrupted {
                 // store messages + response into the database
-                sql::insert_message(ChatMessage {
+                sql::insert_message(MessageData {
                     id: None,
                     session_id: actual_session_id,
                     role: "user".to_string(),
@@ -54,7 +52,7 @@ pub async fn call_model(
                     created_at: chrono::Utc::now(),
                 })?;
                 // assistant message
-                sql::insert_message(ChatMessage {
+                sql::insert_message(MessageData {
                     id: None,
                     session_id: actual_session_id,
                     role: "assistant".to_string(),

@@ -94,7 +94,7 @@ pub struct ChatSession {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
-pub struct ChatMessage {
+pub struct MessageData {
     pub id: Option<i64>,
     pub session_id: i64,
     pub role: String, // "user", "assistant", "system"
