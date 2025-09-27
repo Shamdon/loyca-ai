@@ -2,36 +2,14 @@ use std::collections::HashSet;
 
 use crate::constants::{EMBEDDING_SIZE, JACCARD_SIMILARITY_THRESHOLD};
 use crate::embedding::create_embedding_internal;
+use crate::llm::system_prompts::USER_INTENTION_SYSTEM_PROMPT;
 use crate::utils;
 use chrono::{DateTime, Duration, Utc};
 use tauri::AppHandle;
 
+use crate::llm::client::LLMClient;
+use crate::llm::model::Message;
 use crate::sql::{self, sql_types::UserIntentionHistory};
-use crate::types::{ApiResponse, Content, LLMRequest, Message};
-
-fn get_user_intention_system_prompt() -> String {
-    r#"You are Loyca.ai, an AI assistant that analyzes user behavior patterns based on application usage and transitions to determine user intention and current state.
-
-Given a series of app transitions with their associated focus times and window information (descriptions, categories, keywords), your task is to:
-
-1. Analyze the user's intention - what they are trying to accomplish
-2. Determine their current state based on their behavior patterns
-3. Extract the most relevant keywords from the entire session
-
-User States:
-- flowing: User is in a productive flow state, switching between related tasks smoothly
-- struggling: User is frequently switching between apps, seems distracted or having difficulty focusing
-- idle: User has minimal activity or is in passive consumption mode
-- focused: User is concentrated on a single task or related set of tasks
-- learning: User is actively consuming educational content or documentation
-- communicating: User is primarily engaged in communication activities (email, chat, video calls)
-- entertaining: User is engaged in leisure activities or entertainment
-
-Your response must be in the following format:
-<intention>Brief description of what the user is trying to accomplish</intention>
-<state>One of: flowing, struggling, idle, focused, learning, communicating, entertaining</state>
-<keywords>Most relevant keywords from the entire session, comma-separated</keywords>"#.to_string()
-}
 
 /// Extracts user intention and state from app transitions at a specific time
 async fn extract_user_intention_at_time(
@@ -178,66 +156,19 @@ async fn extract_user_intention_at_time(
     let mut messages = Vec::new();
 
     // System message
-    messages.push(Message {
-        role: "system".to_string(),
-        content: vec![Content {
-            content_type: "text".to_string(),
-            text: Some(get_user_intention_system_prompt()),
-            image_url: None,
-        }],
-    });
+    messages.push(Message::system(USER_INTENTION_SYSTEM_PROMPT));
 
     // User message
-    messages.push(Message {
-        role: "user".to_string(),
-        content: vec![Content {
-            content_type: "text".to_string(),
-            text: Some(user_prompt),
-            image_url: None,
-        }],
-    });
+    messages.push(Message::user(user_prompt, None));
 
     // Get LLM response using the same pattern as image_analysis
-    let config = sql::get_config().map_err(|e| format!("Failed to get config: {}", e))?;
+    let global_config = sql::get_config()?;
 
-    let request_body = LLMRequest {
-        stream: Some(false),
-        model: Some(config.model),
-        messages: messages,
-    };
+    let llm_client = LLMClient::from_config(global_config, false);
 
-    let client = reqwest::Client::new();
-    let mut full_url = config.base_url;
-    full_url.push_str("/v1/chat/completions");
-
-    let response = client
-        .post(full_url)
-        .header("Content-Type", "application/json")
-        .header("Authorization", format!("Bearer {}", config.api_key))
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to send request: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let error_text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
-        ));
-    }
-
-    let api_response: ApiResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse response: {}", e))?;
-
-    let llm_response = if let Some(choice) = api_response.choices.first() {
-        choice.message.content.clone()
-    } else {
-        return Err("No response content received from API".to_string());
-    };
+    let llm_response = llm_client
+        .complete_and_handle(&app_handle, messages)
+        .await?;
 
     // Parse the response
     let (intention, state, keywords) = parse_intention_response(&llm_response)?;
