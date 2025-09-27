@@ -1,10 +1,13 @@
 use crate::{
-    llm::model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
+    llm::{
+        mcp::McpManager,
+        model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
+    },
     sql::sql_types::GlobalConfig,
 };
 use futures_util::StreamExt;
 use reqwest::{Client as HttpClient, Response as HttpResponse};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio_util::sync::CancellationToken;
 
 use std::sync::Mutex;
@@ -24,32 +27,32 @@ pub struct LLMClient {
 }
 
 impl LLMClient {
-    pub fn new(
-        stream: bool,
-        model: String,
-        api_key: String,
-        base_url: String,
-        temperature: f32,
-        tools: Option<Vec<Tool>>,
-    ) -> Self {
-        let cancellation_token = CancellationToken::new();
-        {
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = Some(cancellation_token.clone());
-        }
-        Self {
-            client: HttpClient::new(),
-            stream,
-            model,
-            api_key,
-            base_url,
-            temperature,
-            tools,
-            cancellation_token,
-        }
-    }
+    // pub fn new(
+    //     stream: bool,
+    //     model: String,
+    //     api_key: String,
+    //     base_url: String,
+    //     temperature: f32,
+    //     tools: Option<Vec<Tool>>,
+    // ) -> Self {
+    //     let cancellation_token = CancellationToken::new();
+    //     {
+    //         let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
+    //         *global_token = Some(cancellation_token.clone());
+    //     }
+    //     Self {
+    //         client: HttpClient::new(),
+    //         stream,
+    //         model,
+    //         api_key,
+    //         base_url,
+    //         temperature,
+    //         tools,
+    //         cancellation_token,
+    //     }
+    // }
 
-    pub fn from_config(config: GlobalConfig, stream: bool) -> Self {
+    pub fn from_config(config: GlobalConfig, stream: bool, tools: Option<Vec<Tool>>) -> Self {
         let mut full_url = config.base_url;
         full_url.push_str("/v1/chat/completions");
 
@@ -66,7 +69,7 @@ impl LLMClient {
             api_key: config.api_key,
             base_url: full_url,
             temperature: 0.0, // config.temperature,
-            tools: None,
+            tools,
             cancellation_token,
         }
     }
@@ -110,6 +113,11 @@ impl LLMClient {
         let mut stream_response = response.bytes_stream();
         let mut buffer = String::new();
         let mut full_content = String::new();
+
+        let mcp_manager = app_handle.state::<McpManager>();
+        let mut tool_call_id = String::new();
+        let mut tool_call_name = String::new();
+        let mut tool_call_args = String::new();
 
         loop {
             tokio::select! {
@@ -164,7 +172,56 @@ impl LLMClient {
                                             .emit("call-chunk", content.clone())
                                             .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
                                     }
+
+                                    // Handle tool calls in streaming mode
+                                    if let Some(tool_calls) = &choice.delta.tool_calls {
+                                        // Handle only the first tool call
+                                        if let Some(tool_call) = tool_calls.first() {
+                                            if let Some(id) = &tool_call.id {
+                                                tool_call_id = id.clone();
+                                            }
+
+                                            if let Some(name) = &tool_call.function.name {
+                                                tool_call_name = name.clone();
+                                            }
+                                            if let Some(arguments) = &tool_call.function.arguments {
+                                                tool_call_args.push_str(arguments);
+                                            }
+                                        }
+                                    }
+
+                                    if let Some(finish_reason) = &choice.finish_reason {
+                                        if finish_reason== "tool_calls" {
+                                            app_handle
+                                                .emit("tool-call", tool_call_name.clone())
+                                                .map_err(|e| format!("Failed to emit tool call event: {}", e))?;
+
+                                            // Call tool and process it
+                                            let args: serde_json::Map<String, serde_json::Value> = serde_json::from_str(tool_call_args.as_str()).unwrap();
+                                            match mcp_manager.call_tool(tool_call_name.as_str(), Some(args)).await {
+                                                Ok(response) => {
+                                                    println!("Tool response: {:?}", response);
+                                                },
+                                                Err(e) => {
+                                                    println!("Error calling tool: {:?}", e);
+                                                }
+                                            };
+
+
+                                            // Clean up
+                                            tool_call_id = String::new();
+                                            tool_call_name = String::new();
+                                            tool_call_args = String::new();
+
+                                        } else {
+                                            app_handle
+                                                .emit("tool-call", "")
+                                                .map_err(|e| format!("Failed to emit tool call event: {}", e))?;
+                                        }
+                                    }
+
                                 }
+
                             }
                             Err(e) => {
                                 // Log parsing errors but don't crash. Some lines might be malformed.

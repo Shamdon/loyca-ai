@@ -20,6 +20,7 @@
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
     let chatSessionId = $state<number | null>(null);
+    let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
         null,
     );
@@ -178,6 +179,10 @@
             lastMessage += event.payload;
         });
 
+        const unlistenToolCall = await listen<string>("tool-call", (event) => {
+            currentTool = event.payload;
+        });
+
         const unlistenComplete = await listen("call-complete", async () => {
             isAnalyzing = false;
         });
@@ -302,6 +307,7 @@
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
             onNewChat={newChat}
+            {currentTool}
         />
     </div>
 </div>

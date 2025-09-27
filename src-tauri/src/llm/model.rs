@@ -82,23 +82,33 @@ pub struct CompletionRequest {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct Tool {
+pub struct Function {
     pub name: String,
     pub description: String,
     pub parameters: serde_json::Value,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Tool {
+    #[serde(rename = "type")]
+    pub _type: String,
+    pub function: Function,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ToolCall {
-    pub id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
     #[serde(rename = "type")]
     pub _type: String,
     pub function: ToolFunction,
 }
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct ToolFunction {
-    pub name: String,
-    pub arguments: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arguments: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -117,19 +127,22 @@ pub struct Choice {
     pub message: ResponseMessage,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct StreamChunk {
     pub choices: Vec<StreamChoice>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct StreamChoice {
     pub delta: StreamDelta,
+    pub finish_reason: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 pub struct StreamDelta {
     pub content: Option<String>,
+    pub tool_calls: Option<Vec<ToolCall>>
+
 }
 
 #[derive(Serialize, Deserialize)]

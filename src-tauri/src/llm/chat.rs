@@ -2,12 +2,25 @@ use crate::{
     constants::CONTEXT_WINDOW,
     llm::{
         client::{LLMClient, CANCELLATION_TOKEN},
-        model::Message,
+        mcp::McpManager,
+        model::{Function, Message, Tool},
         system_prompts::CHAT_SYSTEM_PROMPT,
     },
     sql::{self, sql_types::MessageData},
 };
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
+
+// Convert rmcp::model::Tool to our local Tool format
+fn convert_mcp_tool(mcp_tool: &rmcp::model::Tool) -> Tool {
+    Tool {
+        _type: "function".to_string(),
+        function: Function {
+            name: mcp_tool.name.to_string(),
+            description: mcp_tool.description.clone().unwrap_or_default().to_string(),
+            parameters: serde_json::Value::Object((*mcp_tool.input_schema).clone()),
+        },
+    }
+}
 
 #[tauri::command]
 pub async fn call_model(
@@ -39,7 +52,26 @@ pub async fn call_model(
 
     messages.push(Message::user(prompt.clone(), None));
 
-    let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true));
+    // Get all MCP tools and convert them to the expected format
+    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_tools = match mcp_manager.get_all_tools().await {
+        Ok(tools_map) => {
+            let mut converted_tools = Vec::new();
+            for (_, tools) in tools_map {
+                for tool in tools {
+                    converted_tools.push(convert_mcp_tool(&tool));
+                }
+            }
+
+            Some(converted_tools)
+        }
+        Err(e) => {
+            eprintln!("Failed to get MCP tools: {}", e);
+            None
+        }
+    };
+
+    let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true), mcp_tools);
     match llm_client.complete_and_handle(&app_handle, messages).await {
         Ok((content, was_interrupted)) => {
             if !was_interrupted {

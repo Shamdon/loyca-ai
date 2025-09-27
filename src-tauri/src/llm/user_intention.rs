@@ -164,7 +164,7 @@ async fn extract_user_intention_at_time(
     // Get LLM response using the same pattern as image_analysis
     let global_config = sql::get_config()?;
 
-    let llm_client = LLMClient::from_config(global_config, false);
+    let llm_client = LLMClient::from_config(global_config, false, None);
 
     let (llm_response, _) = llm_client
         .complete_and_handle(&app_handle, messages)
