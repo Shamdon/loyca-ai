@@ -6,7 +6,7 @@ use crate::{
         model::{Function, Message, Tool},
         system_prompts::CHAT_SYSTEM_PROMPT,
     },
-    sql::{self, sql_types::MessageData},
+    sql::{self, model::MessageData},
 };
 use tauri::{AppHandle, Manager};
 
@@ -35,7 +35,7 @@ pub async fn call_model(
     let mut messages = vec![Message::system(system_prompt)];
 
     let actual_session_id = if let Some(session_id) = session_id {
-        let history = sql::get_messages_by_session_id(session_id)?;
+        let history = sql::queries::get_messages_by_session_id(session_id)?;
         for msg in history.iter().take(CONTEXT_WINDOW) {
             messages.push(if msg.role == "user" {
                 Message::user(msg.content.clone(), None)
@@ -47,7 +47,7 @@ pub async fn call_model(
     } else {
         let mut title = prompt.clone();
         title.truncate(20);
-        sql::insert_chat_session(title)?
+        sql::queries::insert_chat_session(title)?
     };
 
     messages.push(Message::user(prompt.clone(), None));
@@ -76,7 +76,7 @@ pub async fn call_model(
         Ok((content, was_interrupted)) => {
             if !was_interrupted {
                 // store messages + response into the database
-                sql::insert_message(MessageData {
+                sql::queries::insert_message(MessageData {
                     id: None,
                     session_id: actual_session_id,
                     role: "user".to_string(),
@@ -84,7 +84,7 @@ pub async fn call_model(
                     created_at: chrono::Utc::now(),
                 })?;
                 // assistant message
-                sql::insert_message(MessageData {
+                sql::queries::insert_message(MessageData {
                     id: None,
                     session_id: actual_session_id,
                     role: "assistant".to_string(),

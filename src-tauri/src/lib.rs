@@ -18,7 +18,7 @@ async fn add_app_info() -> Result<String, String> {
     let window_info = window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))?;
 
-    match sql::add_app(window_info.pid, &window_info.process_name) {
+    match sql::queries::add_app(window_info.pid, &window_info.process_name) {
         Ok(id) => {
             #[cfg(debug_assertions)]
             println!("Debug: Added app info for pid {}", window_info.pid);
@@ -156,7 +156,7 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 }
 
 #[tauri::command]
-async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
+async fn get_global_config() -> Result<sql::model::GlobalConfig, String> {
     let config = sql::get_config()?;
     Ok(config)
 }
@@ -185,7 +185,7 @@ pub fn run() {
                 eprintln!("Failed to initialize database: {}", e);
                 std::process::exit(1);
             }
-            sql::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
+            sql::queries::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
 
             // Initialize bandit agent
             if let Err(e) = contextual_bandit::manager::initialize_bandit_agent() {

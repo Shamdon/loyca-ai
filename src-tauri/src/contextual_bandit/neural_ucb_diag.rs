@@ -270,6 +270,7 @@ impl NeuralUCBDiag {
     }
 
     /// Trains the neural network using an efficient mini-batch update.
+    #[allow(dead_code)]
     pub fn train_batch(&mut self, context: &Tensor, reward: f32) -> Result<f32> {
         // Step 1: Store the new experience.
         self.context_list.push(context.clone());

@@ -5,7 +5,7 @@ use crate::embedding::create_embedding_internal;
 use crate::llm::client::LLMClient;
 use crate::llm::model::Message;
 use crate::llm::system_prompts::IMAGE_ANALYSIS_SYSTEM_PROMPT;
-use crate::sql::sql_types::WindowInfoData;
+use crate::sql::model::WindowInfoData;
 use crate::{sql, utils, window_manager};
 use chrono;
 use once_cell::sync::Lazy;
@@ -63,7 +63,7 @@ pub async fn take_screenshot(
     let data_url = utils::image_to_url(raw_image)?;
 
     if let Some(window_info) = window_info_opt {
-        match sql::add_app(window_info.pid, &window_info.process_name) {
+        match sql::queries::add_app(window_info.pid, &window_info.process_name) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
                     title: window_info.title.clone(),
@@ -98,7 +98,7 @@ pub async fn take_screenshot(
                         updated_window_info.llm_keywords = analysis_result.keywords;
                         updated_window_info.llm_category = analysis_result.category;
                         updated_window_info.description_embedding = description_embedding;
-                        sql::insert_llm_window_info(updated_window_info.clone()).unwrap();
+                        sql::queries::update_llm_window_info(updated_window_info.clone()).unwrap();
 
                         return Ok(updated_window_info);
                     }
@@ -188,7 +188,7 @@ async fn analyze_image(
     let _guard = AnalysisGuard;
     let global_config = sql::get_config()?;
 
-    let latest_window_info = sql::get_window_info_by_pid(window_info.app_pid, 1)?;
+    let latest_window_info = sql::queries::get_window_info_by_pid(window_info.app_pid, 1)?;
     let mut previous_description: Option<String> = None;
 
     if latest_window_info.len() == 1 {
