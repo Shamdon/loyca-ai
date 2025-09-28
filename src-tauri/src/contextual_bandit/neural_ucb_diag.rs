@@ -30,7 +30,6 @@ impl Network {
     }
 }
 
-// Configuration struct for serialization
 #[derive(Serialize, Deserialize, Clone)]
 pub struct NeuralUCBDiagConfig {
     pub dim: usize,
@@ -40,7 +39,10 @@ pub struct NeuralUCBDiagConfig {
     pub total_param: usize,
 }
 
-// Implements the bandit algorithm logic
+/// A NeuralUCB-Diagonal implementation of the contextual bandit algorithm.
+/// Based on: https://github.com/uclaml/NeuralUCB/blob/master/train.py
+/// "Neural Contextual Bandits with UCB-based Exploration"
+/// https://arxiv.org/pdf/1911.04462
 pub struct NeuralUCBDiag {
     varmap: VarMap,
     network: Network,
