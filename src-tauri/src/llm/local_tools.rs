@@ -1,8 +1,11 @@
 use crate::{
-    constants::MAX_ROWS,
+    constants::{HOURS_AGO, MAX_ROWS},
     embedding::create_embedding_internal,
     llm::model::{Function, Tool},
-    sql,
+    sql::{
+        self,
+        model::{UserIntentionHistory, WindowInfoData},
+    },
 };
 use once_cell::sync::Lazy;
 use serde_json::{json, Map, Value};
@@ -18,33 +21,15 @@ struct LocalTool {
     handler: ToolHandler,
 }
 
-pub async fn semantic_search_user_intention(app_handle: &AppHandle, query: &str) -> Value {
+pub async fn semantic_search_user_intention(
+    app_handle: &AppHandle,
+    query: &str,
+    hours_ago: u32,
+) -> Result<Vec<UserIntentionHistory>, String> {
     match create_embedding_internal(app_handle, query.to_string(), true).await {
         Ok(query_embedding) => {
-            match sql::queries::search_user_intentions(query_embedding, MAX_ROWS) {
-                Ok(user_intentions) => {
-                    if user_intentions.is_empty() {
-                        json!({ "content": "No results found." })
-                    } else {
-                        let to_return = user_intentions
-                            .iter()
-                            .map(|info| {
-                                format!(
-                                    "{} (user state ={}): {}",
-                                    info.created_at, info.llm_user_state, info.llm_user_intention
-                                )
-                            })
-                            .collect::<Vec<_>>()
-                            .join("\n\n");
-                        json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() })
-                    }
-                }
-                Err(err) => {
-                    #[cfg(debug_assertions)]
-                    println!("Error searching user intentions: {}", err);
-                    json!({ "error": err.to_string() })
-                }
-            }
+            sql::queries::search_user_intentions(query_embedding, MAX_ROWS, hours_ago)
+                .map_err(|err| format!("Error searching user intentions: {}", err))
         }
         Err(err) => {
             #[cfg(debug_assertions)]
@@ -52,43 +37,26 @@ pub async fn semantic_search_user_intention(app_handle: &AppHandle, query: &str)
                 "Error creating embedding for user intention search: {}",
                 err
             );
-            json!({ "error": err.to_string() })
+            Err(err.to_string())
         }
     }
 }
 
-pub async fn semantic_search_window_info(app_handle: &AppHandle, query: &str) -> Value {
+pub async fn semantic_search_window_info(
+    app_handle: &AppHandle,
+    query: &str,
+    hours_ago: u32,
+) -> Result<Vec<WindowInfoData>, String> {
     match create_embedding_internal(app_handle, query.to_string(), true).await {
-        Ok(query_embedding) => match sql::queries::search_window_info(query_embedding, MAX_ROWS) {
-            Ok(window_infos) => {
-                if window_infos.is_empty() {
-                    json!({ "content": "No results found." })
-                } else {
-                    let to_return = window_infos
-                        .iter()
-                        .map(|info| {
-                            format!(
-                                "{} (category={}): {}",
-                                info.created_at,
-                                info.llm_category.clone(),
-                                info.llm_description.clone()
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n\n");
-                    json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() })
-                }
-            }
-            Err(err) => {
-                #[cfg(debug_assertions)]
-                println!("Error searching window info: {}", err);
-                json!({ "error": err.to_string() })
-            }
-        },
+        Ok(query_embedding) => {
+            sql::queries::search_window_info(query_embedding, MAX_ROWS, hours_ago)
+                .map_err(|err| format!("Error searching window info: {}", err))
+        }
+
         Err(err) => {
             #[cfg(debug_assertions)]
             println!("Error creating embedding for window info search: {}", err);
-            json!({ "error": err.to_string() })
+            Err(err.to_string())
         }
     }
 }
@@ -218,16 +186,60 @@ impl LocalToolRegistry {
         if name == "semantic_search_user_intention" {
             if let Some(args) = arguments {
                 if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
-                    let result = semantic_search_user_intention(app_handle, query).await;
-                    return Some(result);
+                    match semantic_search_user_intention(app_handle, query, HOURS_AGO).await {
+                        Ok(user_intentions) => {
+                            if user_intentions.is_empty() {
+                                return Some(json!({ "content": "No results found." }));
+                            } else {
+                                let to_return = user_intentions
+                                    .iter()
+                                    .map(|info| {
+                                        format!(
+                                            "{} (user state={}): {}",
+                                            info.created_at,
+                                            info.llm_user_state,
+                                            info.llm_user_intention
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("\n\n");
+                                return Some(
+                                    json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() }),
+                                );
+                            }
+                        }
+                        Err(err) => return Some(json!({ "error": err })),
+                    }
                 }
             }
             Some(json!({ "error": "Invalid arguments for semantic_search_user_intention" }))
         } else if name == "semantic_search_window_info" {
             if let Some(args) = arguments {
                 if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
-                    let result = semantic_search_window_info(app_handle, query).await;
-                    return Some(result);
+                    match semantic_search_window_info(app_handle, query, HOURS_AGO).await {
+                        Ok(window_infos) => {
+                            if window_infos.is_empty() {
+                                return Some(json!({ "content": "No results found." }));
+                            } else {
+                                let to_return = window_infos
+                                    .iter()
+                                    .map(|info| {
+                                        format!(
+                                            "{} (category={}): {}",
+                                            info.created_at,
+                                            info.llm_category.clone(),
+                                            info.llm_description.clone()
+                                        )
+                                    })
+                                    .collect::<Vec<_>>()
+                                    .join("\n\n");
+                                return Some(
+                                    json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() }),
+                                );
+                            }
+                        }
+                        Err(err) => return Some(json!({ "error": err })),
+                    }
                 }
             }
             Some(json!({ "error": "Invalid arguments for semantic_search_window_info" }))
