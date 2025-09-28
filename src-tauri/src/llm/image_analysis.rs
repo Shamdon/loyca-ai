@@ -142,9 +142,9 @@ fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String>
 
     messages.push(Message::assistant(
 r#"<description>
-The screenshot shows the Zed code editor with a Rust project named "loyca-ai" open. The user is viewing a file called "sql.rs" located in the "src-tauri/src/sql" directory. The code visible on screen shows database setup functionality for a Tauri application, specifically implementing a SQLite database connection using Rust's OnceCell and Mutex for thread-safe singleton pattern. The code includes imports for standard library components, Tauri-specific modules, and database-related functionality. The file structure and syntax highlighting indicate active software development work on a desktop application with database integration.
+The user is actively developing a Rust-based desktop application called "loyca-ai" using the Tauri framework. They are currently working on database integration by implementing SQLite connection logic in the sql.rs file. The code shows they are setting up thread-safe database initialization using OnceCell and Mutex patterns, which suggests they are working on the backend architecture of their application. This appears to be focused development work where the user is building core infrastructure components, specifically handling database connectivity and ensuring thread safety in their Tauri application.
 </description>
-<keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>
+<keywords>Rust development, Tauri application, SQLite integration, database architecture, thread safety, backend development</keywords>
 <category>code editor</category>"#,
     None
     ));
@@ -155,16 +155,16 @@ The screenshot shows the Zed code editor with a Rust project named "loyca-ai" op
 
     if let Ok(image_url) = helpers::image_path_to_url(reddit_path.as_str()) {
         messages.push(Message::user(
-            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
+            "This application whose process name is \"zen-browser\" has the following title: \"Reddit - Zen Browser\". Extract keywords.".to_string(),
             Some(image_url),
         ));
     };
 
     messages.push(Message::assistant(
 r#"<description>
-The screenshot shows the Reddit website open in Zen Browser. The user is viewing a humorous meme post that appears to be from a subreddit, featuring an image with text overlay suggesting a dramatic scenario at a fast-food establishment. The Reddit interface is clearly visible with typical elements like upvote/downvote buttons, comment sections, and the characteristic Reddit layout. This represents casual social media browsing behavior, where the user is consuming entertainment content and memes for leisure. The browser shows the standard Reddit dark theme with posts displayed in the familiar card-based layout.
+The user is browsing Reddit and viewing a viral meme post featuring an image with the humorous caption "Somebody beat the game" suggesting something dramatic like a fire or explosion occurred at a fast-food restaurant. The user is browsing and reading various posts for entertainment or information. This represents casual social media consumption where the user is engaging with viral content and memes that often spread due to their unexpected and humorous nature.
 </description>
-<keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>
+<keywords>Reddit, viral meme, fast-food, social media, entertainment browsing, viral content</keywords>
 <category>social media</category>"#,
     None
     ));
