@@ -2,7 +2,6 @@
     import { Label } from "$lib/components/ui/label";
     import { Input } from "$lib/components/ui/input";
     import * as Card from "$lib/components/ui/card";
-    import * as Select from "$lib/components/ui/select";
     import { Slider } from "$lib/components/ui/slider";
     import { Switch } from "$lib/components/ui/switch";
     import { Progress } from "$lib/components/ui/progress";

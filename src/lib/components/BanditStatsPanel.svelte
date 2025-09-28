@@ -3,15 +3,6 @@
     import { onMount } from "svelte";
     import type { BanditStat } from "$lib/types";
     import Button from "$lib/components/ui/button/button.svelte";
-    import {
-        Dialog,
-        DialogContent,
-        DialogDescription,
-        DialogFooter,
-        DialogHeader,
-        DialogTitle,
-        DialogTrigger,
-    } from "$lib/components/ui/dialog";
     import { Card } from "$lib/components/ui/card";
     import {
         RotateCcw,
@@ -20,6 +11,7 @@
         Brain,
         TriangleAlert,
     } from "lucide-svelte";
+    import AlertModal from "./AlertModal.svelte";
 
     let banditStats = $state<BanditStat[]>([]);
     let isLoading = $state(false);
@@ -140,51 +132,14 @@
             <RotateCcw class="w-4 h-4 mr-2" />
             Restart Bandit
         </Button>
-        <Dialog
+        <AlertModal
             bind:open={showRestartDialog}
+            title="Restart Contextual Bandit"
+            description="This will permanently delete all bandit statistics and the trained model. A new model will be initialized from scratch. This action cannot be undone."
+            onConfirm={handleRestartBandit}
+            buttonLabel="Restart"
             onOpenChange={(open) => (showRestartDialog = open)}
-        >
-            <DialogContent class="sm:max-w-[425px]">
-                <DialogHeader>
-                    <div class="flex items-center gap-3">
-                        <div
-                            class="flex h-10 w-10 items-center justify-center rounded-full bg-amber-100"
-                        >
-                            <TriangleAlert class="h-5 w-5 text-amber-600" />
-                        </div>
-                        <div>
-                            <DialogTitle>Restart Contextual Bandit</DialogTitle>
-                            <DialogDescription class="mt-1">
-                                This will permanently delete all bandit
-                                statistics and the trained model. A new model
-                                will be initialized from scratch. This action
-                                cannot be undone.
-                            </DialogDescription>
-                        </div>
-                    </div>
-                </DialogHeader>
-                <DialogFooter class="gap-2">
-                    <Button
-                        variant="outline"
-                        onclick={() => (showRestartDialog = false)}
-                        disabled={isRestarting}
-                    >
-                        Cancel
-                    </Button>
-                    <Button
-                        variant="destructive"
-                        onclick={handleRestartBandit}
-                        disabled={isRestarting}
-                    >
-                        {#if isRestarting}
-                            Restarting...
-                        {:else}
-                            Restart Bandit
-                        {/if}
-                    </Button>
-                </DialogFooter>
-            </DialogContent>
-        </Dialog>
+        />
     </div>
 
     <!-- Summary Cards -->
