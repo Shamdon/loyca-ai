@@ -1,5 +1,6 @@
 use crate::{
     llm::{
+        local_tools::LocalToolRegistry,
         mcp::McpManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
@@ -62,6 +63,8 @@ impl LLMClient {
             *global_token = Some(cancellation_token.clone());
         }
 
+        let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
+
         Self {
             client: HttpClient::new(),
             stream,
@@ -69,7 +72,7 @@ impl LLMClient {
             api_key: config.api_key,
             base_url: full_url,
             temperature: 0.0, // config.temperature,
-            tools,
+            tools: Some(merged_tools),
             cancellation_token,
         }
     }
@@ -338,6 +341,14 @@ impl LLMClient {
                                 };
 
                             // Call the tool
+                            if let Some(local_response) =
+                                LocalToolRegistry::try_call(tool_name, Some(&tool_args))
+                            {
+                                let response_content = local_response.to_string();
+                                messages.push(Message::tool(response_content, tool_id.clone()));
+                                continue;
+                            }
+
                             match mcp_manager.call_tool(tool_name, Some(tool_args)).await {
                                 Ok(tool_response) => {
                                     // Delayed tool-call emission
