@@ -7,6 +7,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::Arc;
+use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 use tokio::sync::RwLock;
 
@@ -125,31 +126,44 @@ impl McpManager {
             return Ok(McpConfigFile::default());
         }
 
-        let content = fs::read_to_string(&self.config_path)
-            .with_context(|| format!("Failed to read MCP config from {}", self.config_path.display()))?;
+        let content = fs::read_to_string(&self.config_path).with_context(|| {
+            format!(
+                "Failed to read MCP config from {}",
+                self.config_path.display()
+            )
+        })?;
 
         if content.trim().is_empty() {
             return Ok(McpConfigFile::default());
         }
 
-        let config: McpConfigFile = serde_json::from_str(&content)
-            .with_context(|| format!("Failed to parse MCP config from {}", self.config_path.display()))?;
+        let config: McpConfigFile = serde_json::from_str(&content).with_context(|| {
+            format!(
+                "Failed to parse MCP config from {}",
+                self.config_path.display()
+            )
+        })?;
 
         Ok(config)
     }
 
     fn save_config_file(&self, config: &McpConfigFile) -> Result<()> {
-        let content = serde_json::to_string_pretty(config)
-            .context("Failed to serialize MCP config")?;
+        let content =
+            serde_json::to_string_pretty(config).context("Failed to serialize MCP config")?;
 
         // Ensure the parent directory exists
         if let Some(parent) = self.config_path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("Failed to create config directory {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| {
+                format!("Failed to create config directory {}", parent.display())
+            })?;
         }
 
-        fs::write(&self.config_path, content)
-            .with_context(|| format!("Failed to write MCP config to {}", self.config_path.display()))?;
+        fs::write(&self.config_path, content).with_context(|| {
+            format!(
+                "Failed to write MCP config to {}",
+                self.config_path.display()
+            )
+        })?;
 
         Ok(())
     }
@@ -192,7 +206,9 @@ impl McpManager {
         let mut config_file = McpConfigFile::default();
 
         for (name, server) in servers.iter() {
-            config_file.mcp_servers.insert(name.clone(), McpServerEntry::from(&server.config));
+            config_file
+                .mcp_servers
+                .insert(name.clone(), McpServerEntry::from(&server.config));
         }
 
         self.save_config_file(&config_file)
@@ -325,9 +341,71 @@ impl McpManager {
     }
 }
 
+#[tauri::command]
+pub async fn get_mcp_server_config(
+    app_handle: AppHandle,
+    name: String,
+) -> Result<Option<McpServerConfig>, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    Ok(mcp_manager.get_server_config(&name).await)
+}
+
+#[tauri::command]
+pub async fn list_mcp_tools(
+    app_handle: AppHandle,
+    server_name: String,
+) -> Result<Vec<rmcp::model::Tool>, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    mcp_manager
+        .list_tools(&server_name)
+        .await
+        .map_err(|e| format!("Failed to list tools for server '{}': {}", server_name, e))
+}
+
+#[tauri::command]
+pub async fn add_mcp_server(
+    app_handle: AppHandle,
+    name: String,
+    command: String,
+    args: Vec<String>,
+    envs: Option<HashMap<String, String>>,
+) -> Result<(), String> {
+    let mut config = McpServerConfig::new(name, command, args);
+
+    if let Some(envs) = envs {
+        config = config.with_envs(envs);
+    }
+
+    let mcp_manager = app_handle.state::<McpManager>();
+    mcp_manager
+        .add_server(config)
+        .await
+        .map_err(|e| format!("Failed to add MCP server: {}", e))
+}
+
+#[tauri::command]
+pub async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<(), String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    mcp_manager
+        .remove_server(&name)
+        .await
+        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))
+}
+
+#[tauri::command]
+pub async fn list_mcp_servers(app_handle: AppHandle) -> Result<Vec<String>, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    Ok(mcp_manager.list_servers().await)
+}
+
+#[tauri::command]
+pub async fn is_mcp_server_running(app_handle: AppHandle, name: String) -> Result<bool, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    Ok(mcp_manager.is_server_running(&name).await)
+}
+
 #[cfg(test)]
 mod tests {
-
 
     use super::*;
     use anyhow::Result;

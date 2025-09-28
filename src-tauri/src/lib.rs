@@ -1,8 +1,7 @@
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
-use llm::mcp::{McpManager, McpServerConfig};
+use llm::mcp;
 use screenshots::Screen;
-use std::collections::HashMap;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 mod background_tasks;
 mod constants;
@@ -118,7 +117,7 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
     }
 
     // Shutdown all MCP clients
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<mcp::McpManager>();
     mcp_manager.shutdown_all().await;
 
     cb_manager::save_bandit_agent()?;
@@ -177,93 +176,6 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     Ok(())
 }
 
-#[tauri::command]
-async fn add_mcp_server(
-    app_handle: AppHandle,
-    name: String,
-    command: String,
-    args: Vec<String>,
-    envs: Option<HashMap<String, String>>,
-) -> Result<(), String> {
-    let mut config = McpServerConfig::new(name, command, args);
-
-    if let Some(envs) = envs {
-        config = config.with_envs(envs);
-    }
-
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .add_server(config)
-        .await
-        .map_err(|e| format!("Failed to add MCP server: {}", e))
-}
-
-#[tauri::command]
-async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<(), String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .remove_server(&name)
-        .await
-        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))
-}
-
-#[tauri::command]
-async fn list_mcp_servers(app_handle: AppHandle) -> Result<Vec<String>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    Ok(mcp_manager.list_servers().await)
-}
-
-#[tauri::command]
-async fn is_mcp_server_running(app_handle: AppHandle, name: String) -> Result<bool, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    Ok(mcp_manager.is_server_running(&name).await)
-}
-
-#[tauri::command]
-async fn get_mcp_server_config(
-    app_handle: AppHandle,
-    name: String,
-) -> Result<Option<McpServerConfig>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    Ok(mcp_manager.get_server_config(&name).await)
-}
-
-#[tauri::command]
-async fn list_mcp_tools(
-    app_handle: AppHandle,
-    server_name: String,
-) -> Result<Vec<rmcp::model::Tool>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .list_tools(&server_name)
-        .await
-        .map_err(|e| format!("Failed to list tools for server '{}': {}", server_name, e))
-}
-
-#[tauri::command]
-async fn get_all_mcp_tools(
-    app_handle: AppHandle,
-) -> Result<HashMap<String, Vec<rmcp::model::Tool>>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .get_all_tools()
-        .await
-        .map_err(|e| format!("Failed to get all MCP tools: {}", e))
-}
-
-#[tauri::command]
-async fn call_mcp_tool(
-    app_handle: AppHandle,
-    tool_name: String,
-    arguments: Option<serde_json::Map<String, serde_json::Value>>,
-) -> Result<rmcp::model::CallToolResult, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .call_tool(&tool_name, arguments)
-        .await
-        .map_err(|e| format!("Failed to call tool '{}': {}", tool_name, e))
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -283,13 +195,12 @@ pub fn run() {
             // Get app data directory for MCP config and initialize manager
             let app_data_dir = app.path().app_data_dir().unwrap();
             let config_path = app_data_dir.join("mcp_config.json");
-            let mcp_manager = McpManager::with_config_path(config_path);
+            let mcp_manager = mcp::McpManager::with_config_path(config_path);
 
             // Store the manager in app state
             app.manage(mcp_manager.clone());
 
             // Initialize MCP manager and load servers from config
-            let app_handle = app.app_handle().clone();
             tauri::async_runtime::spawn(async move {
                 // Load existing servers from config file
                 if let Err(e) = mcp_manager.load_servers_from_config().await {
@@ -336,14 +247,12 @@ pub fn run() {
             notifications::send_notification,
             notifications::handle_notification_response,
             // MCP
-            add_mcp_server,
-            remove_mcp_server,
-            list_mcp_servers,
-            is_mcp_server_running,
-            get_mcp_server_config,
-            list_mcp_tools,
-            get_all_mcp_tools,
-            call_mcp_tool,
+            mcp::add_mcp_server,
+            mcp::remove_mcp_server,
+            mcp::list_mcp_servers,
+            mcp::is_mcp_server_running,
+            mcp::get_mcp_server_config,
+            mcp::list_mcp_tools,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
