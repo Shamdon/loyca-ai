@@ -2,8 +2,8 @@ use std::collections::HashSet;
 
 use crate::constants::{EMBEDDING_SIZE, JACCARD_SIMILARITY_THRESHOLD};
 use crate::embedding::create_embedding_internal;
+use crate::helpers;
 use crate::llm::system_prompts::USER_INTENTION_SYSTEM_PROMPT;
-use crate::utils;
 use chrono::{DateTime, Duration, Utc};
 use tauri::AppHandle;
 
@@ -194,13 +194,13 @@ async fn extract_user_intention_at_time(
 
 /// Parses the LLM response to extract intention, state, and keywords
 fn parse_intention_response(response: &str) -> Result<(String, String, String), String> {
-    let intention = utils::extract_xml_tag_content(response, "intention")
+    let intention = helpers::extract_xml_tag_content(response, "intention")
         .ok_or("Failed to parse intention from LLM response")?;
 
-    let state = utils::extract_xml_tag_content(response, "state")
+    let state = helpers::extract_xml_tag_content(response, "state")
         .ok_or("Failed to parse state from LLM response")?;
 
-    let keywords = utils::extract_xml_tag_content(response, "keywords").unwrap_or_default();
+    let keywords = helpers::extract_xml_tag_content(response, "keywords").unwrap_or_default();
 
     // Validate state
     let valid_states = [

@@ -7,10 +7,9 @@ mod background_tasks;
 mod constants;
 mod contextual_bandit;
 mod embedding;
+mod helpers;
 mod llm;
 mod sql;
-mod types;
-mod utils;
 mod window_manager;
 
 #[tauri::command]

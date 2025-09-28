@@ -104,7 +104,7 @@ pub fn update_llm_window_info(window: WindowInfoData) -> Result<(), DataError> {
         .unwrap();
     let conn = conn_mutex.lock().unwrap();
 
-    let screenshot_data = crate::utils::compress_string(&window.screenshot_url).ok();
+    let screenshot_data = crate::helpers::compress_string(&window.screenshot_url).ok();
 
     conn.execute(
         "INSERT INTO windows_info (
@@ -215,7 +215,7 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
         let screenshot_data: Option<Vec<u8>> = row.get(3)?;
         let screenshot_url: String = screenshot_data
             .as_ref()
-            .and_then(|data| crate::utils::decompress_string(data).ok())
+            .and_then(|data| crate::helpers::decompress_string(data).ok())
             .unwrap_or("".to_string());
         let description_embedding_raw: Vec<_> = row.get(9)?;
         let description_embedding = description_embedding_raw
@@ -372,7 +372,7 @@ pub fn get_window_info_near_time(
         let screenshot_data: Option<Vec<u8>> = row.get(3)?;
         let screenshot_url: String = screenshot_data
             .as_ref()
-            .and_then(|data| crate::utils::decompress_string(data).ok())
+            .and_then(|data| crate::helpers::decompress_string(data).ok())
             .unwrap_or("".to_string());
         let description_embedding_raw: Vec<_> = row.get(9)?;
         let description_embedding = description_embedding_raw

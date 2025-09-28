@@ -6,7 +6,7 @@ use crate::llm::client::LLMClient;
 use crate::llm::model::Message;
 use crate::llm::system_prompts::IMAGE_ANALYSIS_SYSTEM_PROMPT;
 use crate::sql::model::WindowInfoData;
-use crate::{sql, utils, window_manager};
+use crate::{helpers, sql, window_manager};
 use chrono;
 use once_cell::sync::Lazy;
 use screenshots::Screen;
@@ -60,7 +60,7 @@ pub async fn take_screenshot(
         _ => return Err("Invalid screen type. Use 'fullscreen' or 'window'".to_string()),
     };
 
-    let data_url = utils::image_to_url(raw_image)?;
+    let data_url = helpers::image_to_url(raw_image)?;
 
     if let Some(window_info) = window_info_opt {
         match sql::queries::add_app(window_info.pid, &window_info.process_name) {
@@ -131,9 +131,9 @@ fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String>
 
     // Example 1: Code Editor
     let code_editor_path =
-        utils::resolve_resource(app_handle, "assets/screenshot_examples/code-editor.png")?;
+        helpers::resolve_resource(app_handle, "assets/screenshot_examples/code-editor.png")?;
 
-    if let Ok(image_url) = utils::image_path_to_url(code_editor_path.as_str()) {
+    if let Ok(image_url) = helpers::image_path_to_url(code_editor_path.as_str()) {
         messages.push(Message::user(
             "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
             Some(image_url),
@@ -150,9 +150,10 @@ The screenshot shows the Zed code editor with a Rust project named "loyca-ai" op
     ));
 
     // Example 2: Reddit Browser
-    let reddit_path = utils::resolve_resource(app_handle, "assets/screenshot_examples/reddit.png")?;
+    let reddit_path =
+        helpers::resolve_resource(app_handle, "assets/screenshot_examples/reddit.png")?;
 
-    if let Ok(image_url) = utils::image_path_to_url(reddit_path.as_str()) {
+    if let Ok(image_url) = helpers::image_path_to_url(reddit_path.as_str()) {
         messages.push(Message::user(
             "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
             Some(image_url),
@@ -204,7 +205,7 @@ async fn analyze_image(
 
             // RMS similarity over RGB
             // If both images are not of the same size, this throws an error
-            let similarity = utils::image_similarity(
+            let similarity = helpers::image_similarity(
                 &window_info.screenshot_url,
                 &latest_window_info.screenshot_url,
             )
@@ -260,15 +261,15 @@ async fn analyze_image(
 
     // Parse the response to extract description, keywords, and category
     if let (Some(description), Some(keywords), Some(category_raw)) = (
-        utils::extract_xml_tag_content(&llm_response, "description"),
-        utils::extract_xml_tag_content(&llm_response, "keywords"),
-        utils::extract_xml_tag_content(&llm_response, "category"),
+        helpers::extract_xml_tag_content(&llm_response, "description"),
+        helpers::extract_xml_tag_content(&llm_response, "keywords"),
+        helpers::extract_xml_tag_content(&llm_response, "category"),
     ) {
         // Normalize the category to ensure it matches one of the valid labels
         let category = if window_info.process_name.contains("loyca-ai") {
             "loyca.ai".to_string()
         } else {
-            utils::normalize_category(&category_raw, WINDOW_LABELS)
+            helpers::normalize_category(&category_raw, WINDOW_LABELS)
         };
 
         Ok(AnalysisResult {
