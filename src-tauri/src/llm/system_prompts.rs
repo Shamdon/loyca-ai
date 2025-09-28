@@ -50,7 +50,7 @@ User States:
 
 Consider the window descriptions, categories, focus times, and transition patterns to infer the user's mental state and what they're trying to accomplish.
 
-Your response must be in the following format:
+You MUST use XML tags in your response. Your response must be in the following format:
 <intention>Brief description of what the user is trying to accomplish</intention>
 <state>One of: flowing, struggling, idle, focused, learning, communicating, entertaining</state>
 <keywords>Most relevant keywords from the entire session, comma-separated</keywords>"#;

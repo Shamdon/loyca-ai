@@ -44,7 +44,7 @@ async fn extract_user_intention_at_time(
                     - Duration::seconds(transition.duration_since_last as i64);
 
                 let transition_context = format!(
-                    "{} - Application \"{}\":\n  - Focus time: {} seconds\n  - Description: {}\n  - Category: {}\n\n",
+                    "<application>\n  <time>{}</time>\n  <name>{}</name>\n  <focus_time>{}</focus_time>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n\n",
                     initial_time.format("%H:%M:%S"),
                     &window_info.title,
                     transition.duration_since_last,
@@ -76,7 +76,7 @@ async fn extract_user_intention_at_time(
             let initial_time = app.updated_at - Duration::seconds(app.focus_time);
 
             let transition_context = format!(
-                "{} - Application \"{}\":\n  - Focus time: {} seconds\n  - Description: {}\n  - Category: {}\n\n",
+                "  <application>\n   <time>{}</time>\n   <title>{}</title>\n   <focus_time>{} seconds</focus_time>\n   <description>{}</description>\n   <category>{}</category>\n  </application>\n\n",
                 initial_time.format("%H:%M:%S"),
                 &window_info.title,
                 app.focus_time,
@@ -105,10 +105,10 @@ async fn extract_user_intention_at_time(
     let mut additional_context = String::new();
     let mut last_keywords_set = HashSet::new();
     if !last_intentions.is_empty() {
-        additional_context.push_str("\nRecent context from previous intentions:\n");
+        additional_context.push_str("\n<recent_context>\n");
         for intention in &last_intentions {
             additional_context.push_str(&format!(
-                "- {} Intention: {}, State: {}\n",
+                "  <previous_intention time=\"{}\">\n    <intention>{}</intention>\n    <state>{}</state>\n  </previous_intention>\n",
                 intention.created_at.format("%H:%M:%S"),
                 intention.llm_user_intention,
                 intention.llm_user_state
@@ -120,7 +120,7 @@ async fn extract_user_intention_at_time(
                     .map(|s| s.trim().to_string()),
             );
         }
-        additional_context.push_str("\n");
+        additional_context.push_str("</recent_context>\n\n");
     }
 
     // Jaccard similarity calculation
@@ -141,11 +141,11 @@ async fn extract_user_intention_at_time(
     // Create the prompt
     let user_prompt =
         format!(
-        "Analyze the following user activity pattern from {} to {}:\n\n{}{}\n\nAll Keywords: {}",
+        "<analysis_request>\n  <time_window>\n    <start>{}</start>\n    <end>{}</end>\n  </time_window>\n\n{}<applications>\n{}</applications>\n\n  <all_keywords>{}</all_keywords>\n</analysis_request>\n\nRemember, you MUST use XML tags <intention>, <state>, and <keywords> in your response.",
         start_time.format("%H:%M:%S"),
         end_time.format("%H:%M:%S"),
         additional_context,
-        context_parts.join("\n"),
+        context_parts.join(""),
         all_keywords_set.into_iter().collect::<Vec<String>>().join(", ")
     );
 
