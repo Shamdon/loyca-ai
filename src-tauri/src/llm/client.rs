@@ -1,5 +1,6 @@
 use crate::{
     llm::{
+        local_tools::LocalToolRegistry,
         mcp::McpManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
@@ -62,6 +63,8 @@ impl LLMClient {
             *global_token = Some(cancellation_token.clone());
         }
 
+        let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
+
         Self {
             client: HttpClient::new(),
             stream,
@@ -69,7 +72,7 @@ impl LLMClient {
             api_key: config.api_key,
             base_url: full_url,
             temperature: 0.0, // config.temperature,
-            tools,
+            tools: Some(merged_tools),
             cancellation_token,
         }
     }
@@ -337,16 +340,50 @@ impl LLMClient {
                                     }
                                 };
 
-                            // Call the tool
+                            #[cfg(debug_assertions)]
+                            {
+                                println!("Calling tool: {}", tool_name);
+                                println!("Arguments: {:?}", tool_args);
+                            }
+
+                            // Try async local tools first
+                            if let Some(async_response) = LocalToolRegistry::try_call_async(
+                                tool_name,
+                                Some(&tool_args),
+                                app_handle,
+                            )
+                            .await
+                            {
+                                delay_wipe_tool(&app_handle);
+                                let response_content = async_response.to_string();
+
+                                #[cfg(debug_assertions)]
+                                println!("tool response: {}", response_content);
+
+                                messages.push(Message::tool(response_content, tool_id.clone()));
+                                continue;
+                            }
+
+                            // Call the tool (sync local tools)
+                            if let Some(local_response) =
+                                LocalToolRegistry::try_call(tool_name, Some(&tool_args))
+                            {
+                                delay_wipe_tool(&app_handle);
+                                let response_content = local_response.to_string();
+
+                                #[cfg(debug_assertions)]
+                                println!("tool response: {}", response_content);
+
+                                messages.push(Message::tool(response_content, tool_id.clone()));
+                                continue;
+                            }
+
                             match mcp_manager.call_tool(tool_name, Some(tool_args)).await {
                                 Ok(tool_response) => {
-                                    // Delayed tool-call emission
-                                    let app_handle_clone = app_handle.clone();
-                                    tokio::spawn(async move {
-                                        tokio::time::sleep(tokio::time::Duration::from_millis(500))
-                                            .await;
-                                        let _ = app_handle_clone.emit("tool-call", "");
-                                    });
+                                    #[cfg(debug_assertions)]
+                                    println!("tool response: {:?}", tool_response);
+
+                                    delay_wipe_tool(&app_handle);
                                     // Convert tool response to string
                                     let response_content =
                                         match serde_json::to_string(&tool_response) {
@@ -370,4 +407,12 @@ impl LLMClient {
 
         Ok((final_content, was_interrupted))
     }
+}
+
+fn delay_wipe_tool(app_handle: &tauri::AppHandle) {
+    let app_handle_clone = app_handle.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        let _ = app_handle_clone.emit("tool-call", "");
+    });
 }

@@ -185,6 +185,42 @@
         max-width: 100%;
     }
 
+    :global(.message-content ul),
+    :global(.message-content ol) {
+        margin: 8px 0;
+        padding-left: 20px;
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+    }
+
+    :global(.message-content ul) {
+        list-style-type: disc;
+    }
+
+    :global(.message-content ol) {
+        list-style-type: decimal;
+    }
+
+    :global(.message-content li) {
+        margin: 4px 0;
+        overflow-wrap: break-word;
+        word-wrap: break-word;
+        max-width: 100%;
+    }
+
+    :global(.message-content ul li) {
+        list-style-type: disc;
+    }
+
+    :global(.message-content ol li) {
+        list-style-type: decimal;
+    }
+
+    :global(.message-content li p) {
+        margin: 0;
+        display: inline;
+    }
+
     :global(.chat-cloud::-webkit-scrollbar) {
         width: 6px;
     }
