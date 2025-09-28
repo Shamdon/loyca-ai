@@ -61,3 +61,16 @@ export interface BanditStat {
   user_action: string;
   created_at: string;
 }
+
+export interface McpServerConfig {
+  name: string;
+  command: string;
+  args: string[];
+  envs?: Record<string, string>;
+}
+
+export interface McpTool {
+  name: string;
+  description?: string;
+  inputSchema?: any;
+}

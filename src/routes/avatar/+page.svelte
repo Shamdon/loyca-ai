@@ -19,6 +19,8 @@
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
+    let chatSessionId = $state<number | null>(null);
+    let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
         null,
     );
@@ -110,9 +112,10 @@
         lastMessage = "";
 
         try {
-            await invoke<string>("call_model", {
+            chatSessionId = await invoke<number>("call_model", {
                 prompt: customPrompt.trim() || "Tell me a joke",
                 stream,
+                sessionId: chatSessionId,
             });
         } catch (err) {
             error = `Analysis failed: ${err}`;
@@ -137,6 +140,11 @@
             console.error("Failed to open config window:", err);
             error = `Failed to open config: ${err}`;
         }
+    }
+
+    async function newChat() {
+        chatSessionId = null;
+        showMessage("*Waiting for user input*...");
     }
 
     const handleNotification = async (action: string) => {
@@ -169,6 +177,10 @@
                 isMessageVisible = true;
             }
             lastMessage += event.payload;
+        });
+
+        const unlistenToolCall = await listen<string>("tool-call", (event) => {
+            currentTool = event.payload;
         });
 
         const unlistenComplete = await listen("call-complete", async () => {
@@ -294,6 +306,8 @@
             {error}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
+            onNewChat={newChat}
+            {currentTool}
         />
     </div>
 </div>

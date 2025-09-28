@@ -16,7 +16,7 @@ export async function takeScreenshot(
   } catch (err) {
     return {
       screenshot: null,
-      error: err,
+      error: err instanceof Error ? err.message : String(err),
     };
   }
 }

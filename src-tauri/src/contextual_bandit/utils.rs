@@ -1,27 +1,3 @@
-use std::collections::HashSet;
-
-/// Calculate Jaccard similarity between two keyword sets
-pub fn calculate_jaccard_similarity(keywords1: &[String], keywords2: &[String]) -> f32 {
-    if keywords1.is_empty() && keywords2.is_empty() {
-        return 1.0;
-    }
-    if keywords1.is_empty() || keywords2.is_empty() {
-        return 0.0;
-    }
-
-    let set1: HashSet<&String> = keywords1.iter().collect();
-    let set2: HashSet<&String> = keywords2.iter().collect();
-
-    let intersection_size = set1.intersection(&set2).count();
-    let union_size = set1.union(&set2).count();
-
-    if union_size == 0 {
-        0.0
-    } else {
-        intersection_size as f32 / union_size as f32
-    }
-}
-
 /////////////////////////
 //// SIMULATION ONLY ////
 ////////////////////////

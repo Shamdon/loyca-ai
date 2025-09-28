@@ -2,8 +2,10 @@ use crate::constants::{
     EMBEDDING_SIZE, IMAGE_SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
 };
 use crate::embedding::create_embedding_internal;
+use crate::llm::client::LLMClient;
+use crate::llm::model::Message;
+use crate::llm::system_prompts::IMAGE_ANALYSIS_SYSTEM_PROMPT;
 use crate::sql::sql_types::WindowInfoData;
-use crate::types::{ApiResponse, Content, ImageUrl, LLMRequest, Message};
 use crate::{sql, utils, window_manager};
 use chrono;
 use once_cell::sync::Lazy;
@@ -120,111 +122,51 @@ pub async fn take_screenshot(
     return Err("Failed to get window info".to_string());
 }
 
-fn get_system_prompt() -> String {
-    r#"You are Loyca.ai, an AI assistant whose main goal is to describe what the user is doing based on computer screenshots.
-For each screenshot, think deeply about what is shown, provide a description, extract the most relevant keywords, and classify the window activity.
-
-For classification, choose the MOST APPROPRIATE category from these options:
-- code editor: Writing code, IDE usage
-- terminal: Command line, shell operations
-- document editor: Word processing, writing documents
-- spreadsheets: Excel, Google Sheets, data tables
-- database tools: SQL editors, database management (actual tools, not reading about databases)
-- email app: Email clients, composing/reading emails
-- chat/messaging: Slack, Discord, instant messaging
-- video conferencing: Zoom, Teams, video calls
-- file manager: File explorers, directory browsing
-- music streaming: Spotify, Apple Music, audio streaming
-- video streaming: YouTube, Netflix, video content
-- social media: Twitter, Facebook, Instagram, LinkedIn, Reddit
-- online shopping: E-commerce, shopping websites
-- research/browsing: Web browsing, reading articles, StackOverflow, documentation
-- game: Gaming applications
-- other: Anything that doesn't fit the above categories
-
-Your answer must use <description> tags for the description, <keywords> tags for keywords, and <category> tags for classification."#.to_string()
-}
-
 /// Returns few-shot example messages for keyword extraction
 fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String> {
     let mut messages = Vec::new();
 
     // System message
-    messages.push(Message {
-        role: "system".to_string(),
-        content: vec![Content {
-            content_type: "text".to_string(),
-            text: Some(get_system_prompt()),
-            image_url: None,
-        }],
-    });
+    messages.push(Message::system(IMAGE_ANALYSIS_SYSTEM_PROMPT));
 
     // Example 1: Code Editor
     let code_editor_path =
         utils::resolve_resource(app_handle, "assets/screenshot_examples/code-editor.png")?;
-    messages.push(Message {
-        role: "user".to_string(),
-        content: vec![
-            Content {
-                content_type: "text".to_string(),
-                text: Some("This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string()),
-                image_url: None,
-            },
-            Content {
-                content_type: "image_url".to_string(),
-                text: None,
-                image_url: Some(ImageUrl {
-                    url: utils::image_path_to_url(code_editor_path.as_str())?,
-                }),
-            },
-        ],
-    });
 
-    messages.push(Message {
-        role: "assistant".to_string(),
-        content: vec![Content {
-            content_type: "text".to_string(),
-            text: Some(r#"<description>
+    if let Ok(image_url) = utils::image_path_to_url(code_editor_path.as_str()) {
+        messages.push(Message::user(
+            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
+            Some(image_url),
+        ));
+    };
+
+    messages.push(Message::assistant(
+r#"<description>
 The screenshot shows the Zed code editor with a Rust project named "loyca-ai" open. The user is viewing a file called "sql.rs" located in the "src-tauri/src/sql" directory. The code visible on screen shows database setup functionality for a Tauri application, specifically implementing a SQLite database connection using Rust's OnceCell and Mutex for thread-safe singleton pattern. The code includes imports for standard library components, Tauri-specific modules, and database-related functionality. The file structure and syntax highlighting indicate active software development work on a desktop application with database integration.
 </description>
 <keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>
-<category>code editor</category>"#.to_string()),
-            image_url: None,
-        }],
-    });
+<category>code editor</category>"#,
+    None
+    ));
 
     // Example 2: Reddit Browser
     let reddit_path = utils::resolve_resource(app_handle, "assets/screenshot_examples/reddit.png")?;
-    messages.push(Message {
-        role: "user".to_string(),
-        content: vec![
-            Content {
-                content_type: "text".to_string(),
-                text: Some("This application whose process name is \"zen\" has the following title: \"Reddit - Zen Browser\". Extract keywords.".to_string()),
-                image_url: None,
-            },
-            Content {
-                content_type: "image_url".to_string(),
-                text: None,
-                image_url: Some(ImageUrl {
-                    url: utils::image_path_to_url(reddit_path.as_str())?,
-                }),
-            },
-        ],
-    });
 
-    messages.push(Message {
-        role: "assistant".to_string(),
-        content: vec![Content {
-            content_type: "text".to_string(),
-            text: Some(r#"<description>
+    if let Ok(image_url) = utils::image_path_to_url(reddit_path.as_str()) {
+        messages.push(Message::user(
+            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
+            Some(image_url),
+        ));
+    };
+
+    messages.push(Message::assistant(
+r#"<description>
 The screenshot shows the Reddit website open in Zen Browser. The user is viewing a humorous meme post that appears to be from a subreddit, featuring an image with text overlay suggesting a dramatic scenario at a fast-food establishment. The Reddit interface is clearly visible with typical elements like upvote/downvote buttons, comment sections, and the characteristic Reddit layout. This represents casual social media browsing behavior, where the user is consuming entertainment content and memes for leisure. The browser shows the standard Reddit dark theme with posts displayed in the familiar card-based layout.
 </description>
 <keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>
-<category>social media</category>"#.to_string()),
-            image_url: None,
-        }],
-    });
+<category>social media</category>"#,
+    None
+    ));
 
     Ok(messages)
 }
@@ -305,61 +247,16 @@ async fn analyze_image(
         ));
     }
 
-    messages.push(Message {
-        role: "user".to_string(),
-        content: vec![
-            Content {
-                content_type: "text".to_string(),
-                text: Some(formated_prompt),
-                image_url: None,
-            },
-            Content {
-                content_type: "image_url".to_string(),
-                text: None,
-                image_url: Some(ImageUrl {
-                    url: window_info.screenshot_url.clone(),
-                }),
-            },
-        ],
-    });
+    messages.push(Message::user(
+        formated_prompt,
+        Some(window_info.screenshot_url.clone()),
+    ));
 
-    let request_body = LLMRequest {
-        stream: Some(false),
-        model: Some(global_config.model),
-        messages: messages,
-    };
+    let llm_client = LLMClient::from_config(global_config, false, None);
 
-    let client = reqwest::Client::new();
-    let mut full_url = global_config.base_url;
-    full_url.push_str("/v1/chat/completions");
-    let response = client
-        .post(full_url)
-        .header("Content-Type", "application/json")
-        .header("Authorization", format!("Bearer {}", global_config.api_key))
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| format!("Failed to send request: {}", e))?;
-
-    if !response.status().is_success() {
-        let status = response.status();
-        let error_text = response.text().await.unwrap_or_default();
-        return Err(format!(
-            "API request failed with status {}: {}",
-            status, error_text
-        ));
-    }
-
-    let api_response: ApiResponse = response
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
-
-    let llm_response = if let Some(choice) = api_response.choices.first() {
-        choice.message.content.clone()
-    } else {
-        return Err("No response content received from API".to_string());
-    };
+    let (llm_response, _) = llm_client
+        .complete_and_handle(&app_handle, messages)
+        .await?;
 
     // Parse the response to extract description, keywords, and category
     if let (Some(description), Some(keywords), Some(category_raw)) = (

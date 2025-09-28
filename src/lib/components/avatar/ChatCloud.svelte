@@ -2,18 +2,22 @@
     import { slide } from "svelte/transition";
     import { messageProcessor } from "$lib/utils/messageProcessor";
     import * as Alert from "$lib/components/ui/alert";
-    import { Terminal } from "lucide-svelte";
+    import { Plus, SquarePlus, Terminal, Trash2, Wrench } from "lucide-svelte";
 
     let {
         message = "",
         error = "",
         visible = false,
         onContentChanged = () => {},
+        onNewChat = () => {},
+        currentTool = "",
     } = $props<{
         message: string;
         error: string;
         visible: boolean;
         onContentChanged?: () => void;
+        onNewChat?: () => void;
+        currentTool: string | null;
     }>();
 
     let messageContentEl = $state<HTMLDivElement | null>(null);
@@ -71,8 +75,18 @@
     {:else}
         <div
             bind:this={messageContentEl}
-            class="message-content max-w-full overflow-hidden"
+            class={`message-content max-w-full overflow-hidden ${!message ? "loading" : ""}`}
         ></div>
+        {#if currentTool}
+            <div
+                class="tool-indicator loading mb-3 flex items-center gap-2 p-2 bg-indigo-50 border border-indigo-200 rounded-md"
+            >
+                <Wrench class="h-4 w-4 text-indigo-600" />
+                <span class="text-sm text-indigo-700 font-medium"
+                    >{currentTool}</span
+                >
+            </div>
+        {/if}
     {/if}
 
     {#if visible}
@@ -81,6 +95,16 @@
             transition:slide={{ axis: "y", duration: 300 }}
         ></div>
     {/if}
+
+    <button
+        class="absolute bottom-2 right-1 w-5 h-5 transition-all duration-200
+        flex items-center justify-center text-gray-600 hover:text-indigo-600 z-30"
+        onclick={onNewChat}
+        title="New Chat"
+        type="button"
+    >
+        <SquarePlus class="w-5 h-5" />
+    </button>
 </div>
 
 <style>
@@ -216,5 +240,48 @@
 
     :global(.thinking-container details[open]) {
         transition: all 0.2s ease-out;
+    }
+
+    .tool-indicator {
+        animation: fadeIn 0.3s ease-out;
+    }
+
+    @keyframes fadeIn {
+        from {
+            opacity: 0;
+            transform: translateY(-5px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .tool-indicator span {
+        font-size: 0.875rem;
+        line-height: 1.25rem;
+    }
+
+    .loading:after {
+        overflow: hidden;
+        display: inline-block;
+        vertical-align: bottom;
+        -webkit-animation: ellipsis steps(8, end) 900ms infinite;
+        animation: ellipsis steps(8, end) 900ms infinite;
+        content: "\2026";
+        /* ascii code for the ellipsis character */
+        width: 0px;
+    }
+
+    @keyframes ellipsis {
+        to {
+            width: 40px;
+        }
+    }
+
+    @-webkit-keyframes ellipsis {
+        to {
+            width: 40px;
+        }
     }
 </style>

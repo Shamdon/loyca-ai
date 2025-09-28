@@ -7,14 +7,10 @@
     import { Switch } from "$lib/components/ui/switch";
     import { Progress } from "$lib/components/ui/progress";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
-    // import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { onMount } from "svelte";
     import { listen } from "@tauri-apps/api/event";
     import type { EmbeddingServiceInfo } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
-
-    let zeroShotReady = $state(false);
-    let zeroShotProgress = $state(0);
 
     let featureExtractorProgress = $state(0);
     let featureExtractorInfo = $state<EmbeddingServiceInfo>({
@@ -200,46 +196,6 @@
         <div class="flex flex-col gap-y-">
             <div class="space-y-2">
                 <Label>AI Services Status</Label>
-
-                <!-- Zero Shot Classifier Status -->
-                <!-- <div>
-                    <div class="flex justify-between items-center">
-                        <span class="text-sm font-medium"
-                            >Zero Shot Classifier</span
-                        >
-                        {#if zeroShotReady}
-                            <div class="flex items-center gap-2">
-                                <div
-                                    class="h-2 w-2 bg-green-500 rounded-full"
-                                ></div>
-                                <span class="text-sm text-green-600">Ready</span
-                                >
-                            </div>
-                        {:else}
-                            <div class="flex items-center gap-2">
-                                <div
-                                    class="h-2 w-2 bg-yellow-500 rounded-full animate-pulse"
-                                ></div>
-                                <span class="text-sm text-yellow-600"
-                                    >Loading...</span
-                                >
-                            </div>
-                        {/if}
-                    </div>
-                    {#if zeroShotReady}
-                        <span class="text-xs text-muted-foreground">
-                            {zeroShotClassifier.getCurrentModel()}
-                        </span>
-                    {:else}
-                        <div class="mt-2">
-                            <Progress
-                                value={zeroShotProgress}
-                                class="w-full h-2"
-                            />
-                        </div>
-                    {/if}
-                </div> -->
-
                 <!-- Feature Extractor Status -->
                 <div>
                     <div class="flex justify-between items-center">
