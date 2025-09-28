@@ -99,17 +99,6 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         (),
     )?;
 
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS user_intention_history (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            llm_user_intention TEXT NOT NULL,
-            llm_user_state TEXT NOT NULL,
-            llm_keywords TEXT,
-            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
-        )",
-        (),
-    )?;
-
     // Chat session and message history
     conn.execute(
         "CREATE TABLE IF NOT EXISTS chat_sessions (

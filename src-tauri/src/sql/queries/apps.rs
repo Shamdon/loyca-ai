@@ -5,7 +5,7 @@ use crate::sql::{
     DB,
 };
 use chrono::{DateTime, TimeZone, Utc};
-use rusqlite::Connection;
+use rusqlite::{params, Connection};
 
 use zerocopy::IntoBytes;
 
@@ -395,4 +395,68 @@ pub fn get_window_info_near_time(
     })?;
 
     Ok(window_info)
+}
+
+/// Semantic search over window info
+pub fn search_window_info(
+    query_embedding: Vec<f32>,
+    limit: u32,
+) -> Result<Vec<WindowInfoData>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            title,
+            a.process_name,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category,
+            a.focus_time,
+            wi.created_at,
+            wie.description_embedding,
+            distance
+         FROM windows_info_embeddings wie
+         LEFT JOIN windows_info wi ON wi.id = wie.window_id
+         JOIN apps a ON wi.app_pid = a.pid
+         WHERE wie.description_embedding match ?1 AND k = ?2
+         ORDER BY distance ASC",
+    )?;
+
+    let window_info_data_iter =
+        stmt.query_map(params![query_embedding.as_bytes(), limit], |row| {
+            let created_at_str: String = row.get(8)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+            let screenshot_url: String = screenshot_data
+                .as_ref()
+                .and_then(|data| crate::helpers::decompress_string(data).ok())
+                .unwrap_or("".to_string());
+            let description_embedding_raw: Vec<_> = row.get(9)?;
+            let description_embedding = description_embedding_raw
+                .iter()
+                .map(|&e| e as f32)
+                .collect();
+            Ok(WindowInfoData {
+                title: row.get(0)?,
+                process_name: row.get(1)?,
+                app_pid: row.get(2)?,
+                screenshot_url,
+                llm_description: row.get(4)?,
+                llm_keywords: row.get(5)?,
+                llm_category: row.get(6)?,
+                focus_time: row.get(7)?,
+                created_at,
+                description_embedding,
+            })
+        })?;
+
+    let mut window_info_data = Vec::new();
+    for window_info in window_info_data_iter {
+        window_info_data.push(window_info?);
+    }
+
+    Ok(window_info_data)
 }

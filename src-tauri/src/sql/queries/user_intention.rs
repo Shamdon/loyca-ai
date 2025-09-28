@@ -1,5 +1,6 @@
 use crate::sql::{convert_date_str_to_utc, error::DataError, model::UserIntentionHistory, DB};
 
+use rusqlite::params;
 use zerocopy::IntoBytes;
 
 /// Saves user intention history to database
@@ -121,4 +122,53 @@ pub fn get_user_intention_by_id(id: i64) -> Result<UserIntentionHistory, DataErr
     })?;
 
     Ok(intention)
+}
+
+/// Semantic search over user intentions
+pub fn search_user_intentions(
+    query_embedding: Vec<f32>,
+    limit: u32,
+) -> Result<Vec<UserIntentionHistory>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            uih.id,
+            llm_user_intention,
+            llm_user_state,
+            llm_keywords,
+            uih.created_at,
+            uie.user_intention_embedding,
+            distance
+         FROM user_intention_embeddings uie
+         LEFT JOIN user_intention_history uih ON uih.id = uie.user_intention_id
+         WHERE uie.user_intention_embedding match ?1 AND k = ?2
+         ORDER BY distance ASC",
+    )?;
+
+    let intentions_iter = stmt.query_map(params![query_embedding.as_bytes(), limit], |row| {
+        let created_at_str: String = row.get(4)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let user_intention_embedding_raw: Vec<_> = row.get(5)?;
+        let user_intention_embedding = user_intention_embedding_raw
+            .iter()
+            .map(|&e| e as f32)
+            .collect();
+        Ok(UserIntentionHistory {
+            id: Some(row.get(0)?),
+            llm_user_intention: row.get(1)?,
+            llm_user_state: row.get(2)?,
+            llm_keywords: row.get(3)?,
+            created_at,
+            user_intention_embedding,
+        })
+    })?;
+
+    let mut intentions = Vec::new();
+    for intention in intentions_iter {
+        intentions.push(intention?);
+    }
+
+    Ok(intentions)
 }

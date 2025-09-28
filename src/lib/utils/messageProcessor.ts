@@ -169,6 +169,12 @@ You can find a link [here](https://tauri.app).
 for i in range(10):
     print(i)
 \`\`\`
+
+- List item 1
+- List item 2
+
+1. Number 1
+2. Number 2
 `;
   }
 }
