@@ -107,6 +107,7 @@ pub struct McpManager {
 }
 
 impl McpManager {
+    #[cfg(test)]
     pub fn new() -> Self {
         Self {
             servers: Arc::new(RwLock::new(HashMap::new())),
@@ -475,6 +476,8 @@ mod tests {
         assert!(!is_running);
         assert!(remaining_servers.is_empty());
         println!("✅ Filesystem server removed successfully");
+
+        fs::remove_file(manager.config_path)?;
 
         println!("✅ MCP client manager test completed successfully!");
         Ok(())

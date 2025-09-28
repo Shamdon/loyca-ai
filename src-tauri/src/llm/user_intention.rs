@@ -2,14 +2,14 @@ use std::collections::HashSet;
 
 use crate::constants::{EMBEDDING_SIZE, JACCARD_SIMILARITY_THRESHOLD};
 use crate::embedding::create_embedding_internal;
+use crate::helpers;
 use crate::llm::system_prompts::USER_INTENTION_SYSTEM_PROMPT;
-use crate::utils;
 use chrono::{DateTime, Duration, Utc};
 use tauri::AppHandle;
 
 use crate::llm::client::LLMClient;
 use crate::llm::model::Message;
-use crate::sql::{self, sql_types::UserIntentionHistory};
+use crate::sql::{self, model::UserIntentionHistory};
 
 /// Extracts user intention and state from app transitions at a specific time
 async fn extract_user_intention_at_time(
@@ -22,7 +22,7 @@ async fn extract_user_intention_at_time(
     let end_time = target_time + chrono::Duration::minutes(5); // Small buffer for current activity
 
     // Get app transitions in the time window
-    let transitions = sql::get_transitions_in_time_window(start_time, end_time)?;
+    let transitions = sql::queries::get_transitions_in_time_window(start_time, end_time)?;
 
     if transitions.is_empty() {
         return Err("No transitions found in the specified time window".to_string());
@@ -35,7 +35,7 @@ async fn extract_user_intention_at_time(
     for transition in &transitions {
         // Get window info for both from_pid and to_pid around the transition time
         let from_info =
-            sql::get_window_info_near_time(transition.from_pid, transition.created_at, 5);
+            sql::queries::get_window_info_near_time(transition.from_pid, transition.created_at, 5);
 
         match from_info {
             Ok(window_info) => {
@@ -69,9 +69,9 @@ async fn extract_user_intention_at_time(
     }
 
     // Add current app only if focus time is >=10 seconds
-    if let Ok(app) = sql::get_currently_focused_app(None) {
+    if let Ok(app) = sql::queries::get_currently_focused_app(None) {
         if app.focus_time >= 10 {
-            let window_info = sql::get_window_info_near_time(app.pid, app.updated_at, 5)?;
+            let window_info = sql::queries::get_window_info_near_time(app.pid, app.updated_at, 5)?;
 
             let initial_time = app.updated_at - Duration::seconds(app.focus_time);
 
@@ -100,7 +100,7 @@ async fn extract_user_intention_at_time(
         return Err("No screenshot analysis available for the specified time range".to_string());
     }
 
-    let last_intentions = sql::get_recent_user_intentions(2).unwrap();
+    let last_intentions = sql::queries::get_recent_user_intentions(2).unwrap();
 
     let mut additional_context = String::new();
     let mut last_keywords_set = HashSet::new();
@@ -194,13 +194,13 @@ async fn extract_user_intention_at_time(
 
 /// Parses the LLM response to extract intention, state, and keywords
 fn parse_intention_response(response: &str) -> Result<(String, String, String), String> {
-    let intention = utils::extract_xml_tag_content(response, "intention")
+    let intention = helpers::extract_xml_tag_content(response, "intention")
         .ok_or("Failed to parse intention from LLM response")?;
 
-    let state = utils::extract_xml_tag_content(response, "state")
+    let state = helpers::extract_xml_tag_content(response, "state")
         .ok_or("Failed to parse state from LLM response")?;
 
-    let keywords = utils::extract_xml_tag_content(response, "keywords").unwrap_or_default();
+    let keywords = helpers::extract_xml_tag_content(response, "keywords").unwrap_or_default();
 
     // Validate state
     let valid_states = [
@@ -235,7 +235,7 @@ pub async fn analyze_current_user_intention(
     let intention_data = extract_user_intention_at_time(&app_handle, current_time, window).await?;
 
     // Save to database
-    let id = sql::save_user_intention_history(&intention_data)?;
+    let id = sql::queries::save_user_intention_history(&intention_data)?;
 
     // Return the saved data with ID
     Ok(UserIntentionHistory {
@@ -259,6 +259,6 @@ pub async fn get_user_intentions_command(
     limit: Option<u32>,
 ) -> Result<Vec<UserIntentionHistory>, String> {
     let actual_limit = limit.unwrap_or(10);
-    sql::get_recent_user_intentions(actual_limit)
+    sql::queries::get_recent_user_intentions(actual_limit)
         .map_err(|e| format!("Failed to fetch user intentions: {}", e))
 }

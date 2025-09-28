@@ -3,7 +3,7 @@ use crate::{
         mcp::McpManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
-    sql::sql_types::GlobalConfig,
+    sql::model::GlobalConfig,
 };
 use futures_util::StreamExt;
 use reqwest::{Client as HttpClient, Response as HttpResponse};

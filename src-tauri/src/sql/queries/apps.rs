@@ -1,0 +1,398 @@
+use crate::sql::{
+    convert_date_str_to_utc,
+    error::DataError,
+    model::{AppData, AppTransitionData, WindowInfoData},
+    DB,
+};
+use chrono::{DateTime, TimeZone, Utc};
+use rusqlite::Connection;
+
+use zerocopy::IntoBytes;
+
+/// Add a new app record to the database
+pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
+    if pid == 0 {
+        return Err(DataError::InvalidPid(0));
+    }
+
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    conn.execute(
+        "INSERT INTO apps (pid, process_name, focus_time, cumulative_focus_time)
+        VALUES (?1, ?2, ?3, ?4) ON CONFLICT(pid) DO NOTHING",
+        rusqlite::params![pid, process_name, 1, 0],
+    )?;
+
+    let now = chrono::Utc::now();
+
+    let latest_app = get_currently_focused_app(Some(&conn));
+    match latest_app {
+        Ok(prev_app) => {
+            let prev_pid = prev_app.pid;
+            let time_delta = (now - prev_app.updated_at).as_seconds_f64().round() as i64;
+            if prev_pid == pid {
+                conn.execute(
+                    "UPDATE apps
+                     SET
+                        focus_time = focus_time + ?1,
+                        cumulative_focus_time = cumulative_focus_time + ?1,
+                        updated_at = datetime('now'),
+                        is_focused = TRUE
+                     WHERE pid = ?2",
+                    rusqlite::params![time_delta, pid],
+                )?;
+            } else {
+                // transition to new app
+
+                conn.execute(
+                    "
+                    INSERT INTO app_transitions (from_pid, to_pid, duration_since_last)
+                    VALUES (?1, ?2, ?3)",
+                    rusqlite::params![prev_app.pid, pid, time_delta + &prev_app.focus_time],
+                )?;
+
+                conn.execute(
+                    "UPDATE apps
+                     SET
+                        focus_time = 0,
+                        cumulative_focus_time = cumulative_focus_time + ?1,
+                        is_focused = FALSE
+                     WHERE pid = ?2",
+                    rusqlite::params![time_delta, &prev_app.pid],
+                )?;
+
+                conn.execute(
+                    "UPDATE apps
+                     SET
+                        focus_time = 0,
+                        updated_at = datetime('now'),
+                        is_focused = TRUE
+                     WHERE pid = ?1",
+                    rusqlite::params![pid],
+                )?;
+
+                #[cfg(debug_assertions)]
+                println!("Debug: Transition from {} to {}", prev_app.pid, pid);
+            }
+        }
+        Err(_) => {
+            // No previously focused app, this is the first app
+            conn.execute(
+                "UPDATE apps
+                 SET
+                    focus_time = 0,
+                    updated_at = datetime('now'),
+                    is_focused = TRUE
+                 WHERE pid = ?1",
+                rusqlite::params![pid],
+            )?;
+        }
+    }
+
+    Ok(pid)
+}
+
+/// Update the LLM summary for a given window ID
+pub fn update_llm_window_info(window: WindowInfoData) -> Result<(), DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let screenshot_data = crate::helpers::compress_string(&window.screenshot_url).ok();
+
+    conn.execute(
+        "INSERT INTO windows_info (
+            title,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category)
+        VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![
+            &window.title,
+            &window.app_pid,
+            screenshot_data,
+            &window.llm_description,
+            &window.llm_keywords,
+            &window.llm_category
+        ],
+    )?;
+
+    let id = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO windows_info_embeddings (window_id, description_embedding)
+        VALUES (?1, ?2)",
+        rusqlite::params![id, &window.description_embedding.as_bytes()],
+    )?;
+    Ok(())
+}
+
+/// Delete all rows created before time seconds
+pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let date = Utc::now().timestamp() - seconds;
+    let date_time = Utc.timestamp_opt(date as i64, 0).unwrap();
+    let date_time_str = date_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    #[cfg(debug_assertions)]
+    println!("Deleting windows info older than {}", date_time);
+
+    let mut stmt = conn.prepare("DELETE FROM windows_info WHERE created_at < ?1 RETURNING id")?;
+    let deleted_window_ids: Vec<i64> = stmt
+        .query_map(rusqlite::params![date_time_str], |row| row.get(0))?
+        .collect::<Result<Vec<i64>, _>>()?;
+
+    conn.execute(
+        "DELETE FROM app_transitions WHERE created_at < ?",
+        rusqlite::params![date_time_str],
+    )?;
+
+    // apps must be deleted after windows_info and app_transitions
+    conn.execute(
+        "DELETE FROM apps WHERE created_at < ?",
+        rusqlite::params![date_time_str],
+    )?;
+
+    // Only proceed if there are IDs to delete
+    if !deleted_window_ids.is_empty() {
+        println!("Deleting a total of {} ids", deleted_window_ids.len());
+
+        let placeholders = vec!["?"; deleted_window_ids.len()].join(",");
+        let sql = format!(
+            "DELETE FROM windows_info_embeddings WHERE window_id IN ({})",
+            placeholders
+        );
+        conn.execute(&sql, rusqlite::params_from_iter(&deleted_window_ids))?;
+    }
+
+    Ok(())
+}
+
+/// Get WindowInfoData from a given window ID
+pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData>, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            title,
+            a.process_name,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category,
+            a.focus_time,
+            wi.created_at,
+            wie.description_embedding
+         FROM windows_info wi
+         JOIN apps a ON wi.app_pid = a.pid
+         LEFT JOIN windows_info_embeddings wie ON wi.id = wie.window_id
+         WHERE app_pid = ?
+         ORDER BY wi.created_at DESC
+         LIMIT ?",
+    )?;
+
+    let window_info_data_iter = stmt.query_map([pid, limit], |row| {
+        let created_at_str: String = row.get(8)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_url: String = screenshot_data
+            .as_ref()
+            .and_then(|data| crate::helpers::decompress_string(data).ok())
+            .unwrap_or("".to_string());
+        let description_embedding_raw: Vec<_> = row.get(9)?;
+        let description_embedding = description_embedding_raw
+            .iter()
+            .map(|&e| e as f32)
+            .collect();
+        Ok(WindowInfoData {
+            title: row.get(0)?,
+            process_name: row.get(1)?,
+            app_pid: row.get(2)?,
+            screenshot_url,
+            llm_description: row.get(4)?,
+            llm_keywords: row.get(5)?,
+            llm_category: row.get(6)?,
+            focus_time: row.get(7)?,
+            created_at,
+            description_embedding,
+        })
+    })?;
+
+    let mut window_info_data = Vec::new();
+    for window_info in window_info_data_iter {
+        window_info_data.push(window_info?);
+    }
+
+    Ok(window_info_data)
+}
+
+/// Get the currently focused app data.
+pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, DataError> {
+    let conn = match conn {
+        Some(c) => c,
+        None => {
+            let conn_mutex = DB
+                .get()
+                .ok_or("Database has not been initialized.")
+                .unwrap();
+            &*conn_mutex.lock().unwrap()
+        }
+    };
+    let mut stmt = conn.prepare(
+        "SELECT
+            pid,
+            process_name,
+            focus_time,
+            cumulative_focus_time,
+            llm_summary,
+            created_at,
+            updated_at
+         FROM apps a
+         WHERE is_focused = TRUE
+         LIMIT 1",
+    )?;
+
+    let app_data = stmt.query_row([], |row| {
+        let created_at_str: String = row.get(5)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let updated_at_str: String = row.get(6)?;
+        let updated_at = convert_date_str_to_utc(&updated_at_str)?;
+        Ok(AppData {
+            pid: row.get(0)?,
+            process_name: row.get(1)?,
+            focus_time: row.get(2)?,
+            cumulative_focus_time: row.get(3)?,
+            llm_summary: row.get(4)?,
+            created_at,
+            updated_at,
+        })
+    })?;
+
+    Ok(app_data)
+}
+
+/// Gets app transitions within a time window
+pub fn get_transitions_in_time_window(
+    start_time: DateTime<Utc>,
+    end_time: DateTime<Utc>,
+) -> Result<Vec<AppTransitionData>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            from_pid,
+            to_pid,
+            duration_since_last,
+            created_at
+         FROM app_transitions
+         WHERE created_at BETWEEN ?1 AND ?2
+         ORDER BY created_at ASC",
+    )?;
+
+    let start_str = start_time.format("%Y-%m-%d %H:%M:%S").to_string();
+    let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let transitions_iter = stmt.query_map([start_str, end_str], |row| {
+        let created_at_str: String = row.get(3)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        Ok(AppTransitionData {
+            from_pid: row.get(0)?,
+            to_pid: row.get(1)?,
+            duration_since_last: row.get(2)?,
+            created_at,
+        })
+    })?;
+
+    let mut transitions = Vec::new();
+    for transition in transitions_iter {
+        transitions.push(transition?);
+    }
+
+    Ok(transitions)
+}
+
+/// Gets the most recent window info for a PID near a specific time
+pub fn get_window_info_near_time(
+    pid: u32,
+    target_time: DateTime<Utc>,
+    tolerance_minutes: i32,
+) -> Result<WindowInfoData, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let start_time = target_time - chrono::Duration::minutes(tolerance_minutes as i64);
+    let end_time = target_time + chrono::Duration::minutes(tolerance_minutes as i64);
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            title,
+            a.process_name,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category,
+            a.focus_time,
+            wi.created_at,
+            wie.description_embedding
+         FROM windows_info wi
+         JOIN apps a ON wi.app_pid = a.pid
+         LEFT JOIN windows_info_embeddings wie ON wi.id = wie.window_id
+         WHERE app_pid = ?1
+         AND wi.created_at BETWEEN ?2 AND ?3
+         ORDER BY wi.created_at DESC
+         LIMIT 1",
+    )?;
+
+    let start_str = start_time.format("%Y-%m-%d %H:%M:%S").to_string();
+    let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let window_info = stmt.query_row([pid.to_string(), start_str, end_str], |row| {
+        let created_at_str: String = row.get(8)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_url: String = screenshot_data
+            .as_ref()
+            .and_then(|data| crate::helpers::decompress_string(data).ok())
+            .unwrap_or("".to_string());
+        let description_embedding_raw: Vec<_> = row.get(9)?;
+        let description_embedding = description_embedding_raw
+            .iter()
+            .map(|&e| e as f32)
+            .collect();
+
+        Ok(WindowInfoData {
+            title: row.get(0)?,
+            process_name: row.get(1)?,
+            app_pid: row.get(2)?,
+            screenshot_url,
+            llm_description: row.get(4)?,
+            llm_keywords: row.get(5)?,
+            llm_category: row.get(6)?,
+            focus_time: row.get(7)?,
+            created_at,
+            description_embedding,
+        })
+    })?;
+
+    Ok(window_info)
+}

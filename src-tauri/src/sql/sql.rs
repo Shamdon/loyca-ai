@@ -1,8 +1,8 @@
 use crate::{
     constants::{self, EMBEDDING_SIZE},
     sql::{
-        sql_errors::DataError,
-        sql_types::{
+        error::DataError,
+        model::{
             AppData, AppTransitionData, BanditStat, GlobalConfig, MessageData,
             UserIntentionHistory, WindowInfoData,
         },

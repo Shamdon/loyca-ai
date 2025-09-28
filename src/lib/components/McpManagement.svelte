@@ -2,10 +2,7 @@
     import { invoke } from "@tauri-apps/api/core";
     import { onMount } from "svelte";
     import Button from "$lib/components/ui/button/button.svelte";
-    import Card from "$lib/components/ui/card/card.svelte";
-    import CardContent from "$lib/components/ui/card/card-content.svelte";
-    import CardHeader from "$lib/components/ui/card/card-header.svelte";
-    import CardTitle from "$lib/components/ui/card/card-title.svelte";
+    import * as Card from "$lib/components/ui/card";
     import Input from "$lib/components/ui/input/input.svelte";
     import Label from "$lib/components/ui/label/label.svelte";
     import Textarea from "$lib/components/ui/textarea/textarea.svelte";
@@ -192,11 +189,11 @@
     {/if}
 
     {#if showAddForm}
-        <Card>
-            <CardHeader>
-                <CardTitle>Add New MCP Server</CardTitle>
-            </CardHeader>
-            <CardContent class="space-y-4">
+        <Card.Root>
+            <Card.Header>
+                <Card.Title>Add New MCP Server</Card.Title>
+            </Card.Header>
+            <Card.Content class="space-y-4">
                 <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
                     <div class="space-y-2">
                         <Label for="server-name">Server Name</Label>
@@ -248,8 +245,8 @@
                         Cancel
                     </Button>
                 </div>
-            </CardContent>
-        </Card>
+            </Card.Content>
+        </Card.Root>
     {/if}
 
     {#if loading && servers.length === 0}
@@ -267,12 +264,12 @@
                 {@const isRunning = serverStatuses[serverName]}
                 {@const tools = serverTools[serverName] || []}
 
-                <Card>
-                    <CardHeader>
+                <Card.Root>
+                    <Card.Header>
                         <div class="flex items-center justify-between">
                             <div class="flex items-center gap-2">
-                                <CardTitle class="text-xl font-semibold"
-                                    >{serverName}</CardTitle
+                                <Card.Title class="text-xl font-semibold"
+                                    >{serverName}</Card.Title
                                 >
                                 <div class="flex items-center gap-2">
                                     <div
@@ -295,9 +292,9 @@
                                 <Trash2 class="w-4 h-4" />
                             </Button>
                         </div>
-                    </CardHeader>
+                    </Card.Header>
 
-                    <CardContent>
+                    <Card.Content>
                         {#if config}
                             <div
                                 class="px-8 grid grid-cols-1 gap-4 sm:grid-cols-2"
@@ -385,8 +382,8 @@
                                 No tools available
                             </p>
                         {/if}
-                    </CardContent>
-                </Card>
+                    </Card.Content>
+                </Card.Root>
             {/each}
         </div>
     {/if}
