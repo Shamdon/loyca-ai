@@ -410,18 +410,18 @@ mod tests {
 
     use super::*;
     use anyhow::Result;
-    use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+    // use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
     #[tokio::test]
     async fn test_mcp_client_manager() -> Result<()> {
         // Initialize logging
-        tracing_subscriber::registry()
-            .with(
-                tracing_subscriber::EnvFilter::try_from_default_env()
-                    .unwrap_or_else(|_| format!("info,{}=debug", env!("CARGO_CRATE_NAME")).into()),
-            )
-            .with(tracing_subscriber::fmt::layer())
-            .init();
+        // tracing_subscriber::registry()
+        //     .with(
+        //         tracing_subscriber::EnvFilter::try_from_default_env()
+        //             .unwrap_or_else(|_| format!("info,{}=debug", env!("CARGO_CRATE_NAME")).into()),
+        //     )
+        //     .with(tracing_subscriber::fmt::layer())
+        //     .init();
 
         println!("🚀 Starting MCP client manager test");
 
