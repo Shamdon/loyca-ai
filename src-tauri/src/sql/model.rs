@@ -12,6 +12,7 @@ pub struct AppData {
     pub updated_at: chrono::DateTime<chrono::Utc>,
     #[serde(default)]
     pub llm_summary: Option<String>,
+    pub title: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -32,7 +33,9 @@ pub struct WindowInfoData {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AppTransitionData {
     pub from_pid: u32,
+    pub from_title: String,
     pub to_pid: u32,
+    pub to_title: String,
     pub duration_since_last: u32,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
@@ -83,4 +86,32 @@ pub struct BanditStat {
     pub user_action: String,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ChatSession {
+    pub id: Option<i64>,
+    pub title: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+    pub updated_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct MessageData {
+    pub id: Option<i64>,
+    pub session_id: i64,
+    pub role: String, // "user", "assistant", "system"
+    pub content: String,
+    pub created_at: chrono::DateTime<chrono::Utc>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WindowFocusData {
+    pub title: String,
+    pub process_name: String,
+    pub total_focus_time: i64,
+    pub llm_description: String,
+    pub llm_keywords: String,
+    pub llm_category: String,
+    pub last_seen: chrono::DateTime<chrono::Utc>,
 }

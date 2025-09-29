@@ -11,8 +11,8 @@ export class GlobalConfig {
   base_url = $state<string>("https://openrouter.ai/api");
   model = $state<string>("baidu/ernie-4.5-vl-28b-a3b");
   enable_background_tasks = $state<boolean>(false);
-  screenshot_delay = $state<number>(5);
-  user_intention_delay = $state<number>(5);
+  screenshot_delay = $state<number>(10);
+  user_intention_delay = $state<number>(15);
 
   constructor() {
     this.loadConfig();

@@ -1,18 +1,15 @@
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
+use llm::mcp;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
-use transformer_js::ClassificationManager;
-
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
 mod embedding;
+mod helpers;
 mod llm;
 mod sql;
-mod transformer_js;
-mod types;
-mod utils;
 mod window_manager;
 
 #[tauri::command]
@@ -20,7 +17,11 @@ async fn add_app_info() -> Result<String, String> {
     let window_info = window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))?;
 
-    match sql::add_app(window_info.pid, &window_info.process_name) {
+    match sql::queries::add_app(
+        window_info.pid,
+        &window_info.process_name,
+        &window_info.title,
+    ) {
         Ok(id) => {
             #[cfg(debug_assertions)]
             println!("Debug: Added app info for pid {}", window_info.pid);
@@ -118,6 +119,10 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
             .map_err(|e| format!("Failed to close main window: {}", e))?;
     }
 
+    // Shutdown all MCP clients
+    let mcp_manager = app_handle.state::<mcp::McpManager>();
+    mcp_manager.shutdown_all().await;
+
     cb_manager::save_bandit_agent()?;
 
     Ok(())
@@ -154,7 +159,7 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 }
 
 #[tauri::command]
-async fn get_global_config() -> Result<sql::sql_types::GlobalConfig, String> {
+async fn get_global_config() -> Result<sql::model::GlobalConfig, String> {
     let config = sql::get_config()?;
     Ok(config)
 }
@@ -182,6 +187,11 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     {
         background_tasks::manage_background_tasks(app_handle.clone()).await?;
     }
+
+    if key == "enable_background_tasks" && value == "true" {
+        sql::queries::delete_app_transitions().ok(); // clear all transitions
+    }
+
     app_handle
         .emit("set-config-value", ())
         .map_err(|e| format!("Failed to emit set-config-value event: {}", e))?;
@@ -197,16 +207,31 @@ pub fn run() {
                 eprintln!("Failed to initialize database: {}", e);
                 std::process::exit(1);
             }
-            sql::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
+            sql::queries::delete_windows_info_older_than(3600 * 24).ok(); // Clear all info older than 1 day
 
             // Initialize bandit agent
             if let Err(e) = contextual_bandit::manager::initialize_bandit_agent() {
                 eprintln!("Failed to initialize bandit agent: {}", e);
             }
 
+            // Get app data directory for MCP config and initialize manager
+            let app_data_dir = app.path().app_data_dir().unwrap();
+            let config_path = app_data_dir.join("mcp_config.json");
+            let mcp_manager = mcp::McpManager::with_config_path(config_path);
+
+            // Store the manager in app state
+            app.manage(mcp_manager.clone());
+
+            // Initialize MCP manager and load servers from config
+            tauri::async_runtime::spawn(async move {
+                // Load existing servers from config file
+                if let Err(e) = mcp_manager.load_servers_from_config().await {
+                    eprintln!("Failed to load MCP servers from config: {}", e);
+                }
+            });
+
             Ok(())
         })
-        .manage(ClassificationManager::new())
         .manage(EmbeddingManager::new())
         .invoke_handler(tauri::generate_handler![
             create_avatar_window,
@@ -219,8 +244,6 @@ pub fn run() {
             llm::chat::stop_model,
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
-            // Transformer.js (Handled by frontend)
-            transformer_js::zero_shot_classification,
             // Embedding service
             embedding::init_embedding_service,
             embedding::embedding_service_info,
@@ -247,6 +270,13 @@ pub fn run() {
             cb_manager::restart_contextual_bandit,
             notifications::send_notification,
             notifications::handle_notification_response,
+            // MCP
+            mcp::add_mcp_server,
+            mcp::remove_mcp_server,
+            mcp::list_mcp_servers,
+            mcp::is_mcp_server_running,
+            mcp::get_mcp_server_config,
+            mcp::list_mcp_tools,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

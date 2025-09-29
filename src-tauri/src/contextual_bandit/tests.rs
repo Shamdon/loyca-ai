@@ -1,9 +1,24 @@
+/* The following tests are heavy and may take a long time to run.
+ * Use --ignored, --release, --nocapture flags to run them, example
+ *
+ * > cargo test contextual_bandit::tests::with_synthetic_data --release -- --nocapture --ignored
+ *
+ * Available tests:
+ * - with_synthetic_data: Compregensive test with synthetic data
+ * - adaptation_with_context: Test agent adaptation from receptive to resistant to assistant
+ * - context_feature_importance: Calculate metrics based on transitions and user state
+ * - edge_cases_and_robustness: Test extreme scenarios and edge cases
+ * - parameter_sensitivity: Parameter sensity test (grid search)
+ * - feature_dimensions: Simple test to validate feature dimensions
+ * - long_term_stability: Test long-term learning stability
+ * - embedding_impact_comparison: Compares model performance with and without the user intention embedding.
+ */
+
 use crate::{
     constants,
     contextual_bandit::{
         context::{BanditContext, UserAction},
         neural_ucb_diag::NeuralUCBDiag,
-        utils,
     },
 };
 
@@ -11,7 +26,29 @@ use anyhow::Result;
 use candle_core::{Device, Tensor};
 use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
 use rand::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+
+/// Calculate Jaccard similarity between two keyword sets
+fn calculate_jaccard_similarity(keywords1: &[String], keywords2: &[String]) -> f32 {
+    if keywords1.is_empty() && keywords2.is_empty() {
+        return 1.0;
+    }
+    if keywords1.is_empty() || keywords2.is_empty() {
+        return 0.0;
+    }
+
+    let set1: HashSet<&String> = keywords1.iter().collect();
+    let set2: HashSet<&String> = keywords2.iter().collect();
+
+    let intersection_size = set1.intersection(&set2).count();
+    let union_size = set1.union(&set2).count();
+
+    if union_size == 0 {
+        0.0
+    } else {
+        intersection_size as f32 / union_size as f32
+    }
+}
 
 impl BanditContext {
     /// Generate a random synthetic context with realistic correlations
@@ -115,16 +152,21 @@ impl BanditContext {
         };
 
         // Generate keywords based on app category and state
-        let window_keywords = utils::generate_window_keywords(&app_category, &user_state, rng);
-        let user_keywords = utils::generate_user_keywords(&user_state, &window_keywords, rng);
+        let window_keywords =
+            simulation_utils::generate_window_keywords(&app_category, &user_state, rng);
+        let user_keywords =
+            simulation_utils::generate_user_keywords(&user_state, &window_keywords, rng);
 
         // Generate synthetic user intention embedding based on state and keywords
-        let user_intention_embedding =
-            utils::generate_synthetic_intention_embedding(&user_state, &user_keywords, rng);
+        let user_intention_embedding = simulation_utils::generate_synthetic_intention_embedding(
+            &user_state,
+            &user_keywords,
+            rng,
+        );
 
         // Calculate Jaccard similarity with previous keywords
         let jaccard_similarity = if let Some(prev_ctx) = previous_context {
-            utils::calculate_jaccard_similarity(&user_keywords, &prev_ctx.user_keywords)
+            calculate_jaccard_similarity(&user_keywords, &prev_ctx.user_keywords)
         } else {
             0.0
         };
@@ -271,10 +313,305 @@ impl UserSimulator {
     }
 }
 
+/// Statistics for tracking performance
+#[cfg(test)]
+#[derive(Debug, Clone)]
+pub struct BanditStats {
+    pub user_states: Vec<String>,
+    pub rewards: Vec<f32>,
+    pub regrets: Vec<f32>,
+    pub actions: Vec<usize>,
+    pub acceptance_rates: Vec<f32>,
+}
+
+#[cfg(test)]
+impl BanditStats {
+    pub fn new() -> Self {
+        Self {
+            user_states: Vec::new(),
+            rewards: Vec::new(),
+            regrets: Vec::new(),
+            actions: Vec::new(),
+            acceptance_rates: Vec::new(),
+        }
+    }
+
+    pub fn add_observation(
+        &mut self,
+        user_state: String,
+        reward: f32,
+        regret: f32,
+        action: usize,
+        accepted: bool,
+    ) {
+        self.user_states.push(user_state);
+        self.rewards.push(reward);
+        self.regrets.push(regret);
+        self.actions.push(action);
+        self.acceptance_rates.push(if accepted { 1.0 } else { 0.0 });
+    }
+
+    pub fn mean_reward(&self) -> f32 {
+        if self.rewards.is_empty() {
+            0.0
+        } else {
+            self.rewards.iter().sum::<f32>() / self.rewards.len() as f32
+        }
+    }
+
+    pub fn mean_regret(&self) -> f32 {
+        if self.regrets.is_empty() {
+            0.0
+        } else {
+            self.regrets.iter().sum::<f32>() / self.regrets.len() as f32
+        }
+    }
+
+    pub fn std_deviation(&self, values: &[f32]) -> f32 {
+        if values.len() < 2 {
+            return 0.0;
+        }
+        let mean = values.iter().sum::<f32>() / values.len() as f32;
+        let variance =
+            values.iter().map(|x| (x - mean).powi(2)).sum::<f32>() / (values.len() - 1) as f32;
+        variance.sqrt()
+    }
+
+    pub fn confidence_interval(&self, values: &[f32], confidence: f32) -> (f32, f32) {
+        if values.is_empty() {
+            return (0.0, 0.0);
+        }
+        let mean = values.iter().sum::<f32>() / values.len() as f32;
+        let std_dev = self.std_deviation(values);
+        let z_score = if confidence == 0.95 { 1.96 } else { 1.645 }; // 95% or 90%
+        let margin = z_score * std_dev / (values.len() as f32).sqrt();
+        (mean - margin, mean + margin)
+    }
+
+    pub fn assist_rate(&self) -> f32 {
+        if self.actions.is_empty() {
+            0.0
+        } else {
+            self.actions.iter().filter(|&&a| a == 1).count() as f32 / self.actions.len() as f32
+        }
+    }
+
+    pub fn recent_performance(&self, window: usize) -> (f32, f32) {
+        let start_idx = self.rewards.len().saturating_sub(window);
+        let recent_rewards = &self.rewards[start_idx..];
+        let recent_regrets = &self.regrets[start_idx..];
+
+        let avg_reward = if recent_rewards.is_empty() {
+            0.0
+        } else {
+            recent_rewards.iter().sum::<f32>() / recent_rewards.len() as f32
+        };
+        let avg_regret = if recent_regrets.is_empty() {
+            0.0
+        } else {
+            recent_regrets.iter().sum::<f32>() / recent_regrets.len() as f32
+        };
+
+        (avg_reward, avg_regret)
+    }
+}
+
+/// Generate realistic window keywords based on category
+#[cfg(test)]
+mod simulation_utils {
+    use crate::constants;
+    use rand::prelude::*;
+    use rand::Rng;
+    pub fn generate_window_keywords(
+        category: &str,
+        user_state: &str,
+        rng: &mut impl Rng,
+    ) -> Vec<String> {
+        let base_keywords = match category {
+            "code editor" => vec![
+                "code", "function", "variable", "debug", "syntax", "file", "editor",
+            ],
+            "terminal" => vec![
+                "command",
+                "shell",
+                "terminal",
+                "bash",
+                "directory",
+                "file",
+                "system",
+            ],
+            "research/browsing" => vec![
+                "article",
+                "documentation",
+                "tutorial",
+                "search",
+                "web",
+                "information",
+            ],
+            "social media" => vec![
+                "post", "social", "feed", "comment", "share", "like", "follow",
+            ],
+            "video streaming" => vec![
+                "video",
+                "streaming",
+                "watch",
+                "entertainment",
+                "media",
+                "content",
+            ],
+            "email app" => vec![
+                "email", "message", "inbox", "compose", "reply", "sender", "subject",
+            ],
+            "chat/messaging" => vec![
+                "chat",
+                "message",
+                "conversation",
+                "team",
+                "communication",
+                "text",
+            ],
+            "video conferencing" => vec![
+                "meeting",
+                "video",
+                "call",
+                "conference",
+                "participants",
+                "screen",
+            ],
+            _ => vec![
+                "application",
+                "window",
+                "interface",
+                "content",
+                "user",
+                "data",
+            ],
+        };
+
+        // Add state-specific keywords
+        let state_keywords = match user_state {
+            "struggling" => vec!["error", "problem", "help", "troubleshooting"],
+            "learning" => vec!["tutorial", "documentation", "learn", "guide"],
+            "focused" => vec!["work", "project", "task", "productivity"],
+            _ => vec![],
+        };
+
+        let mut keywords = base_keywords;
+        keywords.extend(state_keywords);
+
+        // Randomly select 3-7 keywords
+        let count = rng.random_range(3..8).min(keywords.len());
+        keywords.shuffle(rng);
+        keywords
+            .into_iter()
+            .take(count)
+            .map(|s| s.to_string())
+            .collect()
+    }
+
+    /// Generate user-level keywords (summary of session activity)
+    pub fn generate_user_keywords(
+        user_state: &str,
+        window_keywords: &[String],
+        rng: &mut impl Rng,
+    ) -> Vec<String> {
+        let mut user_keywords: Vec<&str> = vec![];
+
+        // Add state-specific keywords
+        match user_state {
+            "flowing" => {
+                user_keywords.extend(vec!["productive", "focused", "development", "workflow"])
+            }
+            "struggling" => {
+                user_keywords.extend(vec!["debugging", "research", "problem-solving", "learning"])
+            }
+            "idle" => user_keywords.extend(vec!["browsing", "casual", "reading", "exploring"]),
+            "focused" => user_keywords.extend(vec![
+                "concentrated",
+                "deep-work",
+                "implementation",
+                "coding",
+            ]),
+            "learning" => {
+                user_keywords.extend(vec!["studying", "documentation", "tutorial", "knowledge"])
+            }
+            "communicating" => {
+                user_keywords.extend(vec!["collaboration", "discussion", "meeting", "team"])
+            }
+            "entertaining" => {
+                user_keywords.extend(vec!["leisure", "entertainment", "relaxation", "media"])
+            }
+            _ => {}
+        }
+
+        // Include some window keywords (LLM would summarize these)
+        let window_sample_count = (window_keywords.len() / 2).max(1).min(3);
+        let mut window_sample = window_keywords.to_vec();
+        window_sample.shuffle(rng);
+        user_keywords.extend(
+            window_sample
+                .iter()
+                .map(|s| s as &str)
+                .take(window_sample_count),
+        );
+
+        user_keywords.into_iter().map(|s| s.to_string()).collect()
+    }
+
+    /// Generate synthetic user intention embedding based on state and keywords
+    pub fn generate_synthetic_intention_embedding(
+        user_state: &str,
+        user_keywords: &[String],
+        rng: &mut impl Rng,
+    ) -> Vec<f32> {
+        let mut embedding = vec![0.0; constants::EMBEDDING_SIZE];
+
+        // Create base patterns for different user states
+        let state_base_values = match user_state {
+            "flowing" => vec![0.8, -0.2, 0.6, 0.4, -0.1],
+            "struggling" => vec![-0.5, 0.7, -0.3, 0.2, 0.8],
+            "idle" => vec![0.1, 0.1, -0.6, -0.4, 0.2],
+            "focused" => vec![0.9, -0.8, 0.5, 0.7, -0.3],
+            "learning" => vec![0.3, 0.4, 0.8, -0.2, 0.6],
+            "communicating" => vec![-0.2, 0.5, 0.3, 0.8, -0.4],
+            "entertaining" => vec![-0.7, -0.5, -0.2, 0.3, 0.9],
+            _ => vec![0.0, 0.0, 0.0, 0.0, 0.0],
+        };
+
+        // Fill embedding with state-based pattern repeated and varied
+        for (i, value) in embedding.iter_mut().enumerate() {
+            let base_idx = i % state_base_values.len();
+            let base_value = state_base_values[base_idx];
+
+            // Add some noise and keyword influence
+            let noise = rng.random::<f32>() * 0.3 - 0.15; // -0.15 to 0.15
+            let keyword_influence = if !user_keywords.is_empty() {
+                let keyword_hash = user_keywords[i % user_keywords.len()].len() as f32 * 0.01;
+                (keyword_hash * 0.2).sin() * 0.1
+            } else {
+                0.0
+            };
+
+            *value = (base_value + noise + keyword_influence).tanh(); // Keep in reasonable range
+        }
+
+        // Normalize to unit vector (common for embeddings)
+        let magnitude: f32 = embedding.iter().map(|x| x * x).sum::<f32>().sqrt();
+        if magnitude > 0.0 {
+            for value in embedding.iter_mut() {
+                *value /= magnitude;
+            }
+        }
+
+        embedding
+    }
+}
+
 /// Test with comprehensive synthetic data including all context features
 #[test]
-fn test_neural_ucb_with_synthetic_data() -> Result<()> {
-    println!("\n--- Starting Enhanced Comprehensive Synthetic Data Test ---");
+#[ignore = "heavy"]
+fn with_synthetic_data() -> Result<()> {
+    println!("\n--- Starting Comprehensive Synthetic Data Test ---");
     println!("Simulating user assistance scenarios with rich context features:");
     println!("- App transitions and frequency");
     println!("- Keyword similarity analysis");
@@ -297,7 +634,7 @@ fn test_neural_ucb_with_synthetic_data() -> Result<()> {
     Ok(())
 }
 
-fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
+fn run_comprehensive_test(seed: u64) -> Result<BanditStats> {
     // Setup
     let device = Device::Cpu;
     let mut dummy_rng = StdRng::seed_from_u64(0);
@@ -309,7 +646,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
     // Initialize simulator and RNG
     let mut rng = StdRng::seed_from_u64(seed);
     let user_sim = UserSimulator::new();
-    let mut stats = utils::BanditStats::new();
+    let mut stats = BanditStats::new();
 
     // Generate synthetic contexts with session history
     let mut contexts = Vec::new();
@@ -485,7 +822,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
         .count();
 
     if seed == 42 {
-        println!("\n=== Enhanced Performance Summary (Seed {}) ===", seed);
+        println!("\n=== Performance Summary (Seed {}) ===", seed);
         println!("Total Rounds: {}", contexts.len());
         println!(
             "Average Reward: {:.3} ± {:.3} (95% CI: [{:.3}, {:.3}])",
@@ -654,7 +991,7 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
             }
         }
 
-        println!("\n=== Enhanced Feature Analysis ===");
+        println!("\n=== Feature Analysis ===");
 
         let low_sim_rewards: Vec<f32> = similarity_impacts
             .iter()
@@ -745,13 +1082,13 @@ fn run_comprehensive_test(seed: u64) -> Result<utils::BanditStats> {
     assert!(reward_std < 2.0, "Reward variance too high: {}", reward_std);
 
     if seed == 42 {
-        println!("\n✅ Enhanced comprehensive synthetic test passed!");
+        println!("\n✅ comprehensive synthetic test passed!");
     }
 
     Ok(stats)
 }
 
-fn analyze_robustness(seed_results: &[utils::BanditStats]) {
+fn analyze_robustness(seed_results: &[BanditStats]) {
     println!("\n=== Robustness Analysis Across Seeds ===");
 
     let mean_rewards: Vec<f32> = seed_results.iter().map(|s| s.mean_reward()).collect();
@@ -799,7 +1136,8 @@ fn analyze_robustness(seed_results: &[utils::BanditStats]) {
 
 /// Test adaptation with comprehensive context features
 #[test]
-fn test_neural_ucb_adaptation_with_context() -> Result<()> {
+#[ignore = "heavy"]
+fn adaptation_with_context() -> Result<()> {
     println!("\n--- Starting Comprehensive Adaptation Test ---");
     println!("Testing agent adaptation with rich context features");
 
@@ -823,7 +1161,7 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
     let mut previous_context: Option<BanditContext> = None;
     let mut phase1_decisions = vec![0, 0];
 
-    for i in 0..75 {
+    for i in 0..100 {
         let context = BanditContext::generate_random(
             &mut rng,
             Utc::now(),
@@ -882,7 +1220,7 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
     let mut phase2_rewards = Vec::new();
     let mut phase2_decisions = vec![0, 0];
 
-    for i in 0..75 {
+    for i in 0..100 {
         let context = BanditContext::generate_random(
             &mut rng,
             Utc::now(),
@@ -980,7 +1318,8 @@ fn test_neural_ucb_adaptation_with_context() -> Result<()> {
 
 /// Test context feature importance
 #[test]
-fn test_context_feature_importance() -> Result<()> {
+#[ignore = "heavy"]
+fn context_feature_importance() -> Result<()> {
     println!("\n--- Testing Context Feature Importance ---");
 
     let device = Device::Cpu;
@@ -1075,7 +1414,8 @@ fn test_context_feature_importance() -> Result<()> {
 
 /// Test extreme scenarios and edge cases
 #[test]
-fn test_edge_cases_and_robustness() -> Result<()> {
+#[ignore = "heavy"]
+fn edge_cases_and_robustness() -> Result<()> {
     println!("\n--- Testing Edge Cases and Robustness ---");
 
     let device = Device::Cpu;
@@ -1104,7 +1444,7 @@ fn test_edge_cases_and_robustness() -> Result<()> {
     ];
 
     for (scenario_name, transitions, similarity, focus_time, forced_state) in &edge_scenarios {
-        let mut scenario_stats = utils::BanditStats::new();
+        let mut scenario_stats = BanditStats::new();
         for _ in 0..30 {
             let mut context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
             context.user_state = forced_state.to_string();
@@ -1169,7 +1509,8 @@ fn test_edge_cases_and_robustness() -> Result<()> {
 
 /// Test parameter sensitivity
 #[test]
-fn test_parameter_sensitivity() -> Result<()> {
+#[ignore = "heavy"]
+fn parameter_sensitivity() -> Result<()> {
     println!("\n--- Testing Parameter Sensitivity ---");
 
     let device = Device::Cpu;
@@ -1177,6 +1518,7 @@ fn test_parameter_sensitivity() -> Result<()> {
     let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
     let feature_dim = dummy_context.feature_dim(true); // Use embedding
 
+    // hidden_size, beta, lambda
     let param_configs = [
         ("Low Beta", 64, 0.01, 0.5),
         ("High Beta", 64, 0.1, 2.0),
@@ -1196,7 +1538,7 @@ fn test_parameter_sensitivity() -> Result<()> {
         let mut agent = NeuralUCBDiag::new(feature_dim, *beta, *lambda, *hidden_size, &device)?;
         let mut rng = StdRng::seed_from_u64(555);
         let user_sim = UserSimulator::new();
-        let mut config_stats = utils::BanditStats::new();
+        let mut config_stats = BanditStats::new();
 
         for _ in 0..100 {
             let context = BanditContext::generate_random(&mut rng, Utc::now(), None, &vec![]);
@@ -1251,7 +1593,8 @@ fn test_parameter_sensitivity() -> Result<()> {
 
 /// Simple test to validate feature dimensions
 #[test]
-fn test_feature_dimensions() -> Result<()> {
+#[ignore = "heavy"]
+fn feature_dimensions() -> Result<()> {
     println!("\n--- Testing Feature Dimensions ---");
 
     let device = Device::Cpu;
@@ -1285,7 +1628,8 @@ fn test_feature_dimensions() -> Result<()> {
 
 /// Test long-term learning stability
 #[test]
-fn test_long_term_stability() -> Result<()> {
+#[ignore = "heavy"]
+fn long_term_stability() -> Result<()> {
     println!("\n--- Testing Long-term Learning Stability ---");
 
     let device = Device::Cpu;
@@ -1297,7 +1641,7 @@ fn test_long_term_stability() -> Result<()> {
 
     let mut rng = StdRng::seed_from_u64(777);
     let user_sim = UserSimulator::new();
-    let mut stability_stats = utils::BanditStats::new();
+    let mut stability_stats = BanditStats::new();
     let total_rounds = 1000;
     let window_size = 100;
     let mut performance_windows = Vec::new();
@@ -1388,7 +1732,7 @@ fn test_long_term_stability() -> Result<()> {
 // --- NEW TEST ---
 /// Compares model performance with and without the user intention embedding.
 #[test]
-fn test_embedding_impact_comparison() -> Result<()> {
+fn embedding_impact_comparison() -> Result<()> {
     println!("\n--- Starting Embedding Impact Comparison Test ---");
     println!(
         "Running simulations to compare performance with and without the user intention embedding."
@@ -1499,7 +1843,7 @@ fn test_embedding_impact_comparison() -> Result<()> {
 }
 
 /// Helper function to run a single simulation with or without the embedding.
-fn run_single_simulation(use_embedding: bool, seed: u64) -> Result<utils::BanditStats> {
+fn run_single_simulation(use_embedding: bool, seed: u64) -> Result<BanditStats> {
     let device = Device::Cpu;
     let mut dummy_rng = StdRng::seed_from_u64(0);
     let dummy_context = BanditContext::generate_random(&mut dummy_rng, Utc::now(), None, &[]);
@@ -1509,7 +1853,7 @@ fn run_single_simulation(use_embedding: bool, seed: u64) -> Result<utils::Bandit
 
     let mut rng = StdRng::seed_from_u64(seed);
     let user_sim = UserSimulator::new();
-    let mut stats = utils::BanditStats::new();
+    let mut stats = BanditStats::new();
     let mut contexts = Vec::new();
     let mut previous_context: Option<BanditContext> = None;
     let mut session_history = Vec::new();

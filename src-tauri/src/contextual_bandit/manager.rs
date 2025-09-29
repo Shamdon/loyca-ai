@@ -1,4 +1,4 @@
-use crate::sql::sql_types::{BanditStat, UserIntentionHistory};
+use crate::sql::model::{BanditStat, UserIntentionHistory};
 use crate::{constants, sql};
 use crate::{
     contextual_bandit::{
@@ -45,6 +45,10 @@ pub fn save_bandit_agent() -> Result<(), String> {
 pub fn load_bandit_agent() -> Result<bool, String> {
     let global_config = sql::get_config()?;
     let save_path = Path::new(&global_config.app_path).join(constants::BANDIT_MODEL_PATH);
+
+    if !save_path.exists() {
+        return Ok(false);
+    }
 
     let device = Device::Cpu;
     let agent = NeuralUCBDiag::load(&save_path, &device)
@@ -127,9 +131,11 @@ pub fn initialize_bandit_agent() -> Result<(), String> {
 pub fn generate_bandit_context(
     user_intention: &UserIntentionHistory,
 ) -> Result<BanditContext, String> {
+    let global_config = sql::get_config()?;
+
     // Get current app focus time and transitions
     let current_app =
-        sql::get_currently_focused_app(None).unwrap_or_else(|_| sql::sql_types::AppData {
+        sql::queries::get_currently_focused_app(None).unwrap_or_else(|_| sql::model::AppData {
             pid: 0,
             process_name: "unknown".to_string(),
             focus_time: 0,
@@ -137,17 +143,19 @@ pub fn generate_bandit_context(
             created_at: Utc::now(),
             updated_at: Utc::now(),
             llm_summary: None,
+            title: "unknown".to_string(),
         });
 
     // Get transitions in last hour to calculate num_transitions
     let one_hour_ago = user_intention.created_at - chrono::Duration::hours(1);
-    let transitions = sql::get_transitions_in_time_window(one_hour_ago, user_intention.created_at)
-        .unwrap_or_default();
+    let transitions =
+        sql::queries::get_transitions_in_time_window(one_hour_ago, user_intention.created_at)
+            .unwrap_or_default();
     let num_transitions = transitions.len() as u32;
 
     // Get most recent window info for app category
     let app_category = if current_app.pid > 0 {
-        sql::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
+        sql::queries::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
             .map(|w| w.llm_category)
             .unwrap_or_else(|_| "other".to_string())
     } else {
@@ -158,7 +166,7 @@ pub fn generate_bandit_context(
     let mut category_counts = std::collections::HashMap::new();
     for transition in &transitions {
         if let Ok(window_info) =
-            sql::get_window_info_near_time(transition.from_pid, transition.created_at, 5)
+            sql::queries::get_window_info_near_time(transition.from_pid, transition.created_at, 5)
         {
             *category_counts.entry(window_info.llm_category).or_insert(0) += 1;
         }
@@ -179,7 +187,10 @@ pub fn generate_bandit_context(
         .unwrap_or(0);
 
     // Calculate Jaccard similarity with previous keywords
-    let jaccard_similarity = if let Ok(recent_intentions) = sql::get_recent_user_intentions(1) {
+    let jaccard_similarity = if let Ok(recent_intentions) = sql::queries::get_recent_user_intentions(
+        1,
+        global_config.user_intention_delay.parse().unwrap(),
+    ) {
         if let Some(prev_intention) = recent_intentions.first() {
             let current_keywords: std::collections::HashSet<String> = user_intention
                 .llm_keywords
@@ -217,7 +228,7 @@ pub fn generate_bandit_context(
 
     // Get window keywords (approximate from current window if available)
     let window_keywords = if current_app.pid > 0 {
-        sql::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
+        sql::queries::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
             .map(|w| {
                 w.llm_keywords
                     .split(',')
@@ -337,11 +348,11 @@ pub fn train_bandit_agent(
 
         #[cfg(debug_assertions)]
         println!(
-            "Trained bandit agent with reward: {} for arm: {}",
+            "Trained bandit agent with reward: {:.2} for arm: {}",
             reward, chosen_arm
         );
 
-        sql::insert_bandit_stat(BanditStat {
+        sql::queries::insert_bandit_stat(BanditStat {
             id: None,
             user_state: context.user_state.clone(),
             to_assist: chosen_arm == 1,
@@ -406,7 +417,8 @@ pub fn delete_bandit_model_checkpoint() -> Result<(), String> {
 /// Restart the bandit by clearing stats, deleting model, and reinitializing
 pub fn restart_bandit() -> Result<(), String> {
     // Clear bandit stats from database
-    sql::delete_all_bandit_stats().map_err(|e| format!("Failed to delete bandit stats: {}", e))?;
+    sql::queries::delete_all_bandit_stats()
+        .map_err(|e| format!("Failed to delete bandit stats: {}", e))?;
 
     // Delete model checkpoint
     delete_bandit_model_checkpoint()?;
@@ -430,8 +442,8 @@ pub fn restart_bandit() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub fn get_bandit_stats() -> Result<Vec<sql::sql_types::BanditStat>, String> {
-    sql::get_all_bandit_stats().map_err(|e| format!("Failed to get bandit stats: {}", e))
+pub fn get_bandit_stats() -> Result<Vec<sql::model::BanditStat>, String> {
+    sql::queries::get_all_bandit_stats().map_err(|e| format!("Failed to get bandit stats: {}", e))
 }
 
 #[tauri::command]
@@ -445,7 +457,7 @@ pub async fn get_choosen_arm_from_user_intention_id(
     user_intention_id: i64,
     from_test: bool,
 ) -> Result<usize, String> {
-    let user_intention = sql::get_user_intention_by_id(user_intention_id).unwrap();
+    let user_intention = sql::queries::get_user_intention_by_id(user_intention_id).unwrap();
     match generate_bandit_context(&user_intention) {
         Ok(bandit_context) => {
             match determine_chosen_arm_and_notify(&app_handle, &bandit_context, from_test).await {

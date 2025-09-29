@@ -2,7 +2,7 @@
     import { Button } from "$lib/components/ui/button";
     import * as Card from "$lib/components/ui/card";
 
-    import { Monitor, AppWindow, Brain, LoaderCircleIcon } from "lucide-svelte";
+    import { AppWindow, Brain, LoaderCircleIcon } from "lucide-svelte";
 
     let {
         onTakeScreenshot,

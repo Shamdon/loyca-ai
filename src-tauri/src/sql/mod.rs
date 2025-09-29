@@ -1,10 +1,25 @@
-pub mod sql;
-pub mod sql_errors;
-pub mod sql_types;
-pub use sql::{
-    add_app, delete_all_bandit_stats, delete_windows_info_older_than, get_all_apps,
-    get_all_bandit_stats, get_config, get_currently_focused_app, get_recent_user_intentions,
-    get_transitions_in_time_window, get_user_intention_by_id, get_window_info_by_pid,
-    get_window_info_near_time, init, insert_bandit_stat, insert_llm_window_info,
-    save_user_intention_history, set_config_value,
-};
+pub mod error;
+pub mod main;
+pub mod model;
+pub mod queries;
+use chrono::{DateTime, TimeZone, Utc};
+
+pub use main::{get_config, init, set_config_value, DB};
+
+/// Converts a date string in SQLite Timestamp format to UTC DateTime.
+pub fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Error> {
+    // SQLite CURRENT_TIMESTAMP format is "YYYY-MM-DD HH:MM:SS"
+    let created_at = if let Ok(dt) = chrono::DateTime::parse_from_rfc3339(date_str) {
+        dt.with_timezone(&Utc)
+    } else if let Ok(naive) = chrono::NaiveDateTime::parse_from_str(date_str, "%Y-%m-%d %H:%M:%S") {
+        Utc.from_utc_datetime(&naive)
+    } else {
+        return Err(rusqlite::Error::InvalidColumnType(
+            0,
+            "created_at".to_string(),
+            rusqlite::types::Type::Text,
+        ));
+    };
+
+    Ok(created_at)
+}

@@ -1,0 +1,485 @@
+use anyhow::{Context, Result};
+use futures::future::join_all;
+use rmcp::{service::RunningService, transport::ConfigureCommandExt, RoleClient, ServiceExt};
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::fs;
+use std::path::PathBuf;
+use std::process::Stdio;
+use std::sync::Arc;
+use tauri::{AppHandle, Manager};
+use tokio::process::Command;
+use tokio::sync::RwLock;
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct McpServerConfig {
+    pub name: String,
+    pub command: String,
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub envs: HashMap<String, String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Default)]
+struct McpConfigFile {
+    #[serde(rename = "mcpServers")]
+    mcp_servers: HashMap<String, McpServerEntry>,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+struct McpServerEntry {
+    command: String,
+    args: Vec<String>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    env: HashMap<String, String>,
+}
+
+impl From<&McpServerConfig> for McpServerEntry {
+    fn from(config: &McpServerConfig) -> Self {
+        Self {
+            command: config.command.clone(),
+            args: config.args.clone(),
+            env: config.envs.clone(),
+        }
+    }
+}
+
+impl McpServerEntry {
+    fn to_config(&self, name: &str) -> McpServerConfig {
+        McpServerConfig {
+            name: name.to_string(),
+            command: self.command.clone(),
+            args: self.args.clone(),
+            envs: self.env.clone(),
+        }
+    }
+}
+
+impl McpServerConfig {
+    /// Creates a new server configuration.
+    pub fn new(
+        name: impl Into<String>,
+        command: impl Into<String>,
+        args: Vec<impl Into<String>>,
+    ) -> Self {
+        Self {
+            name: name.into(),
+            command: command.into(),
+            args: args.into_iter().map(|s| s.into()).collect(),
+            envs: HashMap::new(),
+        }
+    }
+
+    /// Adds environment variables to the configuration.
+    pub fn with_envs(mut self, envs: HashMap<String, String>) -> Self {
+        self.envs = envs;
+        self
+    }
+
+    /// Starts the server process and establishes an RMCP connection.
+    async fn start(&self) -> Result<RunningService<RoleClient, ()>> {
+        let transport = rmcp::transport::child_process::TokioChildProcess::new(
+            Command::new(&self.command).configure(|cmd| {
+                cmd.args(&self.args)
+                    .envs(&self.envs)
+                    .stderr(Stdio::inherit())
+                    .stdout(Stdio::inherit());
+            }),
+        )?;
+
+        let client = ().serve(transport).await?;
+        Ok(client)
+    }
+}
+
+struct ManagedServer {
+    config: McpServerConfig,
+    client: RunningService<RoleClient, ()>,
+}
+
+/// Manages a collection of running MCP servers.
+///
+/// `McpManager` is a thread-safe, cloneable handle to the shared state of the servers.
+#[derive(Clone)]
+pub struct McpManager {
+    servers: Arc<RwLock<HashMap<String, ManagedServer>>>,
+    config_path: PathBuf,
+}
+
+impl McpManager {
+    #[cfg(test)]
+    pub fn new() -> Self {
+        Self {
+            servers: Arc::new(RwLock::new(HashMap::new())),
+            config_path: PathBuf::from("mcp_config.json"), // Default path, will be updated
+        }
+    }
+
+    pub fn with_config_path(config_path: PathBuf) -> Self {
+        Self {
+            servers: Arc::new(RwLock::new(HashMap::new())),
+            config_path,
+        }
+    }
+
+    fn load_config_file(&self) -> Result<McpConfigFile> {
+        if !self.config_path.exists() {
+            return Ok(McpConfigFile::default());
+        }
+
+        let content = fs::read_to_string(&self.config_path).with_context(|| {
+            format!(
+                "Failed to read MCP config from {}",
+                self.config_path.display()
+            )
+        })?;
+
+        if content.trim().is_empty() {
+            return Ok(McpConfigFile::default());
+        }
+
+        let config: McpConfigFile = serde_json::from_str(&content).with_context(|| {
+            format!(
+                "Failed to parse MCP config from {}",
+                self.config_path.display()
+            )
+        })?;
+
+        Ok(config)
+    }
+
+    fn save_config_file(&self, config: &McpConfigFile) -> Result<()> {
+        let content =
+            serde_json::to_string_pretty(config).context("Failed to serialize MCP config")?;
+
+        // Ensure the parent directory exists
+        if let Some(parent) = self.config_path.parent() {
+            fs::create_dir_all(parent).with_context(|| {
+                format!("Failed to create config directory {}", parent.display())
+            })?;
+        }
+
+        fs::write(&self.config_path, content).with_context(|| {
+            format!(
+                "Failed to write MCP config to {}",
+                self.config_path.display()
+            )
+        })?;
+
+        Ok(())
+    }
+
+    pub async fn load_servers_from_config(&self) -> Result<()> {
+        let config_file = self.load_config_file()?;
+
+        for (name, entry) in config_file.mcp_servers {
+            let server_config = entry.to_config(&name);
+            if let Err(e) = self.add_server_without_saving(server_config).await {
+                eprintln!("Failed to load MCP server '{}': {}", name, e);
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn add_server_without_saving(&self, config: McpServerConfig) -> Result<()> {
+        let name = config.name.clone();
+        let mut servers = self.servers.write().await;
+
+        if servers.contains_key(&name) {
+            return Err(anyhow::anyhow!(
+                "Server with name '{}' already exists",
+                name
+            ));
+        }
+
+        let client = config.start().await?;
+        let server = ManagedServer { config, client };
+        servers.insert(name, server);
+
+        Ok(())
+    }
+
+    fn update_config_file(&self) -> Result<()> {
+        // This method will be called after server changes to update the config file
+        // We need to get the current servers and save them to the config file
+        let servers = futures::executor::block_on(self.servers.read());
+        let mut config_file = McpConfigFile::default();
+
+        for (name, server) in servers.iter() {
+            config_file
+                .mcp_servers
+                .insert(name.clone(), McpServerEntry::from(&server.config));
+        }
+
+        self.save_config_file(&config_file)
+    }
+
+    /// Adds and starts a new MCP server based on the provided configuration.
+    pub async fn add_server(&self, config: McpServerConfig) -> Result<()> {
+        self.add_server_without_saving(config).await?;
+        self.update_config_file()?;
+        Ok(())
+    }
+
+    /// Stops and removes a server by its name.
+    pub async fn remove_server(&self, name: &str) -> Result<()> {
+        let mut servers = self.servers.write().await;
+        if servers.remove(name).is_some() {
+            drop(servers); // Release the lock before updating config file
+            self.update_config_file()?;
+            Ok(())
+        } else {
+            Err(anyhow::anyhow!("Server '{}' not found", name))
+        }
+    }
+
+    /// Returns a list of names of all currently running servers.
+    pub async fn list_servers(&self) -> Vec<String> {
+        self.servers.read().await.keys().cloned().collect()
+    }
+
+    /// Retrieves a copy of the configuration for a specific server.
+    pub async fn get_server_config(&self, name: &str) -> Option<McpServerConfig> {
+        self.servers
+            .read()
+            .await
+            .get(name)
+            .map(|s| s.config.clone())
+    }
+
+    /// Checks if a server with the given name is currently running.
+    pub async fn is_server_running(&self, name: &str) -> bool {
+        self.servers.read().await.contains_key(name)
+    }
+
+    /// Shuts down and removes all running servers.
+    pub async fn shutdown_all(&self) {
+        self.servers.write().await.clear();
+        // Don't update config file on shutdown - keep the servers for next startup
+    }
+
+    /// Lists the available tools for a specific server.
+    pub async fn list_tools(&self, server_name: &str) -> Result<Vec<rmcp::model::Tool>> {
+        let servers = self.servers.read().await;
+        let server = servers
+            .get(server_name)
+            .ok_or_else(|| anyhow::anyhow!("Server '{}' not found", server_name))?;
+
+        let tools = server.client.list_tools(Default::default()).await?;
+        Ok(tools.tools)
+    }
+
+    /// Retrieves all tools from all running servers concurrently.
+    pub async fn get_all_tools(&self) -> Result<HashMap<String, Vec<rmcp::model::Tool>>> {
+        let servers = self.servers.read().await;
+
+        let futures = servers.iter().map(|(name, server)| async move {
+            server
+                .client
+                .list_tools(Default::default())
+                .await
+                .map(|tools| (name.clone(), tools.tools))
+        });
+
+        let results: Vec<_> = join_all(futures).await;
+        results
+            .into_iter()
+            .map(|result| result.map_err(Into::into))
+            .collect()
+    }
+
+    /// Finds the configuration of the first server that provides a specific tool.
+    async fn find_server_by_tool(&self, tool_name: &str) -> Result<Option<McpServerConfig>> {
+        let servers = self.servers.read().await;
+
+        for server in servers.values() {
+            match server.client.list_tools(Default::default()).await {
+                Ok(tool_list) => {
+                    if tool_list
+                        .tools
+                        .iter()
+                        .any(|tool| tool.name.as_ref() == tool_name)
+                    {
+                        return Ok(Some(server.config.clone()));
+                    }
+                }
+                Err(e) => {
+                    // Propagate errors from the client call, as a failing server
+                    // could be the one that holds the tool.
+                    return Err(e.into());
+                }
+            }
+        }
+
+        // If the loop completes, no server had the tool.
+        Ok(None)
+    }
+
+    /// Calls a specific tool on a specific server with the given arguments.
+    pub async fn call_tool(
+        &self,
+        tool_name: &str,
+        arguments: Option<serde_json::Map<String, serde_json::Value>>,
+    ) -> Result<rmcp::model::CallToolResult> {
+        let Some(server_info) = self.find_server_by_tool(tool_name).await? else {
+            return Err(anyhow::anyhow!("No server found for tool '{}'", tool_name));
+        };
+
+        let servers = self.servers.read().await;
+        let server = servers
+            .get(&server_info.name)
+            .ok_or_else(|| anyhow::anyhow!("Server '{}' not found", server_info.name))?;
+
+        let result = server
+            .client
+            .call_tool(rmcp::model::CallToolRequestParam {
+                name: tool_name.to_string().into(),
+                arguments,
+            })
+            .await?;
+        Ok(result)
+    }
+}
+
+#[tauri::command]
+pub async fn get_mcp_server_config(
+    app_handle: AppHandle,
+    name: String,
+) -> Result<Option<McpServerConfig>, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    Ok(mcp_manager.get_server_config(&name).await)
+}
+
+#[tauri::command]
+pub async fn list_mcp_tools(
+    app_handle: AppHandle,
+    server_name: String,
+) -> Result<Vec<rmcp::model::Tool>, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    mcp_manager
+        .list_tools(&server_name)
+        .await
+        .map_err(|e| format!("Failed to list tools for server '{}': {}", server_name, e))
+}
+
+#[tauri::command]
+pub async fn add_mcp_server(
+    app_handle: AppHandle,
+    name: String,
+    command: String,
+    args: Vec<String>,
+    envs: Option<HashMap<String, String>>,
+) -> Result<(), String> {
+    let mut config = McpServerConfig::new(name, command, args);
+
+    if let Some(envs) = envs {
+        config = config.with_envs(envs);
+    }
+
+    let mcp_manager = app_handle.state::<McpManager>();
+    mcp_manager
+        .add_server(config)
+        .await
+        .map_err(|e| format!("Failed to add MCP server: {}", e))
+}
+
+#[tauri::command]
+pub async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<(), String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    mcp_manager
+        .remove_server(&name)
+        .await
+        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))
+}
+
+#[tauri::command]
+pub async fn list_mcp_servers(app_handle: AppHandle) -> Result<Vec<String>, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    Ok(mcp_manager.list_servers().await)
+}
+
+#[tauri::command]
+pub async fn is_mcp_server_running(app_handle: AppHandle, name: String) -> Result<bool, String> {
+    let mcp_manager = app_handle.state::<McpManager>();
+    Ok(mcp_manager.is_server_running(&name).await)
+}
+
+#[cfg(test)]
+mod tests {
+
+    use super::*;
+    use anyhow::Result;
+    use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
+
+    #[tokio::test]
+    async fn test_mcp_client_manager() -> Result<()> {
+        // Initialize logging
+        tracing_subscriber::registry()
+            .with(
+                tracing_subscriber::EnvFilter::try_from_default_env()
+                    .unwrap_or_else(|_| format!("info,{}=debug", env!("CARGO_CRATE_NAME")).into()),
+            )
+            .with(tracing_subscriber::fmt::layer())
+            .init();
+
+        println!("🚀 Starting MCP client manager test");
+
+        let manager = McpManager::new();
+
+        // Create filesystem server config
+        let config = McpServerConfig::new(
+            "filesystem",
+            "npx",
+            vec!["-y", "@modelcontextprotocol/server-filesystem", "."],
+        );
+
+        // Add server
+        println!("📦 Adding filesystem server...");
+        manager.add_server(config).await?;
+
+        // Verify server is running
+        assert!(manager.is_server_running("filesystem").await);
+        println!("✅ Filesystem server is running");
+
+        // Test the server through the manager's public API
+        println!("🔍 Testing filesystem server via manager...");
+
+        // List tools
+        let tools = manager.list_tools("filesystem").await?;
+        println!("🔧 Available tools count: {}", tools.len());
+        assert!(!tools.is_empty());
+
+        let json_str = r#"{ "path": "." }"#;
+        let args: serde_json::Map<String, serde_json::Value> = serde_json::from_str(json_str)?;
+
+        // Test list_allowed_directories
+        let allowed_dirs_result = manager.call_tool("list_directory", Some(args)).await?;
+        println!("📊 Allowed directories: {:?}", allowed_dirs_result);
+
+        // List all servers
+        let servers = manager.list_servers().await;
+        println!("📋 Active servers: {:?}", servers);
+        assert_eq!(servers.len(), 1);
+        assert!(servers.contains(&"filesystem".to_string()));
+
+        // Remove server
+        println!("🧹 Removing filesystem server...");
+        manager.remove_server("filesystem").await?;
+        println!("✅ Server removal completed");
+
+        // Verify server is removed
+        let is_running = manager.is_server_running("filesystem").await;
+        let remaining_servers = manager.list_servers().await;
+        println!("📋 Remaining servers: {:?}", remaining_servers);
+
+        assert!(!is_running);
+        assert!(remaining_servers.is_empty());
+        println!("✅ Filesystem server removed successfully");
+
+        fs::remove_file(manager.config_path)?;
+
+        println!("✅ MCP client manager test completed successfully!");
+        Ok(())
+    }
+}

@@ -1,5 +1,16 @@
-use crate::types::WindowProcessInfo;
 use screenshots::Screen;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WindowProcessInfo {
+    pub title: String,
+    pub process_name: String,
+    pub pid: u32,
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
 
 #[cfg(target_os = "windows")]
 mod windows {
@@ -1115,5 +1126,153 @@ mod tests {
         let server = detect_display_server();
         println!("Detected display server: {:?}", server);
         // Just verify it doesn't panic
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    pub fn test_get_gnome_windows_ext_info() {
+        // Get windows list using Windows extension
+
+        use std::process::Command;
+        let output = Command::new("gdbus")
+            .args([
+                "call",
+                "--session",
+                "--dest",
+                "org.gnome.Shell",
+                "--object-path",
+                "/org/gnome/Shell/Extensions/Windows",
+                "--method",
+                "org.gnome.Shell.Extensions.Windows.List",
+            ])
+            .output()
+            .unwrap();
+
+        let output_str = String::from_utf8(output.stdout).ok().unwrap();
+
+        // Find the start and end of the JSON array within the gdbus output.
+        let json_start = match output_str.find('[') {
+            Some(start) => start,
+            None => {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: Could not find start of JSON array '[' in gdbus output.");
+                return;
+            }
+        };
+        let json_end = match output_str.rfind(']') {
+            Some(end) => end + 1, // Include the closing bracket
+            None => {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: Could not find end of JSON array ']' in gdbus output.");
+                return;
+            }
+        };
+
+        // Extract the raw JSON substring.
+        let raw_json_slice = &output_str[json_start..json_end];
+
+        // Unescape characters for valid JSON. gdbus escapes quotes and backslashes.
+        let json_str = raw_json_slice.replace("\\\"", "\"").replace("\\\\", "\\");
+
+        // Parse JSON array
+        let windows: Vec<serde_json::Value> = match serde_json::from_str(&json_str) {
+            Ok(w) => w,
+            Err(_e) => {
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: Failed to parse JSON: {}", _e);
+                #[cfg(debug_assertions)]
+                eprintln!("Debug: JSON string was: {}", json_str);
+                return;
+            }
+        };
+
+        // Find the focused window
+        for window in &windows {
+            // Get the window ID for detailed info
+            let window_id = window.get("id").and_then(|v| v.as_u64()).unwrap();
+
+            // Get detailed window information using the Details method
+            let details_output = Command::new("gdbus")
+                .args([
+                    "call",
+                    "--session",
+                    "--dest",
+                    "org.gnome.Shell",
+                    "--object-path",
+                    "/org/gnome/Shell/Extensions/Windows",
+                    "--method",
+                    "org.gnome.Shell.Extensions.Windows.Details",
+                    &window_id.to_string(),
+                ])
+                .output()
+                .ok()
+                .unwrap();
+
+            let details_str = String::from_utf8(details_output.stdout).ok().unwrap();
+
+            // Parse the gdbus response format: ('JSON',)
+            let json_start = details_str.find('{').unwrap();
+            let json_end = details_str.rfind('}').unwrap() + 1;
+            let details_json_str = &details_str[json_start..json_end];
+
+            // Parse detailed window info
+            let detailed_window: serde_json::Value = match serde_json::from_str(details_json_str) {
+                Ok(w) => w,
+                Err(_e) => {
+                    #[cfg(debug_assertions)]
+                    eprintln!("Debug: Failed to parse detailed window JSON: {}", _e);
+                    #[cfg(debug_assertions)]
+                    eprintln!("Debug: JSON string was: {}", details_json_str);
+                    // Fall back to basic window info if detailed parsing fails
+                    window.clone()
+                }
+            };
+
+            let title = detailed_window
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Unknown")
+                .to_string();
+
+            let process_name = detailed_window
+                .get("wm_class")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Unknown")
+                .to_string();
+
+            let pid = detailed_window
+                .get("pid")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0) as u32;
+
+            let x = detailed_window
+                .get("x")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let y = detailed_window
+                .get("y")
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0) as i32;
+            let width = detailed_window
+                .get("width")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1920) as u32;
+            let height = detailed_window
+                .get("height")
+                .and_then(|v| v.as_u64())
+                .unwrap_or(1080) as u32;
+
+            let window_process_info = WindowProcessInfo {
+                title,
+                process_name,
+                pid,
+                x,
+                y,
+                width,
+                height,
+            };
+
+            println!("Window Process Info: {:?}", window_process_info);
+        }
     }
 }

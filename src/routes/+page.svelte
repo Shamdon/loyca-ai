@@ -6,13 +6,14 @@
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import ResultDisplay from "$lib/components/ResultDisplay.svelte";
     import BanditStatsPanel from "$lib/components/BanditStatsPanel.svelte";
-    // import { zeroShotClassifier } from "$lib/services/zeroShotClassification";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
     import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
     import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
     import { X } from "lucide-svelte";
+    import McpManagement from "$lib/components/McpManagement.svelte";
+    import { X, Server, Settings, TestTube, TrendingUp } from "lucide-svelte";
 
     let screenshot = $state<Screenshot | null>(null);
     let error = $state<string>("");
@@ -61,10 +62,6 @@
         } catch (error) {
             console.error("Failed to create avatar window:", error);
         }
-
-        // await Promise.all([
-        //     zeroShotClassifier.initWorker(),
-        // ]);
     });
 </script>
 
@@ -101,6 +98,7 @@
                             : ""}
                         onclick={() => (activeSection = "configuration")}
                     >
+                        <Settings class="w-4 h-4 mr-2" />
                         Configuration
                     </Button>
                 </li>
@@ -114,6 +112,8 @@
                         onclick={() => (activeSection = "window-info")}
                     >
                         Window Info
+                        <TestTube class="w-4 h-4 mr-2" />
+                        Testing
                     </Button>
                 </li>
                 <li>
@@ -124,7 +124,20 @@
                             : ""}
                         onclick={() => (activeSection = "bandit")}
                     >
+                        <TrendingUp class="w-4 h-4 mr-2" />
                         Bandit Stats
+                    </Button>
+                </li>
+                <li>
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "mcp"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
+                        onclick={() => (activeSection = "mcp")}
+                    >
+                        <Server class="w-4 h-4 mr-2" />
+                        MCP Servers
                     </Button>
                 </li>
             </ul>
@@ -196,6 +209,10 @@
             {:else if activeSection === "bandit"}
                 <div class="max-w-6xl mx-auto space-y-8">
                     <BanditStatsPanel />
+                </div>
+            {:else if activeSection === "mcp"}
+                <div class="max-w-6xl mx-auto space-y-8">
+                    <McpManagement />
                 </div>
             {/if}
         </div>

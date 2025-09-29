@@ -32,7 +32,7 @@ async fn start_automatic_intention_analysis(
 
             match user_intention::analyze_current_user_intention(
                 &app_handle_clone,
-                Some(interval_minutes as i32),
+                Some((interval_minutes * 2) as i32), // double the interval for analysis
             )
             .await
             {
@@ -228,7 +228,7 @@ pub async fn get_background_tasks_status() -> Result<serde_json::Value, String> 
 
     let config = sql::get_config().map_err(|e| format!("Failed to get config: {}", e))?;
     let enabled = config.enable_background_tasks == "true";
-    let screenshot_delay = parse_delay(&config.screenshot_delay, 5);
+    let screenshot_delay = parse_delay(&config.screenshot_delay, 10);
     let intention_delay = parse_delay(&config.user_intention_delay, 15) * 60;
 
     Ok(serde_json::json!({
