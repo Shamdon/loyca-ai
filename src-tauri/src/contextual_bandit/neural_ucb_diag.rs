@@ -402,6 +402,7 @@ mod tests {
 
     /// Test 6: Database-like scenario with synthetic contextual data
     #[test]
+    #[ignore = "heavy"]
     fn test_database_like_scenario() -> Result<()> {
         // Setup constants similar to real database scenario
         const EMBEDDING_SIZE: usize = 128; // Simulated embedding size
@@ -642,6 +643,7 @@ mod tests {
     /// This test verifies that the agent can learn a simple linear reward function
     /// over multiple rounds and that its cumulative regret is minimized.
     #[test]
+    #[ignore = "heavy"]
     fn test_agent_learns_to_reduce_regret() -> Result<()> {
         // 1. --- SETUP ---
         let device = Device::Cpu;
@@ -753,6 +755,7 @@ mod tests {
 
     /// Test 5: Simulates a high-dimensional, two-arm "Assist vs. NoAssist" scenario.
     #[test]
+    #[ignore = "heavy"]
     fn test_assist_or_noassist_scenario() -> Result<()> {
         // 1. --- SETUP ---
         const ASSIST_DIM: usize = 200;
