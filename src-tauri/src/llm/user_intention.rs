@@ -20,7 +20,6 @@ fn get_few_shot_messages() -> Vec<Message> {
 
     // Example 1: Development workflow - Flowing state
     let example1_prompt = r#"<analysis_request>
-<transitions>3</transitions>
 <applications>
 <application>
   <name>loyca-ai - main.rs</name>
@@ -61,7 +60,6 @@ fn get_few_shot_messages() -> Vec<Message> {
 
     // Example 2: Mixed work/entertainment - Work takes priority due to focus time
     let example2_prompt = r#"<analysis_request>
-<transitions>4</transitions>
 <applications>
 <application>
   <name>React Component Optimization - Stack Overflow</name>
@@ -110,7 +108,6 @@ fn get_few_shot_messages() -> Vec<Message> {
 
     // Example 3: Learning vs Entertainment boundary - Learning takes priority
     let example3_prompt = r#"<analysis_request>
-<transitions>3</transitions>
 <applications>
 <application>
   <name>Python Tutorial - Real Python</name>
@@ -161,14 +158,6 @@ async fn extract_user_intention_at_time(
     // Calculate time window
     let start_time = target_time - chrono::Duration::minutes(time_window_minutes as i64);
     let end_time = target_time + chrono::Duration::minutes(5); // Small buffer for current activity
-
-    // Get app transitions in the time window
-    let transitions = sql::queries::get_transitions_in_time_window(start_time, end_time)?;
-    let transitions_str = if transitions.is_empty() {
-        "".to_string()
-    } else {
-        format!("\n<transitions>{}</transitions>\n", transitions.len())
-    };
 
     // Build context from transitions and associated window info
     let mut context_parts = Vec::new();
@@ -276,8 +265,7 @@ async fn extract_user_intention_at_time(
     // Create the prompt
     let user_prompt =
         format!(
-        "<analysis_request>{}<applications>\n{}</applications>\n\n</analysis_request>\n\nRemember, you MUST use XML tags <intention>, <state>, and <keywords> in your response.",
-        transitions_str,
+        "<analysis_request><applications>\n{}</applications>\n\n</analysis_request>\n\nRemember, you MUST use XML tags <intention>, <state>, and <keywords> in your response.",
         context_parts.join(""),
     );
 

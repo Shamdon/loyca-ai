@@ -46,12 +46,6 @@ pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataErr
                     rusqlite::params![time_delta, pid],
                 )?;
 
-                #[cfg(debug_assertions)]
-                println!(
-                    "From {} ({}) -> To {} ({})",
-                    prev_pid, prev_app.title, pid, title
-                );
-
                 if prev_app.title != title {
                     conn.execute(
                         "
@@ -61,7 +55,10 @@ pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataErr
                     )?;
 
                     #[cfg(debug_assertions)]
-                    println!("Debug: Transition from {} to {}", prev_app.pid, pid);
+                    println!(
+                        "Debug: From {} ({}) -> To {} ({})",
+                        prev_pid, prev_app.title, pid, title
+                    );
                 }
             } else {
                 // transition to new app
@@ -516,10 +513,11 @@ pub fn get_windows_focus_by_title(
         "WITH transition_sums AS (
             SELECT
                 at.from_pid AS app_pid,
+                at.from_title AS window_title,
                 SUM(COALESCE(at.duration_since_last, 0)) AS focus_time
             FROM app_transitions at
             WHERE at.created_at BETWEEN ?1 AND ?2
-            GROUP BY at.from_pid
+            GROUP BY at.from_pid, at.from_title
         ),
         latest_metadata AS (
             SELECT *
@@ -543,16 +541,15 @@ pub fn get_windows_focus_by_title(
         SELECT
             lm.title,
             a.process_name,
-            SUM(ts.focus_time) AS total_focus_time,
+            ts.focus_time AS total_focus_time,
             lm.llm_description,
             lm.llm_keywords,
             lm.llm_category,
             lm.created_at AS last_seen
         FROM latest_metadata lm
         JOIN apps a ON lm.app_pid = a.pid
-        JOIN transition_sums ts ON lm.app_pid = ts.app_pid
-        GROUP BY lm.title, a.process_name
-        HAVING total_focus_time > 15
+        JOIN transition_sums ts ON lm.app_pid = ts.app_pid AND lm.title = ts.window_title
+        WHERE ts.focus_time > 15
         ORDER BY last_seen",
     )?;
 

@@ -348,7 +348,7 @@ pub fn train_bandit_agent(
 
         #[cfg(debug_assertions)]
         println!(
-            "Trained bandit agent with reward: {} for arm: {}",
+            "Trained bandit agent with reward: {:.2} for arm: {}",
             reward, chosen_arm
         );
 

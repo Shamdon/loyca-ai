@@ -107,9 +107,6 @@ pub async fn take_screenshot(
                         return Ok(updated_window_info);
                     }
                     Err(e) => {
-                        #[cfg(debug_assertions)]
-                        println!("{}", e);
-
                         return Err(format!("Failed to analyze image: {}", e));
                     }
                 }

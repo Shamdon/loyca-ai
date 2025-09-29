@@ -32,7 +32,7 @@ async fn start_automatic_intention_analysis(
 
             match user_intention::analyze_current_user_intention(
                 &app_handle_clone,
-                Some(interval_minutes as i32),
+                Some(interval_minutes * 2 as i32), // double the interval for analysis
             )
             .await
             {
