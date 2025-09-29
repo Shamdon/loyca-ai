@@ -203,6 +203,30 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
     Ok(())
 }
 
+/// Delete all rows created before time seconds
+pub fn delete_app_transitions() -> Result<(), DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    // delete all rows from app_transitions table
+    conn.execute("DELETE FROM app_transitions", ())?;
+
+    conn.execute(
+        "UPDATE apps
+         SET
+            focus_time = 0,
+            updated_at = datetime('now'),
+            is_focused = FALSE
+         WHERE is_focused = TRUE",
+        rusqlite::params![],
+    )?;
+
+    Ok(())
+}
+
 /// Get WindowInfoData from a given window ID
 pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData>, DataError> {
     let conn_mutex = DB

@@ -175,7 +175,7 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     }
 
     if key == "enable_background_tasks" && value == "true" {
-        sql::queries::delete_windows_info_older_than(60).ok(); // one minute
+        sql::queries::delete_app_transitions().ok(); // clear all transitions
     }
 
     app_handle
@@ -193,7 +193,7 @@ pub fn run() {
                 eprintln!("Failed to initialize database: {}", e);
                 std::process::exit(1);
             }
-            sql::queries::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
+            sql::queries::delete_windows_info_older_than(3600 * 24).ok(); // Clear all info older than 1 day
 
             // Initialize bandit agent
             if let Err(e) = contextual_bandit::manager::initialize_bandit_agent() {
