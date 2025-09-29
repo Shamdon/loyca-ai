@@ -4,12 +4,153 @@ use crate::constants::{EMBEDDING_SIZE, JACCARD_SIMILARITY_THRESHOLD};
 use crate::embedding::create_embedding_internal;
 use crate::helpers;
 use crate::llm::system_prompts::USER_INTENTION_SYSTEM_PROMPT;
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Utc};
 use tauri::AppHandle;
 
 use crate::llm::client::LLMClient;
 use crate::llm::model::Message;
 use crate::sql::{self, model::UserIntentionHistory};
+
+/// Returns few-shot example messages for user intention analysis
+fn get_few_shot_messages() -> Vec<Message> {
+    let mut messages = Vec::new();
+
+    // System message
+    messages.push(Message::system(USER_INTENTION_SYSTEM_PROMPT));
+
+    // Example 1: Development workflow - Flowing state
+    let example1_prompt = r#"<analysis_request>
+<transitions>3</transitions>
+<applications>
+<application>
+  <name>loyca-ai - main.rs</name>
+  <time>245 seconds</time>
+  <priority>high</priority>
+  <description>A Rust file open in VS Code showing the main function implementation for a Tauri application. The code includes window management setup, database initialization, and background task configuration. Multiple function definitions are visible with proper error handling and async/await patterns.</description>
+  <category>code editor</category>
+</application>
+
+<application>
+  <name>Terminal</name>
+  <time>45 seconds</time>
+  <priority>medium</priority>
+  <description>A terminal window showing successful compilation output from `cargo build`. The build completed without errors and shows timing information for various crate dependencies. The prompt indicates the user is in a Rust project directory.</description>
+  <category>terminal</category>
+</application>
+
+<application>
+  <name>Rust Documentation - std::collections::HashMap</name>
+  <time>32 seconds</time>
+  <priority>low</priority>
+  <description>Official Rust documentation page for HashMap showing method signatures, examples, and implementation details. The page displays comprehensive API documentation with code examples and usage patterns for the HashMap data structure.</description>
+  <category>research/browsing</category>
+</application>
+
+</applications>
+
+</analysis_request>"#;
+
+    messages.push(Message::user(example1_prompt.to_string(), None));
+
+    messages.push(Message::assistant(
+        r#"<intention>User is actively developing a Rust application, implementing core functionality with proper testing and documentation research</intention>
+<state>flowing</state>
+<keywords>Rust development, Tauri application, HashMap, code implementation, terminal, compilation, API documentation</keywords>"#.to_string(),
+        None,
+    ));
+
+    // Example 2: Mixed work/entertainment - Work takes priority due to focus time
+    let example2_prompt = r#"<analysis_request>
+<transitions>4</transitions>
+<applications>
+<application>
+  <name>React Component Optimization - Stack Overflow</name>
+  <time>180 seconds</time>
+  <priority>high</priority>
+  <description>A Stack Overflow page showing a question about React component re-rendering optimization. The page displays code snippets with useCallback and useMemo hooks, along with detailed answers explaining performance implications. Multiple code examples and community discussions are visible.</description>
+  <category>research/browsing</category>
+</application>
+
+<application>
+  <name>YouTube - Lo-fi Hip Hop Radio</name>
+  <time>95 seconds</time>
+  <priority>medium</priority>
+  <description>YouTube is playing a lo-fi hip hop music stream. The video shows an animated character studying with books, and the interface indicates it's a 24/7 live stream designed for background music while working or studying.</description>
+  <category>video streaming</category>
+</application>
+
+<application>
+  <name>Twitter - Timeline</name>
+  <time>25 seconds</time>
+  <priority>low</priority>
+  <description>A brief check of Twitter timeline showing technology-related tweets, including posts about React updates, developer tools, and programming discussions. The user appears to have quickly scrolled through without deep engagement.</description>
+  <category>social media</category>
+</application>
+
+<application>
+  <name>VS Code - components/UserProfile.jsx</name>
+  <time>65 seconds</time>
+  <priority>medium</priority>
+  <description>A React component file is open showing a UserProfile component with performance issues. The code includes multiple useEffect hooks and state updates that could be optimized. Comments indicate the developer is working on implementing the solutions found in their research.</description>
+  <category>code editor</category>
+</application>
+
+</applications>
+
+</analysis_request>"#;
+
+    messages.push(Message::user(example2_prompt.to_string(), None));
+
+    messages.push(Message::assistant(
+        r#"<intention>User is working on React performance optimization, researching solutions while maintaining focus with background music and brief social media checks</intention>
+<state>focused</state>
+<keywords>React optimization, Stack Overflow, performance, useCallback, useMemo, development, background music, research</keywords>"#.to_string(),
+        None,
+    ));
+
+    // Example 3: Learning vs Entertainment boundary - Learning takes priority
+    let example3_prompt = r#"<analysis_request>
+<transitions>3</transitions>
+<applications>
+<application>
+  <name>Python Tutorial - Real Python</name>
+  <time>220 seconds</time>
+  <priority>high</priority>
+  <description>A comprehensive Python tutorial page about async/await programming. The content includes detailed explanations, code examples, and practical use cases. The user appears to be actively reading through the material with the page scrolled to a section about asyncio event loops.</description>
+  <category>research/browsing</category>
+</application>
+
+<application>
+  <name>Reddit - r/Python</name>
+  <time>85 seconds</time>
+  <priority>medium</priority>
+  <description>Reddit's Python community page showing posts about Python libraries, coding challenges, and programming discussions. The user is viewing threads related to async programming and performance optimization, which aligns with their current learning topic.</description>
+  <category>social media</category>
+</application>
+
+<application>
+  <name>Discord - Programming Community</name>
+  <time>45 seconds</time>
+  <priority>low</priority>
+  <description>A Discord server for programming discussions where users share code snippets and ask questions. The visible conversation is about Python asyncio troubleshooting, with community members providing helpful suggestions and code reviews.</description>
+  <category>chat/messaging</category>
+</application>
+
+</applications>
+
+</analysis_request>"#;
+
+    messages.push(Message::user(example3_prompt.to_string(), None));
+
+    messages.push(Message::assistant(
+        r#"<intention>User is learning Python async programming through multiple educational sources and engaging with programming communities for deeper understanding</intention>
+<state>learning</state>
+<keywords>Python, async programming, asyncio, tutorial, learning, programming community, Reddit, Discord, education</keywords>"#.to_string(),
+        None,
+    ));
+
+    messages
+}
 
 /// Extracts user intention and state from app transitions at a specific time
 async fn extract_user_intention_at_time(
@@ -143,13 +284,10 @@ async fn extract_user_intention_at_time(
     #[cfg(debug_assertions)]
     println!("User intention prompt:\n{}", user_prompt);
 
-    // Prepare messages for LLM
-    let mut messages = Vec::new();
+    // Prepare messages for LLM with few-shot examples
+    let mut messages = get_few_shot_messages();
 
-    // System message
-    messages.push(Message::system(USER_INTENTION_SYSTEM_PROMPT));
-
-    // User message
+    // Add the actual user prompt
     messages.push(Message::user(user_prompt, None));
 
     // Get LLM response using the same pattern as image_analysis

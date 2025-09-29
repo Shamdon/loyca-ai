@@ -10,7 +10,7 @@ use rusqlite::{params, Connection};
 use zerocopy::IntoBytes;
 
 /// Add a new app record to the database
-pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
+pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataError> {
     if pid == 0 {
         return Err(DataError::InvalidPid(0));
     }
@@ -45,14 +45,31 @@ pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
                      WHERE pid = ?2",
                     rusqlite::params![time_delta, pid],
                 )?;
+
+                #[cfg(debug_assertions)]
+                println!(
+                    "From {} ({}) -> To {} ({})",
+                    prev_pid, prev_app.title, pid, title
+                );
+
+                if prev_app.title != title {
+                    conn.execute(
+                        "
+                        INSERT INTO app_transitions (from_pid, from_title, to_pid, to_title, duration_since_last)
+                        VALUES (?1, ?2, ?3, ?4, ?5)",
+                        rusqlite::params![prev_app.pid, prev_app.title, pid, title, time_delta],
+                    )?;
+
+                    #[cfg(debug_assertions)]
+                    println!("Debug: Transition from {} to {}", prev_app.pid, pid);
+                }
             } else {
                 // transition to new app
-
                 conn.execute(
                     "
-                    INSERT INTO app_transitions (from_pid, to_pid, duration_since_last)
-                    VALUES (?1, ?2, ?3)",
-                    rusqlite::params![prev_app.pid, pid, time_delta + &prev_app.focus_time],
+                    INSERT INTO app_transitions (from_pid, from_title, to_pid, to_title, duration_since_last)
+                    VALUES (?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![prev_app.pid, prev_app.title, pid, title, time_delta + &prev_app.focus_time],
                 )?;
 
                 conn.execute(
@@ -266,15 +283,18 @@ pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, D
     };
     let mut stmt = conn.prepare(
         "SELECT
-            pid,
-            process_name,
-            focus_time,
-            cumulative_focus_time,
-            llm_summary,
-            created_at,
-            updated_at
+           	pid,
+           	process_name,
+           	focus_time,
+           	cumulative_focus_time,
+           	llm_summary,
+           	a.created_at,
+           	a.updated_at,
+           	wi.title
          FROM apps a
+         JOIN windows_info wi ON wi.app_pid = a.pid
          WHERE is_focused = TRUE
+         ORDER BY wi.created_at DESC
          LIMIT 1",
     )?;
 
@@ -291,6 +311,7 @@ pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, D
             llm_summary: row.get(4)?,
             created_at,
             updated_at,
+            title: row.get(7)?,
         })
     })?;
 
@@ -308,7 +329,9 @@ pub fn get_transitions_in_time_window(
     let mut stmt = conn.prepare(
         "SELECT
             from_pid,
+            from_title,
             to_pid,
+            to_title,
             duration_since_last,
             created_at
          FROM app_transitions
@@ -320,12 +343,14 @@ pub fn get_transitions_in_time_window(
     let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
 
     let transitions_iter = stmt.query_map([start_str, end_str], |row| {
-        let created_at_str: String = row.get(3)?;
+        let created_at_str: String = row.get(5)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         Ok(AppTransitionData {
             from_pid: row.get(0)?,
-            to_pid: row.get(1)?,
-            duration_since_last: row.get(2)?,
+            from_title: row.get(1)?,
+            to_pid: row.get(2)?,
+            to_title: row.get(3)?,
+            duration_since_last: row.get(4)?,
             created_at,
         })
     })?;

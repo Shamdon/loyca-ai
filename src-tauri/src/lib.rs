@@ -17,7 +17,11 @@ async fn add_app_info() -> Result<String, String> {
     let window_info = window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))?;
 
-    match sql::queries::add_app(window_info.pid, &window_info.process_name) {
+    match sql::queries::add_app(
+        window_info.pid,
+        &window_info.process_name,
+        &window_info.title,
+    ) {
         Ok(id) => {
             #[cfg(debug_assertions)]
             println!("Debug: Added app info for pid {}", window_info.pid);

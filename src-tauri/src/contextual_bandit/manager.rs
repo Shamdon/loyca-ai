@@ -143,6 +143,7 @@ pub fn generate_bandit_context(
             created_at: Utc::now(),
             updated_at: Utc::now(),
             llm_summary: None,
+            title: "unknown".to_string(),
         });
 
     // Get transitions in last hour to calculate num_transitions

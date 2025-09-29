@@ -63,7 +63,11 @@ pub async fn take_screenshot(
     let data_url = helpers::image_to_url(raw_image)?;
 
     if let Some(window_info) = window_info_opt {
-        match sql::queries::add_app(window_info.pid, &window_info.process_name) {
+        match sql::queries::add_app(
+            window_info.pid,
+            &window_info.process_name,
+            &window_info.title,
+        ) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
                     title: window_info.title.clone(),

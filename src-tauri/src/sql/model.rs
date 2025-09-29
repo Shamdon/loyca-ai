@@ -12,6 +12,7 @@ pub struct AppData {
     pub updated_at: chrono::DateTime<chrono::Utc>,
     #[serde(default)]
     pub llm_summary: Option<String>,
+    pub title: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -32,7 +33,9 @@ pub struct WindowInfoData {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct AppTransitionData {
     pub from_pid: u32,
+    pub from_title: String,
     pub to_pid: u32,
+    pub to_title: String,
     pub duration_since_last: u32,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
