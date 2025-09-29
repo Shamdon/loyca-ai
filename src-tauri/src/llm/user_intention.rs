@@ -23,33 +23,41 @@ async fn extract_user_intention_at_time(
 
     // Get app transitions in the time window
     let transitions = sql::queries::get_transitions_in_time_window(start_time, end_time)?;
-
-    if transitions.is_empty() {
-        return Err("No transitions found in the specified time window".to_string());
-    }
+    let transitions_str = if transitions.is_empty() {
+        "".to_string()
+    } else {
+        format!("\n<transitions>{}</transitions>\n", transitions.len())
+    };
 
     // Build context from transitions and associated window info
     let mut context_parts = Vec::new();
     let mut all_keywords_set = HashSet::new();
 
-    for transition in &transitions {
-        // Get window info for both from_pid and to_pid around the transition time
-        let from_info =
-            sql::queries::get_window_info_near_time(transition.from_pid, transition.created_at, 5);
+    match sql::queries::get_windows_focus_by_title(start_time, end_time) {
+        Ok(window_focus_info) => {
+            let total_focus_time = window_focus_info
+                .iter()
+                .fold(0, |acc, info| acc + info.total_focus_time);
+            for window_info in &window_focus_info {
+                let percentage =
+                    (window_info.total_focus_time as f64 / total_focus_time as f64) * 100.0;
 
-        match from_info {
-            Ok(window_info) => {
-                // substract transition.duration_since_last (integer) to created_at time
-                let initial_time = window_info.created_at
-                    - Duration::seconds(transition.duration_since_last as i64);
-
+                let priority = |x: f64| {
+                    if x > 50.0 {
+                        "high"
+                    } else if x > 25.0 {
+                        "medium"
+                    } else {
+                        "low"
+                    }
+                };
                 let transition_context = format!(
-                    "<application>\n  <time>{}</time>\n  <name>{}</name>\n  <focus_time>{}</focus_time>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n\n",
-                    initial_time.format("%H:%M:%S"),
+                        "<application>\n  <name>{}</name>\n  <time>{} seconds</time>\n  <priority>{}</priority>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n\n",
                     &window_info.title,
-                    transition.duration_since_last,
+                    &window_info.total_focus_time,
+                    priority(percentage),
                     &window_info.llm_description,
-                    &window_info.llm_category
+                    &window_info.llm_category,
                 );
 
                 context_parts.push(transition_context);
@@ -62,10 +70,8 @@ async fn extract_user_intention_at_time(
                         .map(|s| s.trim().to_string()),
                 );
             }
-            Err(_) => {
-                continue;
-            }
         }
+        Err(_) => {}
     }
 
     // Add current app only if focus time is >=10 seconds
@@ -73,11 +79,8 @@ async fn extract_user_intention_at_time(
         if app.focus_time >= 10 {
             let window_info = sql::queries::get_window_info_near_time(app.pid, app.updated_at, 5)?;
 
-            let initial_time = app.updated_at - Duration::seconds(app.focus_time);
-
             let transition_context = format!(
-                "  <application>\n   <time>{}</time>\n   <title>{}</title>\n   <focus_time>{} seconds</focus_time>\n   <description>{}</description>\n   <category>{}</category>\n  </application>\n\n",
-                initial_time.format("%H:%M:%S"),
+                "<current_application>\n  <name>{}</name>\n  <time>{} seconds</time>\n  <description>{}</description>\n  <category>{}</category>\n</current_application>\n\n",
                 &window_info.title,
                 app.focus_time,
                 &window_info.llm_description,
@@ -100,19 +103,11 @@ async fn extract_user_intention_at_time(
         return Err("No screenshot analysis available for the specified time range".to_string());
     }
 
-    let last_intentions = sql::queries::get_recent_user_intentions(2).unwrap();
+    let last_intentions = sql::queries::get_recent_user_intentions(2, 60).unwrap();
 
-    let mut additional_context = String::new();
     let mut last_keywords_set = HashSet::new();
     if !last_intentions.is_empty() {
-        additional_context.push_str("\n<recent_context>\n");
         for intention in &last_intentions {
-            additional_context.push_str(&format!(
-                "  <previous_intention time=\"{}\">\n    <intention>{}</intention>\n    <state>{}</state>\n  </previous_intention>\n",
-                intention.created_at.format("%H:%M:%S"),
-                intention.llm_user_intention,
-                intention.llm_user_state
-            ));
             last_keywords_set.extend(
                 intention
                     .llm_keywords
@@ -120,7 +115,6 @@ async fn extract_user_intention_at_time(
                     .map(|s| s.trim().to_string()),
             );
         }
-        additional_context.push_str("</recent_context>\n\n");
     }
 
     // Jaccard similarity calculation
@@ -141,12 +135,9 @@ async fn extract_user_intention_at_time(
     // Create the prompt
     let user_prompt =
         format!(
-        "<analysis_request>\n  <time_window>\n    <start>{}</start>\n    <end>{}</end>\n  </time_window>\n\n{}<applications>\n{}</applications>\n\n  <all_keywords>{}</all_keywords>\n</analysis_request>\n\nRemember, you MUST use XML tags <intention>, <state>, and <keywords> in your response.",
-        start_time.format("%H:%M:%S"),
-        end_time.format("%H:%M:%S"),
-        additional_context,
+        "<analysis_request>{}<applications>\n{}</applications>\n\n</analysis_request>\n\nRemember, you MUST use XML tags <intention>, <state>, and <keywords> in your response.",
+        transitions_str,
         context_parts.join(""),
-        all_keywords_set.into_iter().collect::<Vec<String>>().join(", ")
     );
 
     #[cfg(debug_assertions)]
@@ -164,7 +155,7 @@ async fn extract_user_intention_at_time(
     // Get LLM response using the same pattern as image_analysis
     let global_config = sql::get_config()?;
 
-    let llm_client = LLMClient::from_config(global_config, false, None);
+    let llm_client = LLMClient::from_config(global_config, false, None, 0.7);
 
     let (llm_response, _) = llm_client
         .complete_and_handle(&app_handle, messages)
@@ -259,6 +250,6 @@ pub async fn get_user_intentions_command(
     limit: Option<u32>,
 ) -> Result<Vec<UserIntentionHistory>, String> {
     let actual_limit = limit.unwrap_or(10);
-    sql::queries::get_recent_user_intentions(actual_limit)
+    sql::queries::get_recent_user_intentions(actual_limit, 24 * 60) // one day
         .map_err(|e| format!("Failed to fetch user intentions: {}", e))
 }

@@ -169,6 +169,11 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     {
         background_tasks::manage_background_tasks(app_handle.clone()).await?;
     }
+
+    if key == "enable_background_tasks" && value == "true" {
+        sql::queries::delete_windows_info_older_than(60).ok(); // one minute
+    }
+
     app_handle
         .emit("set-config-value", ())
         .map_err(|e| format!("Failed to emit set-config-value event: {}", e))?;

@@ -101,3 +101,14 @@ pub struct MessageData {
     pub content: String,
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct WindowFocusData {
+    pub title: String,
+    pub process_name: String,
+    pub total_focus_time: i64,
+    pub llm_description: String,
+    pub llm_keywords: String,
+    pub llm_category: String,
+    pub last_seen: chrono::DateTime<chrono::Utc>,
+}

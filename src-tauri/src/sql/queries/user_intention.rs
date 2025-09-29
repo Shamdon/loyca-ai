@@ -40,12 +40,15 @@ pub fn save_user_intention_history(
 }
 
 /// Gets recent user intention history
-pub fn get_recent_user_intentions(limit: u32) -> Result<Vec<UserIntentionHistory>, DataError> {
+pub fn get_recent_user_intentions(
+    limit: u32,
+    time_window_minutes: i64,
+) -> Result<Vec<UserIntentionHistory>, DataError> {
     let conn_mutex = DB.get().unwrap();
     let conn = conn_mutex.lock().unwrap();
 
     let now = chrono::Utc::now();
-    let hours_ago = now - chrono::Duration::hours(2);
+    let hours_ago = now - chrono::Duration::minutes(time_window_minutes);
 
     let mut stmt = conn.prepare(
         "SELECT

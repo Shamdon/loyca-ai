@@ -53,7 +53,12 @@ impl LLMClient {
     //     }
     // }
 
-    pub fn from_config(config: GlobalConfig, stream: bool, tools: Option<Vec<Tool>>) -> Self {
+    pub fn from_config(
+        config: GlobalConfig,
+        stream: bool,
+        tools: Option<Vec<Tool>>,
+        temperature: f32,
+    ) -> Self {
         let mut full_url = config.base_url;
         full_url.push_str("/v1/chat/completions");
 
@@ -71,7 +76,7 @@ impl LLMClient {
             model: config.model,
             api_key: config.api_key,
             base_url: full_url,
-            temperature: 0.0, // config.temperature,
+            temperature,
             tools: Some(merged_tools),
             cancellation_token,
         }

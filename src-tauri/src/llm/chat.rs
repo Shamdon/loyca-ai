@@ -71,7 +71,7 @@ pub async fn call_model(
         }
     };
 
-    let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true), mcp_tools);
+    let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true), mcp_tools, 0.0);
     match llm_client.complete_and_handle(&app_handle, messages).await {
         Ok((content, was_interrupted)) => {
             if !was_interrupted {

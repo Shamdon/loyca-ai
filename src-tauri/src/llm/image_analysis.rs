@@ -135,18 +135,18 @@ fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String>
 
     if let Ok(image_url) = helpers::image_path_to_url(code_editor_path.as_str()) {
         messages.push(Message::user(
-            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
+            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\".".to_string(),
             Some(image_url),
         ));
     };
 
     messages.push(Message::assistant(
 r#"<description>
-The user is actively developing a Rust-based desktop application called "loyca-ai" using the Tauri framework. They are currently working on database integration by implementing SQLite connection logic in the sql.rs file. The code shows they are setting up thread-safe database initialization using OnceCell and Mutex patterns, which suggests they are working on the backend architecture of their application. This appears to be focused development work where the user is building core infrastructure components, specifically handling database connectivity and ensuring thread safety in their Tauri application.
+A Rust file, `sql.rs`, is open in the "loyca-ai" Tauri project. The code implements a thread-safe, lazily-initialized singleton pattern for a SQLite database connection using the `once_cell` and `Mutex` crates. The `init` function retrieves the application's data directory via the Tauri API to create or open an `sqlite.db` file with `rusqlite`.
 </description>
-<keywords>Rust development, Tauri application, SQLite integration, database architecture, thread safety, backend development</keywords>
+<keywords>Rust, Tauri, SQLite, rusqlite, database connection, singleton pattern, thread safety, OnceCell, backend development</keywords>
 <category>code editor</category>"#,
-    None
+        None
     ));
 
     // Example 2: Reddit Browser
@@ -155,18 +155,18 @@ The user is actively developing a Rust-based desktop application called "loyca-a
 
     if let Ok(image_url) = helpers::image_path_to_url(reddit_path.as_str()) {
         messages.push(Message::user(
-            "This application whose process name is \"zen-browser\" has the following title: \"Reddit - Zen Browser\". Extract keywords.".to_string(),
+            "This application whose process name is \"app.zen_browser.zen\" has the following title: \"Reddit - The heart of the internet — Zen Browser\".".to_string(),
             Some(image_url),
         ));
     };
 
     messages.push(Message::assistant(
 r#"<description>
-The user is browsing Reddit and viewing a viral meme post featuring an image with the humorous caption "Somebody beat the game" suggesting something dramatic like a fire or explosion occurred at a fast-food restaurant. The user is browsing and reading various posts for entertainment or information. This represents casual social media consumption where the user is engaging with viral content and memes that often spread due to their unexpected and humorous nature.
+The user is browsing their Reddit feed. Two posts are visible: one from the subreddit r/PeterExplainsTheJoke titled "What game??", showing an image of a Chuck E. Cheese building with smoke coming from it and the caption "Somebody beat the game". Below it is a post from r/LocalLLaMA titled "Local reasoning model", asking for recommendations for non-Chinese AI reasoning models.
 </description>
-<keywords>Reddit, viral meme, fast-food, social media, entertainment browsing, viral content</keywords>
+<keywords>Reddit, social media, meme, r/PeterExplainsTheJoke, r/LocalLLaMA, AI models, LLM, reasoning model, browsing</keywords>
 <category>social media</category>"#,
-    None
+        None
     ));
 
     Ok(messages)
@@ -237,7 +237,7 @@ async fn analyze_image(
     );
 
     formated_prompt.push_str(
-        " Extract keywords. Don't forget to use <description>, <keywords>, and <category> tags separately.",
+        ". Describe only what you can see in this screenshot without making assumptions about user intentions or goals. Don't forget to use <description>, <keywords>, and <category> tags separately.",
     );
 
     // Add previous description context if available
@@ -253,7 +253,7 @@ async fn analyze_image(
         Some(window_info.screenshot_url.clone()),
     ));
 
-    let llm_client = LLMClient::from_config(global_config, false, None);
+    let llm_client = LLMClient::from_config(global_config, false, None, 0.7);
 
     let (llm_response, _) = llm_client
         .complete_and_handle(&app_handle, messages)

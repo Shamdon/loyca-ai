@@ -131,6 +131,8 @@ pub fn initialize_bandit_agent() -> Result<(), String> {
 pub fn generate_bandit_context(
     user_intention: &UserIntentionHistory,
 ) -> Result<BanditContext, String> {
+    let global_config = sql::get_config()?;
+
     // Get current app focus time and transitions
     let current_app =
         sql::queries::get_currently_focused_app(None).unwrap_or_else(|_| sql::model::AppData {
@@ -184,34 +186,36 @@ pub fn generate_bandit_context(
         .unwrap_or(0);
 
     // Calculate Jaccard similarity with previous keywords
-    let jaccard_similarity =
-        if let Ok(recent_intentions) = sql::queries::get_recent_user_intentions(1) {
-            if let Some(prev_intention) = recent_intentions.first() {
-                let current_keywords: std::collections::HashSet<String> = user_intention
-                    .llm_keywords
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect();
-                let prev_keywords: std::collections::HashSet<String> = prev_intention
-                    .llm_keywords
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect();
+    let jaccard_similarity = if let Ok(recent_intentions) = sql::queries::get_recent_user_intentions(
+        1,
+        global_config.user_intention_delay.parse().unwrap(),
+    ) {
+        if let Some(prev_intention) = recent_intentions.first() {
+            let current_keywords: std::collections::HashSet<String> = user_intention
+                .llm_keywords
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .collect();
+            let prev_keywords: std::collections::HashSet<String> = prev_intention
+                .llm_keywords
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .collect();
 
-                let intersection = current_keywords.intersection(&prev_keywords).count();
-                let union = current_keywords.union(&prev_keywords).count();
+            let intersection = current_keywords.intersection(&prev_keywords).count();
+            let union = current_keywords.union(&prev_keywords).count();
 
-                if union > 0 {
-                    intersection as f32 / union as f32
-                } else {
-                    0.0
-                }
+            if union > 0 {
+                intersection as f32 / union as f32
             } else {
                 0.0
             }
         } else {
             0.0
-        };
+        }
+    } else {
+        0.0
+    };
 
     // Extract keywords
     let user_keywords: Vec<String> = user_intention

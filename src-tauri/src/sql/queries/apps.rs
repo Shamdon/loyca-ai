@@ -1,7 +1,7 @@
 use crate::sql::{
     convert_date_str_to_utc,
     error::DataError,
-    model::{AppData, AppTransitionData, WindowInfoData},
+    model::{AppData, AppTransitionData, WindowFocusData, WindowInfoData},
     DB,
 };
 use chrono::{DateTime, TimeZone, Utc};
@@ -168,8 +168,6 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
 
     // Only proceed if there are IDs to delete
     if !deleted_window_ids.is_empty() {
-        println!("Deleting a total of {} ids", deleted_window_ids.len());
-
         let placeholders = vec!["?"; deleted_window_ids.len()].join(",");
         let sql = format!(
             "DELETE FROM windows_info_embeddings WHERE window_id IN ({})",
@@ -177,6 +175,16 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
         );
         conn.execute(&sql, rusqlite::params_from_iter(&deleted_window_ids))?;
     }
+
+    conn.execute(
+        "UPDATE apps
+         SET
+            focus_time = 0,
+            updated_at = datetime('now'),
+            is_focused = FALSE
+         WHERE is_focused = TRUE",
+        rusqlite::params![],
+    )?;
 
     Ok(())
 }
@@ -469,4 +477,82 @@ pub fn search_window_info(
     }
 
     Ok(window_info_data)
+}
+
+/// Get all windows info in a time window grouped by title with focus time calculated from transitions
+pub fn get_windows_focus_by_title(
+    start_time: DateTime<Utc>,
+    end_time: DateTime<Utc>,
+) -> Result<Vec<WindowFocusData>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "WITH transition_sums AS (
+            SELECT
+                at.from_pid AS app_pid,
+                SUM(COALESCE(at.duration_since_last, 0)) AS focus_time
+            FROM app_transitions at
+            WHERE at.created_at BETWEEN ?1 AND ?2
+            GROUP BY at.from_pid
+        ),
+        latest_metadata AS (
+            SELECT *
+            FROM (
+                SELECT
+                    wi.title,
+                    wi.app_pid,
+                    wi.llm_description,
+                    wi.llm_keywords,
+                    wi.llm_category,
+                    wi.created_at,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY wi.title, wi.app_pid
+                        ORDER BY wi.created_at DESC
+                    ) AS rn
+                FROM windows_info wi
+                WHERE wi.created_at BETWEEN ?1 AND ?2
+            )
+            WHERE rn = 1
+        )
+        SELECT
+            lm.title,
+            a.process_name,
+            SUM(ts.focus_time) AS total_focus_time,
+            lm.llm_description,
+            lm.llm_keywords,
+            lm.llm_category,
+            lm.created_at AS last_seen
+        FROM latest_metadata lm
+        JOIN apps a ON lm.app_pid = a.pid
+        JOIN transition_sums ts ON lm.app_pid = ts.app_pid
+        GROUP BY lm.title, a.process_name
+        HAVING total_focus_time > 15
+        ORDER BY last_seen",
+    )?;
+
+    let start_str = start_time.format("%Y-%m-%d %H:%M:%S").to_string();
+    let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let focus_data_iter = stmt.query_map([start_str, end_str], |row| {
+        let last_seen_str: String = row.get(6)?;
+        let last_seen = convert_date_str_to_utc(&last_seen_str)?;
+
+        Ok(WindowFocusData {
+            title: row.get(0)?,
+            process_name: row.get(1)?,
+            total_focus_time: row.get(2)?,
+            llm_description: row.get(3)?,
+            llm_keywords: row.get(4)?,
+            llm_category: row.get(5)?,
+            last_seen,
+        })
+    })?;
+
+    let mut focus_data = Vec::new();
+    for data in focus_data_iter {
+        focus_data.push(data?);
+    }
+
+    Ok(focus_data)
 }
