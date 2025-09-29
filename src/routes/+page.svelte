@@ -11,9 +11,15 @@
     import Button from "$lib/components/ui/button/button.svelte";
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
     import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
-    import { X } from "lucide-svelte";
     import McpManagement from "$lib/components/McpManagement.svelte";
-    import { X, Server, Settings, TestTube, TrendingUp } from "lucide-svelte";
+    import {
+        X,
+        Server,
+        Settings,
+        TestTube,
+        TrendingUp,
+        AppWindowIcon,
+    } from "lucide-svelte";
 
     let screenshot = $state<Screenshot | null>(null);
     let error = $state<string>("");
@@ -87,6 +93,8 @@
                             : ""}
                         onclick={() => (activeSection = "testing")}
                     >
+                        <TestTube class="w-4 h-4 mr-2" />
+
                         Testing
                     </Button>
                 </li>
@@ -111,9 +119,8 @@
                             : ""}
                         onclick={() => (activeSection = "window-info")}
                     >
+                        <AppWindowIcon class="w-4 h-4 mr-2" />
                         Window Info
-                        <TestTube class="w-4 h-4 mr-2" />
-                        Testing
                     </Button>
                 </li>
                 <li>

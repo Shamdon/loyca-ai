@@ -168,14 +168,14 @@ async fn get_global_config() -> Result<sql::model::GlobalConfig, String> {
 async fn get_window_info_by_pid(
     pid: u32,
     limit: u32,
-) -> Result<Vec<sql::sql_types::WindowInfoData>, String> {
-    sql::get_window_info_by_pid(pid, limit).map_err(|e| format!("Failed to get window info: {}", e))
+) -> Result<Vec<sql::model::WindowInfoData>, String> {
+    sql::queries::get_window_info_by_pid(pid, limit)
+        .map_err(|e| format!("Failed to get window info: {}", e))
 }
 
 #[tauri::command]
-async fn get_all_apps() -> Result<Vec<sql::sql_types::AppData>, String> {
-    // We'll create this function in sql.rs
-    sql::get_all_apps().map_err(|e| format!("Failed to get all apps: {}", e))
+async fn get_all_apps() -> Result<Vec<sql::model::AppData>, String> {
+    sql::queries::get_all_apps().map_err(|e| format!("Failed to get all apps: {}", e))
 }
 
 #[tauri::command]

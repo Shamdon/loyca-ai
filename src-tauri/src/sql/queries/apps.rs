@@ -290,6 +290,53 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
     Ok(window_info_data)
 }
 
+/// Get all apps
+pub fn get_all_apps() -> Result<Vec<AppData>, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "SELECT
+           	pid,
+           	process_name,
+           	focus_time,
+           	cumulative_focus_time,
+           	llm_summary,
+           	created_at,
+           	updated_at
+         FROM apps a
+         WHERE cumulative_focus_time > 0
+         ORDER BY created_at ASC",
+    )?;
+
+    let app_data_iter = stmt.query_map([], |row| {
+        let created_at_str: String = row.get(5)?;
+        let created_at = convert_date_str_to_utc(&created_at_str)?;
+        let updated_at_str: String = row.get(6)?;
+        let updated_at = convert_date_str_to_utc(&updated_at_str)?;
+        Ok(AppData {
+            pid: row.get(0)?,
+            process_name: row.get(1)?,
+            focus_time: row.get(2)?,
+            cumulative_focus_time: row.get(3)?,
+            llm_summary: row.get(4)?,
+            created_at,
+            updated_at,
+            title: "".to_string(),
+        })
+    })?;
+
+    let mut apps = Vec::new();
+    for app_data in app_data_iter {
+        apps.push(app_data?);
+    }
+
+    Ok(apps)
+}
+
 /// Get the currently focused app data.
 pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, DataError> {
     let conn = match conn {
