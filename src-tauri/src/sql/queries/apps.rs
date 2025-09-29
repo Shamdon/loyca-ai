@@ -1,7 +1,7 @@
 use crate::sql::{
     convert_date_str_to_utc,
     error::DataError,
-    model::{AppData, AppTransitionData, WindowInfoData},
+    model::{AppData, AppTransitionData, WindowFocusData, WindowInfoData},
     DB,
 };
 use chrono::{DateTime, TimeZone, Utc};
@@ -10,7 +10,7 @@ use rusqlite::{params, Connection};
 use zerocopy::IntoBytes;
 
 /// Add a new app record to the database
-pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
+pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataError> {
     if pid == 0 {
         return Err(DataError::InvalidPid(0));
     }
@@ -45,14 +45,28 @@ pub fn add_app(pid: u32, process_name: &str) -> Result<u32, DataError> {
                      WHERE pid = ?2",
                     rusqlite::params![time_delta, pid],
                 )?;
+
+                if prev_app.title != title {
+                    conn.execute(
+                        "
+                        INSERT INTO app_transitions (from_pid, from_title, to_pid, to_title, duration_since_last)
+                        VALUES (?1, ?2, ?3, ?4, ?5)",
+                        rusqlite::params![prev_app.pid, prev_app.title, pid, title, time_delta],
+                    )?;
+
+                    #[cfg(debug_assertions)]
+                    println!(
+                        "Debug: From {} ({}) -> To {} ({})",
+                        prev_pid, prev_app.title, pid, title
+                    );
+                }
             } else {
                 // transition to new app
-
                 conn.execute(
                     "
-                    INSERT INTO app_transitions (from_pid, to_pid, duration_since_last)
-                    VALUES (?1, ?2, ?3)",
-                    rusqlite::params![prev_app.pid, pid, time_delta + &prev_app.focus_time],
+                    INSERT INTO app_transitions (from_pid, from_title, to_pid, to_title, duration_since_last)
+                    VALUES (?1, ?2, ?3, ?4, ?5)",
+                    rusqlite::params![prev_app.pid, prev_app.title, pid, title, time_delta + &prev_app.focus_time],
                 )?;
 
                 conn.execute(
@@ -168,8 +182,6 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
 
     // Only proceed if there are IDs to delete
     if !deleted_window_ids.is_empty() {
-        println!("Deleting a total of {} ids", deleted_window_ids.len());
-
         let placeholders = vec!["?"; deleted_window_ids.len()].join(",");
         let sql = format!(
             "DELETE FROM windows_info_embeddings WHERE window_id IN ({})",
@@ -177,6 +189,40 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
         );
         conn.execute(&sql, rusqlite::params_from_iter(&deleted_window_ids))?;
     }
+
+    conn.execute(
+        "UPDATE apps
+         SET
+            focus_time = 0,
+            updated_at = datetime('now'),
+            is_focused = FALSE
+         WHERE is_focused = TRUE",
+        rusqlite::params![],
+    )?;
+
+    Ok(())
+}
+
+/// Delete all rows created before time seconds
+pub fn delete_app_transitions() -> Result<(), DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    // delete all rows from app_transitions table
+    conn.execute("DELETE FROM app_transitions", ())?;
+
+    conn.execute(
+        "UPDATE apps
+         SET
+            focus_time = 0,
+            updated_at = datetime('now'),
+            is_focused = FALSE
+         WHERE is_focused = TRUE",
+        rusqlite::params![],
+    )?;
 
     Ok(())
 }
@@ -258,15 +304,18 @@ pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, D
     };
     let mut stmt = conn.prepare(
         "SELECT
-            pid,
-            process_name,
-            focus_time,
-            cumulative_focus_time,
-            llm_summary,
-            created_at,
-            updated_at
+           	pid,
+           	process_name,
+           	focus_time,
+           	cumulative_focus_time,
+           	llm_summary,
+           	a.created_at,
+           	a.updated_at,
+           	wi.title
          FROM apps a
+         JOIN windows_info wi ON wi.app_pid = a.pid
          WHERE is_focused = TRUE
+         ORDER BY wi.created_at DESC
          LIMIT 1",
     )?;
 
@@ -283,6 +332,7 @@ pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, D
             llm_summary: row.get(4)?,
             created_at,
             updated_at,
+            title: row.get(7)?,
         })
     })?;
 
@@ -300,7 +350,9 @@ pub fn get_transitions_in_time_window(
     let mut stmt = conn.prepare(
         "SELECT
             from_pid,
+            from_title,
             to_pid,
+            to_title,
             duration_since_last,
             created_at
          FROM app_transitions
@@ -312,12 +364,14 @@ pub fn get_transitions_in_time_window(
     let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
 
     let transitions_iter = stmt.query_map([start_str, end_str], |row| {
-        let created_at_str: String = row.get(3)?;
+        let created_at_str: String = row.get(5)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
         Ok(AppTransitionData {
             from_pid: row.get(0)?,
-            to_pid: row.get(1)?,
-            duration_since_last: row.get(2)?,
+            from_title: row.get(1)?,
+            to_pid: row.get(2)?,
+            to_title: row.get(3)?,
+            duration_since_last: row.get(4)?,
             created_at,
         })
     })?;
@@ -469,4 +523,82 @@ pub fn search_window_info(
     }
 
     Ok(window_info_data)
+}
+
+/// Get all windows info in a time window grouped by title with focus time calculated from transitions
+pub fn get_windows_focus_by_title(
+    start_time: DateTime<Utc>,
+    end_time: DateTime<Utc>,
+) -> Result<Vec<WindowFocusData>, DataError> {
+    let conn_mutex = DB.get().unwrap();
+    let conn = conn_mutex.lock().unwrap();
+
+    let mut stmt = conn.prepare(
+        "WITH transition_sums AS (
+            SELECT
+                at.from_pid AS app_pid,
+                at.from_title AS window_title,
+                SUM(COALESCE(at.duration_since_last, 0)) AS focus_time
+            FROM app_transitions at
+            WHERE at.created_at BETWEEN ?1 AND ?2
+            GROUP BY at.from_pid, at.from_title
+        ),
+        latest_metadata AS (
+            SELECT *
+            FROM (
+                SELECT
+                    wi.title,
+                    wi.app_pid,
+                    wi.llm_description,
+                    wi.llm_keywords,
+                    wi.llm_category,
+                    wi.created_at,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY wi.title, wi.app_pid
+                        ORDER BY wi.created_at DESC
+                    ) AS rn
+                FROM windows_info wi
+                WHERE wi.created_at BETWEEN ?1 AND ?2
+            )
+            WHERE rn = 1
+        )
+        SELECT
+            lm.title,
+            a.process_name,
+            ts.focus_time AS total_focus_time,
+            lm.llm_description,
+            lm.llm_keywords,
+            lm.llm_category,
+            lm.created_at AS last_seen
+        FROM latest_metadata lm
+        JOIN apps a ON lm.app_pid = a.pid
+        JOIN transition_sums ts ON lm.app_pid = ts.app_pid AND lm.title = ts.window_title
+        WHERE ts.focus_time > 15
+        ORDER BY last_seen",
+    )?;
+
+    let start_str = start_time.format("%Y-%m-%d %H:%M:%S").to_string();
+    let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
+
+    let focus_data_iter = stmt.query_map([start_str, end_str], |row| {
+        let last_seen_str: String = row.get(6)?;
+        let last_seen = convert_date_str_to_utc(&last_seen_str)?;
+
+        Ok(WindowFocusData {
+            title: row.get(0)?,
+            process_name: row.get(1)?,
+            total_focus_time: row.get(2)?,
+            llm_description: row.get(3)?,
+            llm_keywords: row.get(4)?,
+            llm_category: row.get(5)?,
+            last_seen,
+        })
+    })?;
+
+    let mut focus_data = Vec::new();
+    for data in focus_data_iter {
+        focus_data.push(data?);
+    }
+
+    Ok(focus_data)
 }

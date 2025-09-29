@@ -40,9 +40,15 @@ pub fn save_user_intention_history(
 }
 
 /// Gets recent user intention history
-pub fn get_recent_user_intentions(limit: u32) -> Result<Vec<UserIntentionHistory>, DataError> {
+pub fn get_recent_user_intentions(
+    limit: u32,
+    time_window_minutes: i64,
+) -> Result<Vec<UserIntentionHistory>, DataError> {
     let conn_mutex = DB.get().unwrap();
     let conn = conn_mutex.lock().unwrap();
+
+    let now = chrono::Utc::now();
+    let hours_ago = now - chrono::Duration::minutes(time_window_minutes);
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -54,27 +60,31 @@ pub fn get_recent_user_intentions(limit: u32) -> Result<Vec<UserIntentionHistory
             uie.user_intention_embedding
          FROM user_intention_history uih
          LEFT JOIN user_intention_embeddings uie ON uih.id = uie.user_intention_id
+         WHERE uih.created_at >= ?1
          ORDER BY uih.created_at DESC
-         LIMIT ?",
+         LIMIT ?2",
     )?;
 
-    let intentions_iter = stmt.query_map([limit], |row| {
-        let created_at_str: String = row.get(4)?;
-        let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let user_intention_embedding_raw: Vec<_> = row.get(5)?;
-        let user_intention_embedding = user_intention_embedding_raw
-            .iter()
-            .map(|&e| e as f32)
-            .collect();
-        Ok(UserIntentionHistory {
-            id: Some(row.get(0)?),
-            llm_user_intention: row.get(1)?,
-            llm_user_state: row.get(2)?,
-            llm_keywords: row.get(3)?,
-            created_at,
-            user_intention_embedding,
-        })
-    })?;
+    let intentions_iter = stmt.query_map(
+        params![hours_ago.format("%Y-%m-%d %H:%M:%S").to_string(), limit],
+        |row| {
+            let created_at_str: String = row.get(4)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            let user_intention_embedding_raw: Vec<_> = row.get(5)?;
+            let user_intention_embedding = user_intention_embedding_raw
+                .iter()
+                .map(|&e| e as f32)
+                .collect();
+            Ok(UserIntentionHistory {
+                id: Some(row.get(0)?),
+                llm_user_intention: row.get(1)?,
+                llm_user_state: row.get(2)?,
+                llm_keywords: row.get(3)?,
+                created_at,
+                user_intention_embedding,
+            })
+        },
+    )?;
 
     let mut intentions = Vec::new();
     for intention in intentions_iter {

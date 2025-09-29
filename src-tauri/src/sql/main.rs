@@ -79,7 +79,9 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         "CREATE TABLE IF NOT EXISTS app_transitions (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             from_pid INTEGER NOT NULL,
+            from_title TEXT,
             to_pid INTEGER NOT NULL,
+            to_title TEXT,
             duration_since_last INTEGER,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (from_pid) REFERENCES apps(pid),

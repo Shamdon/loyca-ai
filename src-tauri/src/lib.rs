@@ -17,7 +17,11 @@ async fn add_app_info() -> Result<String, String> {
     let window_info = window_manager::get_active_window_info()
         .map_err(|e| format!("Failed to get active window info: {}", e))?;
 
-    match sql::queries::add_app(window_info.pid, &window_info.process_name) {
+    match sql::queries::add_app(
+        window_info.pid,
+        &window_info.process_name,
+        &window_info.title,
+    ) {
         Ok(id) => {
             #[cfg(debug_assertions)]
             println!("Debug: Added app info for pid {}", window_info.pid);
@@ -169,6 +173,11 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     {
         background_tasks::manage_background_tasks(app_handle.clone()).await?;
     }
+
+    if key == "enable_background_tasks" && value == "true" {
+        sql::queries::delete_app_transitions().ok(); // clear all transitions
+    }
+
     app_handle
         .emit("set-config-value", ())
         .map_err(|e| format!("Failed to emit set-config-value event: {}", e))?;
@@ -184,7 +193,7 @@ pub fn run() {
                 eprintln!("Failed to initialize database: {}", e);
                 std::process::exit(1);
             }
-            sql::queries::delete_windows_info_older_than(3600).ok(); // Clear all info older than 1 hour
+            sql::queries::delete_windows_info_older_than(3600 * 24).ok(); // Clear all info older than 1 day
 
             // Initialize bandit agent
             if let Err(e) = contextual_bandit::manager::initialize_bandit_agent() {

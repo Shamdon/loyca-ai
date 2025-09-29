@@ -63,7 +63,11 @@ pub async fn take_screenshot(
     let data_url = helpers::image_to_url(raw_image)?;
 
     if let Some(window_info) = window_info_opt {
-        match sql::queries::add_app(window_info.pid, &window_info.process_name) {
+        match sql::queries::add_app(
+            window_info.pid,
+            &window_info.process_name,
+            &window_info.title,
+        ) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
                     title: window_info.title.clone(),
@@ -103,9 +107,6 @@ pub async fn take_screenshot(
                         return Ok(updated_window_info);
                     }
                     Err(e) => {
-                        #[cfg(debug_assertions)]
-                        println!("{}", e);
-
                         return Err(format!("Failed to analyze image: {}", e));
                     }
                 }
@@ -135,18 +136,18 @@ fn get_few_shot_messages(app_handle: &AppHandle) -> Result<Vec<Message>, String>
 
     if let Ok(image_url) = helpers::image_path_to_url(code_editor_path.as_str()) {
         messages.push(Message::user(
-            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
+            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\".".to_string(),
             Some(image_url),
         ));
     };
 
     messages.push(Message::assistant(
 r#"<description>
-The screenshot shows the Zed code editor with a Rust project named "loyca-ai" open. The user is viewing a file called "sql.rs" located in the "src-tauri/src/sql" directory. The code visible on screen shows database setup functionality for a Tauri application, specifically implementing a SQLite database connection using Rust's OnceCell and Mutex for thread-safe singleton pattern. The code includes imports for standard library components, Tauri-specific modules, and database-related functionality. The file structure and syntax highlighting indicate active software development work on a desktop application with database integration.
+A Rust file, `sql.rs`, is open in the "loyca-ai" Tauri project. The code implements a thread-safe, lazily-initialized singleton pattern for a SQLite database connection using the `once_cell` and `Mutex` crates. The `init` function retrieves the application's data directory via the Tauri API to create or open an `sqlite.db` file with `rusqlite`.
 </description>
-<keywords>Rust, Tauri, SQLite, OnceCell, Mutex, Zed editor, database initialization, src-tauri</keywords>
+<keywords>Rust, Tauri, SQLite, rusqlite, database connection, singleton pattern, thread safety, OnceCell, backend development</keywords>
 <category>code editor</category>"#,
-    None
+        None
     ));
 
     // Example 2: Reddit Browser
@@ -155,18 +156,18 @@ The screenshot shows the Zed code editor with a Rust project named "loyca-ai" op
 
     if let Ok(image_url) = helpers::image_path_to_url(reddit_path.as_str()) {
         messages.push(Message::user(
-            "This application whose process name is \"dev.zed.Zed\" has the following title: \"loyca-ai - sql.rs\". Extract keywords.".to_string(),
+            "This application whose process name is \"app.zen_browser.zen\" has the following title: \"Reddit - The heart of the internet — Zen Browser\".".to_string(),
             Some(image_url),
         ));
     };
 
     messages.push(Message::assistant(
 r#"<description>
-The screenshot shows the Reddit website open in Zen Browser. The user is viewing a humorous meme post that appears to be from a subreddit, featuring an image with text overlay suggesting a dramatic scenario at a fast-food establishment. The Reddit interface is clearly visible with typical elements like upvote/downvote buttons, comment sections, and the characteristic Reddit layout. This represents casual social media browsing behavior, where the user is consuming entertainment content and memes for leisure. The browser shows the standard Reddit dark theme with posts displayed in the familiar card-based layout.
+The user is browsing their Reddit feed. Two posts are visible: one from the subreddit r/PeterExplainsTheJoke titled "What game??", showing an image of a Chuck E. Cheese building with smoke coming from it and the caption "Somebody beat the game". Below it is a post from r/LocalLLaMA titled "Local reasoning model", asking for recommendations for non-Chinese AI reasoning models.
 </description>
-<keywords>Reddit, Zen Browser, meme, fast-food, entertainment, social media, viral post</keywords>
+<keywords>Reddit, social media, meme, r/PeterExplainsTheJoke, r/LocalLLaMA, AI models, LLM, reasoning model, browsing</keywords>
 <category>social media</category>"#,
-    None
+        None
     ));
 
     Ok(messages)
@@ -237,7 +238,7 @@ async fn analyze_image(
     );
 
     formated_prompt.push_str(
-        " Extract keywords. Don't forget to use <description>, <keywords>, and <category> tags separately.",
+        ". Describe only what you can see in this screenshot without making assumptions about user intentions or goals. Don't forget to use <description>, <keywords>, and <category> tags separately.",
     );
 
     // Add previous description context if available
@@ -253,7 +254,7 @@ async fn analyze_image(
         Some(window_info.screenshot_url.clone()),
     ));
 
-    let llm_client = LLMClient::from_config(global_config, false, None);
+    let llm_client = LLMClient::from_config(global_config, false, None, 0.7);
 
     let (llm_response, _) = llm_client
         .complete_and_handle(&app_handle, messages)
