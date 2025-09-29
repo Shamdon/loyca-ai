@@ -82,7 +82,7 @@ impl LLMClient {
         }
     }
 
-    async fn complete(&self, messages: Vec<Message>) -> Result<HttpResponse, String> {
+    pub async fn complete(&self, messages: Vec<Message>) -> Result<HttpResponse, String> {
         let request_body = CompletionRequest {
             stream: self.stream,
             messages,
@@ -267,7 +267,8 @@ impl LLMClient {
         Ok((full_content, false, tool_calls))
     }
 
-    async fn handle_non_stream(
+    pub async fn handle_non_stream(
+        &self,
         response: HttpResponse,
     ) -> Result<(String, bool, Vec<crate::llm::model::ToolCall>), String> {
         let api_response: ApiResponse = response
@@ -304,7 +305,7 @@ impl LLMClient {
                     let (content, interrupted, tool_calls) = if self.stream {
                         self.handle_stream(app_handle, response).await?
                     } else {
-                        Self::handle_non_stream(response).await?
+                        self.handle_non_stream(response).await?
                     };
 
                     final_content.push_str(&content);

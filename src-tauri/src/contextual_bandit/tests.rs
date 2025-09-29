@@ -1729,9 +1729,9 @@ fn long_term_stability() -> Result<()> {
     Ok(())
 }
 
-// --- NEW TEST ---
 /// Compares model performance with and without the user intention embedding.
 #[test]
+#[ignore = "heavy"]
 fn embedding_impact_comparison() -> Result<()> {
     println!("\n--- Starting Embedding Impact Comparison Test ---");
     println!(

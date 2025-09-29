@@ -379,3 +379,183 @@ pub async fn get_user_intentions_command(
     sql::queries::get_recent_user_intentions(actual_limit, 24 * 60) // one day
         .map_err(|e| format!("Failed to fetch user intentions: {}", e))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::sql::model::GlobalConfig;
+
+    /// Test function to call LLM with few shot examples and a custom prompt
+    /// > cargo test test_user_intention_llm_call --lib -- --nocapture --ignored
+    #[tokio::test]
+    #[ignore = "LLM required"]
+    async fn test_user_intention_llm_call() {
+        let model =
+            std::env::var("TEST_MODEL").unwrap_or_else(|_| "qwen/qwen2.5-vl-7b".to_string());
+        let base_url =
+            std::env::var("TEST_BASE_URL").unwrap_or_else(|_| "http://127.0.0.1:1234".to_string());
+        let api_key = std::env::var("TEST_API_KEY").unwrap_or_else(|_| "NONE".to_string());
+
+        // Create a mock GlobalConfig for testing
+        let config = GlobalConfig {
+            api_key,
+            base_url,
+            model,
+            enable_background_tasks: "false".to_string(),
+            screenshot_delay: "30".to_string(),
+            user_intention_delay: "15".to_string(),
+            app_path: "/tmp/test".to_string(),
+        };
+
+        // Create LLM client
+        let llm_client = LLMClient::from_config(config, false, None, 0.7);
+
+        // Get few shot examples
+        let mut messages = get_few_shot_messages();
+
+        // Add a test prompt
+        let test_prompt = r#"<analysis_request>
+<applications>
+<application>
+  <name>VS Code - test.rs</name>
+  <time>300 seconds</time>
+  <priority>high</priority>
+  <description>A Rust test file is open showing unit tests for a machine learning model. The code includes test functions with assertions, mock data setup, and performance benchmarks. The developer appears to be debugging a failing test related to model accuracy.</description>
+  <category>code editor</category>
+</application>
+
+<application>
+  <name>Terminal</name>
+  <time>120 seconds</time>
+  <priority>medium</priority>
+  <description>Terminal window showing cargo test output with one failing test. The error message indicates an assertion failure in the model accuracy test, with expected vs actual values displayed. The developer has run the test multiple times with --nocapture flag for debugging.</description>
+  <category>terminal</category>
+</application>
+
+<application>
+  <name>Rust Documentation - assert_eq! macro</name>
+  <time>45 seconds</time>
+  <priority>low</priority>
+  <description>Official Rust documentation page for the assert_eq! macro, showing usage examples and panic behavior. The page displays detailed information about assertion macros and debugging techniques for test failures.</description>
+  <category>research/browsing</category>
+</application>
+
+</applications>
+
+</analysis_request>
+
+Remember, you MUST use XML tags <intention>, <state>, and <keywords> in your response."#;
+
+        messages.push(Message::user(test_prompt.to_string(), None));
+
+        // Note: This test requires a mock AppHandle, which is not easily created in unit tests
+        // For a real test, you would need to set up a proper Tauri test environment
+        // For now, we'll just test that the messages are constructed correctly
+
+        println!("Test Messages constructed successfully!");
+        println!("Number of messages: {}", messages.len());
+        println!(
+            "System message present: {}",
+            messages.iter().any(|m| m.role == "system")
+        );
+        println!(
+            "Few-shot examples count: {}",
+            messages
+                .iter()
+                .filter(|m| m.role == "user" || m.role == "assistant")
+                .count()
+                - 1
+        ); // -1 for the test prompt
+
+        // Verify message structure
+        assert!(messages.len() >= 7); // System + 3 few-shot examples (user+assistant pairs) + test prompt
+        assert!(messages.iter().any(|m| m.role == "system"));
+        assert!(messages.last().unwrap().role == "user");
+
+        // If you want to actually call the LLM (requires valid AppHandle and database):
+        let http_response = llm_client
+            .complete(messages)
+            .await
+            .expect("LLM call failed");
+        let (response, _, _) = llm_client
+            .handle_non_stream(http_response)
+            .await
+            .expect("Failed to handle non-stream response");
+
+        println!("LLM Response: {}", response);
+
+        // Test parsing the response
+        let (intention, state, keywords) =
+            parse_intention_response(&response).expect("Failed to parse LLM response");
+
+        println!("Parsed Intention: {}", intention);
+        println!("Parsed State: {}", state);
+        println!("Parsed Keywords: {}", keywords);
+
+        // Validate the parsed data
+        assert!(!intention.is_empty());
+        assert!(!state.is_empty());
+        let valid_states = [
+            "flowing",
+            "struggling",
+            "idle",
+            "focused",
+            "learning",
+            "communicating",
+            "entertaining",
+        ];
+        assert!(valid_states.contains(&state.as_str()));
+    }
+
+    #[test]
+    fn test_parse_intention_response() {
+        let test_response = r#"<intention>User is debugging a failing Rust test, working on model accuracy validation with systematic debugging approach</intention>
+<state>focused</state>
+<keywords>Rust testing, debugging, model accuracy, assert_eq, cargo test, unit tests, troubleshooting</keywords>"#;
+
+        let (intention, state, keywords) =
+            parse_intention_response(test_response).expect("Failed to parse test response");
+
+        assert_eq!(intention, "User is debugging a failing Rust test, working on model accuracy validation with systematic debugging approach");
+        assert_eq!(state, "focused");
+        assert_eq!(keywords, "Rust testing, debugging, model accuracy, assert_eq, cargo test, unit tests, troubleshooting");
+    }
+
+    #[test]
+    fn test_parse_intention_response_invalid_state() {
+        let test_response = r#"<intention>Some intention</intention>
+<state>invalid_state</state>
+<keywords>some, keywords</keywords>"#;
+
+        let result = parse_intention_response(test_response);
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("Invalid state"));
+    }
+
+    #[test]
+    fn test_get_few_shot_messages() {
+        let messages = get_few_shot_messages();
+
+        // Should have system message + 3 example pairs (6 messages) = 7 total
+        assert_eq!(messages.len(), 7);
+
+        // First message should be system
+        assert_eq!(messages[0].role, "system");
+
+        // Should have alternating user/assistant messages for examples
+        for i in (1..messages.len()).step_by(2) {
+            assert_eq!(messages[i].role, "user");
+            if i + 1 < messages.len() {
+                assert_eq!(messages[i + 1].role, "assistant");
+            }
+        }
+
+        // All assistant messages should contain the required XML tags
+        for message in messages.iter().filter(|m| m.role == "assistant") {
+            let content = &message.content[0].text.as_ref().unwrap();
+            assert!(content.contains("<intention>"));
+            assert!(content.contains("<state>"));
+            assert!(content.contains("<keywords>"));
+        }
+    }
+}

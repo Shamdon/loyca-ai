@@ -163,7 +163,23 @@ impl EmbeddingService {
             .map_err(|e| {
                 anyhow::anyhow!("Failed to read config file at {:?}: {}", config_filename, e)
             })?;
-        let config: Config = serde_json::from_str(&config_str)?;
+
+        let mut value: serde_json::Value = serde_json::from_str(&config_str)
+            .map_err(|e| anyhow::anyhow!("Failed to parse config.json: {}", e))?;
+
+        // BertModel only supports GeLU, GELUApproximate, ReLU
+        if let Some(act) = value.get("hidden_act").and_then(|v| v.as_str()) {
+            let act_lc = act.to_ascii_lowercase();
+            if act_lc != "gelu" && act_lc != "geluapproximate" && act_lc != "relu" {
+                eprintln!(
+                    "Unsupported activation function '{}', defaulting to 'gelu'",
+                    act
+                );
+                value["hidden_act"] = serde_json::Value::String("gelu".to_string());
+            }
+        }
+        let config: Config = serde_json::from_value(value)
+            .map_err(|e| anyhow::anyhow!("Failed to deserialize Config: {}", e))?;
 
         update_post_download_progress(&app_handle, 97.0).await?;
         let tokenizer_path = tokenizer_filename.clone();
@@ -439,5 +455,184 @@ impl EmbeddingManager {
         service
             .compute_similarity_embeddings(embeddings1, embeddings2)
             .await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    impl EmbeddingService {
+        async fn initialize_test(&mut self) -> Result<()> {
+            let repo = Repo::with_revision(
+                self.model_id.clone(),
+                RepoType::Model,
+                self.revision.clone(),
+            );
+
+            let cache = Cache::default();
+            let api = ApiBuilder::from_cache(cache.clone())
+                .with_progress(true)
+                .build()?
+                .repo(repo.clone());
+
+            let config_filename = api.get("config.json").await?;
+            let tokenizer_filename = api.get("tokenizer.json").await?;
+            let weights_filename = api.get("model.safetensors").await?;
+
+            let config_str = tokio::fs::read_to_string(&config_filename)
+                .await
+                .map_err(|e| {
+                    anyhow::anyhow!("Failed to read config file at {:?}: {}", config_filename, e)
+                })?;
+
+            let config: Config = serde_json::from_str(&config_str)
+                .map_err(|e| anyhow::anyhow!("Failed to deserialize Config: {}", e))?;
+
+            let tokenizer_path = tokenizer_filename.clone();
+            let tokenizer = tokio::task::spawn_blocking(move || {
+                Tokenizer::from_file(tokenizer_path).map_err(E::msg)
+            })
+            .await??;
+
+            let weights_path = weights_filename.clone();
+            let device = self.device.clone();
+            let vb = tokio::task::spawn_blocking(move || -> Result<VarBuilder> {
+                unsafe {
+                    VarBuilder::from_mmaped_safetensors(&[weights_path], DTYPE, &device)
+                        .map_err(|e| anyhow::anyhow!("Failed to load weights: {}", e))
+                }
+            })
+            .await??;
+
+            let model = BertModel::load(vb, &config)?;
+
+            self.model = Some(model);
+            self.tokenizer = Some(tokenizer);
+
+            Ok(())
+        }
+    }
+
+    #[tokio::test]
+    async fn test_embedding_creation() {
+        let mut service = EmbeddingService::new().unwrap();
+
+        // Check initial state
+        assert!(!service.is_ready);
+        assert_eq!(service.model_id, EMBEDDING_MODEL_ID);
+        assert_eq!(service.revision, EMBEDDING_MODEL_REVISION);
+
+        // Test embedding request creation
+        let request = EmbeddingRequest {
+            text: "Hello world".to_string(),
+            normalize: Some(true),
+        };
+
+        // Since we can't easily initialize the full model in tests,
+        // we'll test the service creation and basic properties
+        assert!(service.model.is_none());
+        assert!(service.tokenizer.is_none());
+        assert!(service.device.is_cpu());
+
+        service.initialize_test().await.unwrap();
+
+        let embedding = service
+            .create_embedding(request)
+            .await
+            .expect("Failed to create embedding");
+        assert_eq!(embedding.dimension, 384);
+    }
+
+    #[tokio::test]
+    #[ignore = "all-distilroberta-v1 is a larger model"]
+    async fn test_different_model_id() {
+        // Test with a different model configuration
+        let device = Device::Cpu;
+        let custom_model_id = "sentence-transformers/all-distilroberta-v1".to_string();
+        let custom_revision = "main".to_string();
+
+        let mut service = EmbeddingService {
+            model: None,
+            tokenizer: None,
+            device,
+            model_id: custom_model_id.clone(),
+            revision: custom_revision.clone(),
+            is_ready: false,
+        };
+
+        // Test embedding request creation
+        let request = EmbeddingRequest {
+            text: "Hello world".to_string(),
+            normalize: Some(true),
+        };
+
+        service.initialize_test().await.unwrap();
+
+        // Verify the different model ID is set correctly
+        assert_eq!(service.model_id, custom_model_id);
+        assert_eq!(service.revision, custom_revision);
+        assert!(!service.is_ready);
+        assert!(service.device.is_cpu());
+
+        let embedding = service
+            .create_embedding(request)
+            .await
+            .expect("Failed to create embedding");
+        // This model has a dimension of 768
+        assert_eq!(embedding.dimension, 768);
+    }
+
+    #[tokio::test]
+    async fn test_embedding_manager() {
+        let manager = EmbeddingManager::new();
+
+        // Test initial state - service should be None
+        let service_lock = manager.service.read().await;
+        assert!(service_lock.is_none());
+        drop(service_lock);
+
+        // Test embedding request structure
+        let request = EmbeddingRequest {
+            text: "Manager test".to_string(),
+            normalize: None, // Should default to true
+        };
+
+        assert_eq!(request.text, "Manager test");
+        assert_eq!(request.normalize, None);
+    }
+
+    #[tokio::test]
+    async fn test_embedding_response_structure() {
+        let response = EmbeddingResponse {
+            embeddings: vec![0.1, 0.2, 0.3, 0.4],
+            dimension: 4,
+        };
+
+        assert_eq!(response.embeddings.len(), 4);
+        assert_eq!(response.dimension, 4);
+        assert_eq!(response.embeddings[0], 0.1);
+        assert_eq!(response.embeddings[3], 0.4);
+    }
+
+    #[tokio::test]
+    async fn test_service_info() {
+        let service = EmbeddingService::new().unwrap();
+
+        let info = EmbeddingServiceInfo {
+            model_id: service.model_id.clone(),
+            revision: service.revision.clone(),
+            device: if service.device.is_cpu() {
+                "CPU".to_string()
+            } else {
+                "GPU".to_string()
+            },
+            is_ready: service.is_ready,
+        };
+
+        assert_eq!(info.model_id, EMBEDDING_MODEL_ID);
+        assert_eq!(info.revision, EMBEDDING_MODEL_REVISION);
+        assert_eq!(info.device, "CPU");
+        assert!(!info.is_ready);
     }
 }
