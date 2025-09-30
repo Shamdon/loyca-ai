@@ -6,7 +6,7 @@
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
     import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
-    import { Settings } from "lucide-svelte";
+    import { Settings, SquarePlus } from "lucide-svelte";
     import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import DefaultAvatar from "./components/DefaultAvatar.svelte";
@@ -280,9 +280,24 @@
     {/if} -->
 
     {#if isFocused}
-        <div transition:fade>
+        <div
+            transition:fade
+            class={`absolute bottom-2 ${isMessageVisible ? "right-[110px]" : "translate-x-[30px]"} z-30 transition delay-150 duration-300 ease-in-out `}
+        >
+            {#if isMessageVisible}
+                <Button
+                    class="h-8 w-26 px-2"
+                    size="none"
+                    variant="secondary"
+                    onclick={newChat}
+                    title="New Chat"
+                >
+                    <SquarePlus class="w-5 h-5" />
+                    New Chat
+                </Button>
+            {/if}
             <Button
-                class="absolute bottom-2 right-[80px] z-30"
+                class=""
                 variant="secondary"
                 size="icon"
                 onclick={openConfigWindow}
@@ -314,7 +329,6 @@
             {error}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
-            onNewChat={newChat}
             {currentTool}
         />
     </div>
