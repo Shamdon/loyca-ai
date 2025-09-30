@@ -75,10 +75,15 @@
     <!-- Left Sidebar -->
     <div class="w-48 bg-gray-100 border-r border-gray-200 flex flex-col">
         <div class="p-4 border-b border-gray-200">
-            <div class="flex items-center justify-between mb-2">
+            <div class="relative flex items-center justify-between">
                 <h1 class="text-2xl font-bold text-primary">Loyca.ai</h1>
+                <img
+                    src="/loyca/logo.png"
+                    alt="logo"
+                    class="absolute -right-2 -top-2 pointer-events-none z-2 w-16"
+                />
             </div>
-            <p class="text-sm text-muted-foreground">Your AI companion</p>
+            <p class="text-sm text-muted-foreground">AI companion</p>
         </div>
 
         <nav class="relative flex-1 p-4">
@@ -207,6 +212,11 @@
                                 {error}
                             />
                         </div>
+                        <img
+                            src="/loyca/surprised_big.png"
+                            alt="logo"
+                            class="absolute -right-2 bottom-2 pointer-events-none w-64 opacity-20"
+                        />
                     </div>
                 </div>
             {:else if activeSection === "window-info"}
