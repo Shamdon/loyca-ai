@@ -21,7 +21,7 @@
     }>();
 
     let messageContentEl = $state<HTMLDivElement | null>(null);
-    const CHAT_CLOUD_BOTTOM_OFFSET = 110;
+    const CHAT_CLOUD_BOTTOM_OFFSET = 115;
 
     $effect(() => {
         if (messageContentEl && message) {

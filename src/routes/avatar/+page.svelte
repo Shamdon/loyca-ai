@@ -9,16 +9,18 @@
     import { Settings } from "lucide-svelte";
     import { fade } from "svelte/transition";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
+    import DefaultAvatar from "./components/DefaultAvatar.svelte";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
     let avatarContainer = $state<HTMLDivElement | null>(null);
     let customPrompt = $state("");
-    let isAnalyzing = $state(false);
     let error = $state("");
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
+    let isStreaming = $state(false);
+    let isNotificationVisible = $state(false);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
@@ -107,7 +109,7 @@
     };
 
     async function callModel(stream: boolean) {
-        isAnalyzing = true;
+        isStreaming = true;
         error = "";
         lastMessage = "";
 
@@ -120,7 +122,7 @@
         } catch (err) {
             error = `Analysis failed: ${err}`;
         } finally {
-            isAnalyzing = false;
+            isStreaming = false;
         }
     }
 
@@ -153,6 +155,7 @@
 
             const { id, fromTest } = currentNotification;
             currentNotification = null;
+            isNotificationVisible = false;
 
             await invoke("handle_notification_response", {
                 response: {
@@ -176,6 +179,7 @@
             if (!isMessageVisible) {
                 isMessageVisible = true;
             }
+            isStreaming = true;
             lastMessage += event.payload;
         });
 
@@ -184,11 +188,11 @@
         });
 
         const unlistenComplete = await listen("call-complete", async () => {
-            isAnalyzing = false;
+            isStreaming = false;
         });
 
         const unlistenCancelled = await listen("call-cancelled", async () => {
-            isAnalyzing = false;
+            isStreaming = false;
             if (lastMessage) {
                 lastMessage += "\n\n*... Model stopped by user*";
             } else {
@@ -214,6 +218,7 @@
                 id: event.payload.id,
                 fromTest: event.payload.from_test,
             };
+            isNotificationVisible = true;
         });
 
         // Start notification service
@@ -251,18 +256,14 @@
 >
     <div
         bind:this={avatarContainer}
-        class="absolute bottom-5 right-5 w-[80px] h-[80px] rounded-full overflow-hidden transition-all duration-300 ease-out z-2"
+        class="absolute -bottom-4 -right-2 scale-[75%] overflow-hidden transition-all duration-300 ease-out z-2"
         onclick={toggleMessage}
         role="button"
         tabindex="0"
         onkeydown={(e) => e.key === "Enter" && toggleMessage()}
         data-tauri-drag-region
     >
-        <img
-            src="https://i.pravatar.cc/80"
-            alt="AI Assistant Avatar"
-            class="w-full h-full object-cover pointer-events-none rounded-full z-2"
-        />
+        <DefaultAvatar {isStreaming} {isNotificationVisible} />
     </div>
     <!-- {#if currentNotification}
         <div
@@ -293,8 +294,7 @@
     {#if isMessageVisible}
         <SendMessage
             bind:customPrompt
-            {isAnalyzing}
-            isStreaming={false}
+            {isStreaming}
             onSend={() => callModel(true)}
             onStop={stopModel}
         />
