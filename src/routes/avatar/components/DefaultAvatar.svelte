@@ -10,9 +10,10 @@
     const openMouthURL = "/loyca/open_beak.png";
     const exclamationMarkURL = "/loyca/exclamation.png";
 
-    let { isStreaming, isNotificationVisible } = $props<{
+    let { isStreaming, isNotificationVisible, isCallingModel } = $props<{
         isStreaming: boolean;
         isNotificationVisible: boolean;
+        isCallingModel: boolean;
     }>();
 
     let baseEyes = $state(normalEyesURL);
@@ -25,6 +26,7 @@
 
     let blinkTimeout: ReturnType<typeof setTimeout>;
     let talkTimeout: ReturnType<typeof setTimeout>;
+    let talkMouthTimeout: ReturnType<typeof setTimeout>;
     let notifyTimeout: ReturnType<typeof setTimeout>;
 
     $effect(() => {
@@ -32,6 +34,20 @@
             talk();
         } else {
             clearTimeout(talkTimeout);
+            clearTimeout(talkMouthTimeout);
+            actualAvatar = baseURL;
+        }
+    });
+
+    $effect(() => {
+        if (isCallingModel) {
+            clearTimeout(blinkTimeout);
+            baseEyes = halfOpenEyesURL;
+            effectURL = exclamationMarkURL;
+            blink();
+        } else {
+            baseEyes = normalEyesURL;
+            effectURL = normalEyesURL;
         }
     });
 
@@ -62,7 +78,7 @@
 
     function talk() {
         actualAvatar = openMouthURL;
-        setTimeout(() => {
+        talkMouthTimeout = setTimeout(() => {
             actualAvatar = baseURL;
             const randomDelay = Math.random() * 100 + 200;
             talkTimeout = setTimeout(() => {
@@ -103,12 +119,15 @@
             if (talkTimeout) {
                 clearTimeout(talkTimeout);
             }
+            if (talkMouthTimeout) {
+                clearTimeout(talkMouthTimeout);
+            }
         };
     });
 </script>
 
 <div class={`relative ${avatarEffectClass}`} data-tauri-drag-region>
-    {#if isNotificationVisible}
+    {#if isNotificationVisible || isCallingModel}
         <img
             src={effectURL}
             class={`absolute pointer-events-none ${effectClass}`}

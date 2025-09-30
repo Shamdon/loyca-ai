@@ -19,7 +19,7 @@
 </script>
 
 <div
-    class="absolute bottom-8 right-[110px] min-w-[300px] max-w-[500px]"
+    class="absolute bottom-12 right-[110px] min-w-[300px] max-w-[500px]"
     transition:slide={{ axis: "x" }}
 >
     <form class="flex flex-rows w-full items-center gap-1.5">

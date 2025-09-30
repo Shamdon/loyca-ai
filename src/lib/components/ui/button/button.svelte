@@ -22,12 +22,15 @@
                 link: "text-primary underline-offset-4 hover:underline",
                 sidebar:
                     "w-full text-left justify-start px-4 py-2 rounded-md hover:bg-gray-200 text-base",
+                pixel: "bg-secondary text-black font-bold shadow-[inset_2px_2px_0px_rgba(255,255,255,0.3),inset_-2px_-2px_0px_rgba(0,0,0,0.3)]  active:shadow-[inset_2px_2px_4px_rgba(0,0,0,0.3)] active:transform active:translate-y-[1px] transition-all duration-75 rounded-none",
+                pixeldestructive:
+                    "bg-primary text-white font-bold shadow-[inset_2px_2px_0px_rgba(255,255,255,0.3),inset_-2px_-2px_0px_rgba(0,0,0,0.3)] hover:bg-primary/80 active:shadow-[inset_2px_2px_4px_rgba(0,0,0,0.3)] active:transform active:translate-y-[1px] transition-all duration-75 rounded-none",
             },
             size: {
                 default: "h-9 px-4 py-2 has-[>svg]:px-3",
                 sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5",
                 lg: "h-10 rounded-md px-6 has-[>svg]:px-4",
-                icon: "size-9",
+                icon: "size-8",
                 none: "",
             },
         },

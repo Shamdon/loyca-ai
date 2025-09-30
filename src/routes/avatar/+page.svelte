@@ -7,7 +7,7 @@
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
     import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
     import { Settings } from "lucide-svelte";
-    import { fade } from "svelte/transition";
+    import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import DefaultAvatar from "./components/DefaultAvatar.svelte";
 
@@ -20,6 +20,7 @@
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
     let isStreaming = $state(false);
+    let isCallingModel = $state(false);
     let isNotificationVisible = $state(false);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
@@ -109,7 +110,7 @@
     };
 
     async function callModel(stream: boolean) {
-        isStreaming = true;
+        isCallingModel = true;
         error = "";
         lastMessage = "";
 
@@ -122,7 +123,7 @@
         } catch (err) {
             error = `Analysis failed: ${err}`;
         } finally {
-            isStreaming = false;
+            isCallingModel = false;
         }
     }
 
@@ -179,6 +180,7 @@
             if (!isMessageVisible) {
                 isMessageVisible = true;
             }
+            isCallingModel = false;
             isStreaming = true;
             lastMessage += event.payload;
         });
@@ -263,7 +265,7 @@
         onkeydown={(e) => e.key === "Enter" && toggleMessage()}
         data-tauri-drag-region
     >
-        <DefaultAvatar {isStreaming} {isNotificationVisible} />
+        <DefaultAvatar {isStreaming} {isNotificationVisible} {isCallingModel} />
     </div>
     <!-- {#if currentNotification}
         <div
@@ -272,17 +274,15 @@
     {/if} -->
 
     {#if isFocused}
-        <button
-            class="absolute bottom-2 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
-            border-black/10 shadow-lg hover:bg-white hover:shadow-xl transition-all duration-200
-            flex items-center justify-center text-gray-600 hover:text-indigo-600 z-30"
+        <Button
+            class="absolute bottom-2 right-[80px] z-30"
+            variant="secondary"
+            size="icon"
             onclick={openConfigWindow}
             title="Open Configuration"
-            type="button"
-            transition:fade
         >
-            <Settings class="w-4 h-4" />
-        </button>
+            <Settings class="w-8 h-8" />
+        </Button>
     {/if}
 
     <!-- Notification Circle -->
