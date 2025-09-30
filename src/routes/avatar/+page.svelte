@@ -10,6 +10,7 @@
     import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import DefaultAvatar from "./components/DefaultAvatar.svelte";
+    import { fade } from "svelte/transition";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -265,7 +266,12 @@
         onkeydown={(e) => e.key === "Enter" && toggleMessage()}
         data-tauri-drag-region
     >
-        <DefaultAvatar {isStreaming} {isNotificationVisible} {isCallingModel} />
+        <DefaultAvatar
+            {isStreaming}
+            {isNotificationVisible}
+            {isCallingModel}
+            {isFocused}
+        />
     </div>
     <!-- {#if currentNotification}
         <div
@@ -274,15 +280,17 @@
     {/if} -->
 
     {#if isFocused}
-        <Button
-            class="absolute bottom-2 right-[80px] z-30"
-            variant="secondary"
-            size="icon"
-            onclick={openConfigWindow}
-            title="Open Configuration"
-        >
-            <Settings class="w-8 h-8" />
-        </Button>
+        <div transition:fade>
+            <Button
+                class="absolute bottom-2 right-[80px] z-30"
+                variant="secondary"
+                size="icon"
+                onclick={openConfigWindow}
+                title="Open Configuration"
+            >
+                <Settings class="w-8 h-8" />
+            </Button>
+        </div>
     {/if}
 
     <!-- Notification Circle -->
@@ -291,7 +299,7 @@
         {handleNotification}
     />
 
-    {#if isMessageVisible}
+    {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
             {isStreaming}

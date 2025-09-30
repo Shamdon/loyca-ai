@@ -9,12 +9,15 @@
     const wideOpenEyesURL = "/loyca/wide-open_eyes.png";
     const openMouthURL = "/loyca/open_beak.png";
     const exclamationMarkURL = "/loyca/exclamation.png";
+    const sleepyURL = "/loyca/sleepy.png";
 
-    let { isStreaming, isNotificationVisible, isCallingModel } = $props<{
-        isStreaming: boolean;
-        isNotificationVisible: boolean;
-        isCallingModel: boolean;
-    }>();
+    let { isStreaming, isNotificationVisible, isCallingModel, isFocused } =
+        $props<{
+            isStreaming: boolean;
+            isNotificationVisible: boolean;
+            isCallingModel: boolean;
+            isFocused: boolean;
+        }>();
 
     let baseEyes = $state(normalEyesURL);
     let actualEyes = $state(normalEyesURL);
@@ -28,10 +31,16 @@
     let talkTimeout: ReturnType<typeof setTimeout>;
     let talkMouthTimeout: ReturnType<typeof setTimeout>;
     let notifyTimeout: ReturnType<typeof setTimeout>;
+    let sleepyTimeout: ReturnType<typeof setTimeout>;
+
+    let isSleepy = $state(false);
+
+    const tiredAfter = 120000; // Milliseconds
 
     $effect(() => {
         if (isStreaming) {
             talk();
+            resetSleepyTimer();
         } else {
             clearTimeout(talkTimeout);
             clearTimeout(talkMouthTimeout);
@@ -45,6 +54,7 @@
             baseEyes = halfOpenEyesURL;
             effectURL = exclamationMarkURL;
             blink();
+            resetSleepyTimer();
         } else {
             baseEyes = normalEyesURL;
             effectURL = normalEyesURL;
@@ -57,6 +67,7 @@
             animateMark();
             baseEyes = wideOpenEyesURL;
             avatarEffectClass = "custom-animate-bounce";
+            resetSleepyTimer();
         } else {
             clearTimeout(notifyTimeout);
             baseEyes = normalEyesURL;
@@ -64,6 +75,82 @@
             effectClass = "";
         }
     });
+
+    // Sleepy timer effect
+    $effect(() => {
+        if (
+            !isStreaming &&
+            !isNotificationVisible &&
+            !isCallingModel &&
+            !isFocused &&
+            !isSleepy
+        ) {
+            startSleepyTimer();
+        } else if (
+            isSleepy &&
+            (isStreaming ||
+                isNotificationVisible ||
+                isCallingModel ||
+                isFocused)
+        ) {
+            isSleepy = false;
+            clearTimeout(sleepyTimeout);
+            if (isFocused) {
+                baseEyes = halfOpenEyesURL;
+            } else {
+                baseEyes = normalEyesURL;
+            }
+        }
+    });
+
+    function startSleepyTimer() {
+        clearTimeout(sleepyTimeout);
+
+        sleepyTimeout = setTimeout(() => {
+            if (
+                !isStreaming &&
+                !isNotificationVisible &&
+                !isCallingModel &&
+                !isFocused
+            ) {
+                baseEyes = halfOpenEyesURL;
+                actualEyes = halfOpenEyesURL;
+                setTimeout(() => {
+                    isSleepy = true;
+                    baseEyes = tiredEyesURL;
+                    actualEyes = tiredEyesURL;
+                    effectURL = sleepyURL;
+                    effectClass = "custom-animate-ping";
+                    avatarEffectClass = "custom-animate";
+                }, tiredAfter / 2);
+            }
+        }, tiredAfter);
+    }
+
+    function resetSleepyTimer() {
+        if (isSleepy) {
+            isSleepy = false;
+            if (isFocused) {
+                baseEyes = halfOpenEyesURL;
+            } else {
+                baseEyes = normalEyesURL;
+            }
+            if (!isCallingModel) {
+                effectURL = normalEyesURL;
+                effectClass = "";
+            }
+        }
+        clearTimeout(sleepyTimeout);
+
+        if (
+            !isStreaming &&
+            !isNotificationVisible &&
+            !isCallingModel &&
+            !isFocused
+        ) {
+            startSleepyTimer();
+        }
+    }
 
     function animateMark() {
         effectURL = exclamationMarkURL;
@@ -90,27 +177,30 @@
     function blink() {
         actualEyes = baseEyes;
         setTimeout(() => {
-            actualEyes = halfOpenEyesURL;
+            actualEyes = isSleepy ? tiredEyesURL : halfOpenEyesURL;
             setTimeout(() => {
                 actualEyes = closedEyesURL;
-                setTimeout(() => {
-                    actualEyes = halfOpenEyesURL;
-                    setTimeout(() => {
-                        actualEyes = baseEyes;
-                        // Schedule next blink after a random delay
-                        const randomDelay = Math.random() * 6000 + 2000;
-                        blinkTimeout = setTimeout(() => {
-                            blink();
-                        }, randomDelay);
-                    }, 200);
-                }, 200);
+                setTimeout(
+                    () => {
+                        actualEyes = isSleepy ? tiredEyesURL : halfOpenEyesURL;
+                        setTimeout(() => {
+                            actualEyes = baseEyes;
+                            // Schedule next blink after a random delay
+                            const randomDelay = Math.random() * 6000 + 2000;
+                            blinkTimeout = setTimeout(() => {
+                                blink();
+                            }, randomDelay);
+                        }, 200);
+                    },
+                    isSleepy ? Math.random() * 6000 + 2000 : 200,
+                );
             }, 200);
         }, 500);
     }
 
     onMount(() => {
-        console.log("DefaultAvatar component mounted");
         blink();
+        startSleepyTimer();
 
         return () => {
             if (blinkTimeout) {
@@ -122,12 +212,15 @@
             if (talkMouthTimeout) {
                 clearTimeout(talkMouthTimeout);
             }
+            if (sleepyTimeout) {
+                clearTimeout(sleepyTimeout);
+            }
         };
     });
 </script>
 
 <div class={`relative ${avatarEffectClass}`} data-tauri-drag-region>
-    {#if isNotificationVisible || isCallingModel}
+    {#if isNotificationVisible || isCallingModel || isSleepy}
         <img
             src={effectURL}
             class={`absolute pointer-events-none ${effectClass}`}
@@ -162,6 +255,38 @@
         }
         60% {
             transform: translateY(-5px);
+        }
+    }
+
+    .custom-animate-ping {
+        animation: ping 3s infinite;
+    }
+
+    @keyframes ping {
+        0% {
+            transform: scale(0.9);
+        }
+        75% {
+            transform: scale(1);
+        }
+        100% {
+            transform: scale(0.9);
+        }
+    }
+
+    .custom-animate-expand {
+        animation: expand 3s infinite;
+    }
+
+    @keyframes expand {
+        0% {
+            transform: scale(0.95);
+        }
+        50% {
+            transform: scale(1);
+        }
+        100% {
+            transform: scale(0.95);
         }
     }
 </style>
