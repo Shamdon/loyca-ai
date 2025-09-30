@@ -54,7 +54,7 @@
                 type="submit"
                 size="none"
                 onclick={() => onSend()}
-                disabled={isStreaming}
+                disabled={isStreaming || !customPrompt.trim()}
                 class="border border-gray-500/50 hover:bg-gray-500/50 h-16 w-8 z-1"
             >
                 <SendHorizontalIcon class="h-4 w-4" />

@@ -28,6 +28,15 @@
           "permissions": ["core:window:allow-start-dragging"]
         },
         {
+          "identifier": "window-management",
+          "windows": ["*"],
+          "permissions": [
+            "core:window:allow-get-all-windows",
+            "core:window:allow-set-decorations",
+            "core:window:allow-is-decorated"
+          ]
+        },
+        {
           "identifier": "listen-emit",
           "windows": ["*"],
           "permissions": [

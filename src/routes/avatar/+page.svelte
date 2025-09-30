@@ -44,20 +44,14 @@
         if (isMessageVisible && chatCloud) {
             const cloudElement = chatCloud.firstElementChild;
             if (cloudElement) {
-                const maxWidth = 600; // Match the max-w-[600px] from ChatCloud
-                const maxHeight = 600; // Match the max-h-[600px] from ChatCloud
+                const maxHeight = 650; // Match the max-h from ChatCloud
 
-                const actualWidth = Math.min(
-                    cloudElement.scrollWidth || cloudElement.clientWidth,
-                    maxWidth,
-                );
                 const actualHeight = Math.min(
                     cloudElement.scrollHeight || cloudElement.clientHeight,
                     maxHeight,
                 );
 
-                // Ensure minimum width is respected
-                newWidth = Math.max(actualWidth, 390) + WINDOW_PADDING * 2; // 390px is min-w
+                newWidth = 350 + WINDOW_PADDING * 2;
                 newHeight =
                     actualHeight + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
             } else {
@@ -111,19 +105,27 @@
     };
 
     async function callModel(stream: boolean) {
+        const prompt = customPrompt.trim();
+
+        if (!prompt) {
+            error = "Prompt cannot be empty";
+            return;
+        }
+
         isCallingModel = true;
         error = "";
         lastMessage = "";
 
         try {
             chatSessionId = await invoke<number>("call_model", {
-                prompt: customPrompt.trim() || "Tell me a joke",
+                prompt,
                 stream,
                 sessionId: chatSessionId,
             });
         } catch (err) {
             error = `Analysis failed: ${err}`;
         } finally {
+            customPrompt = "";
             isCallingModel = false;
         }
     }
@@ -282,7 +284,7 @@
     {#if isFocused}
         <div
             transition:fade
-            class={`absolute bottom-2 ${isMessageVisible ? "right-[110px]" : "translate-x-[30px]"} z-30 transition delay-150 duration-300 ease-in-out `}
+            class={`absolute bottom-2 ${isMessageVisible ? "right-[110px]" : "right-[80px]"} z-30 transition delay-150 duration-300 ease-in-out `}
         >
             {#if isMessageVisible}
                 <Button
