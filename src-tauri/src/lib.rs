@@ -176,10 +176,38 @@ async fn get_window_info_by_pid(
 
 #[tauri::command]
 async fn get_all_apps() -> Result<Vec<sql::model::AppData>, String> {
-    let start_time = Utc::now();
-    let end_time = start_time + Duration::days(30);
+    let end_time = Utc::now();
+    let start_time = end_time - Duration::days(30);
     sql::queries::get_apps_in_time_window(None, start_time, end_time)
         .map_err(|e| format!("Failed to get all apps: {}", e))
+}
+
+#[tauri::command]
+async fn get_apps_by_time_range(hours: i64) -> Result<Vec<sql::model::AppData>, String> {
+    let end_time = Utc::now();
+    let start_time = end_time - Duration::hours(hours);
+    sql::queries::get_apps_in_time_window(None, start_time, end_time)
+        .map_err(|e| format!("Failed to get apps by time range: {}", e))
+}
+
+#[tauri::command]
+async fn get_window_info_by_pid_and_time(
+    pid: u32,
+    limit: u32,
+    hours: Option<i64>,
+) -> Result<Vec<sql::model::WindowInfoData>, String> {
+    match hours {
+        Some(h) => {
+            let end_time = Utc::now();
+            let start_time = end_time - Duration::hours(h);
+            sql::queries::get_window_info_by_pid_in_time_range(pid, limit, start_time, end_time)
+                .map_err(|e| format!("Failed to get window info by time range: {}", e))
+        }
+        None => {
+            sql::queries::get_window_info_by_pid(pid, limit)
+                .map_err(|e| format!("Failed to get window info: {}", e))
+        }
+    }
 }
 
 #[tauri::command]
@@ -260,7 +288,9 @@ pub fn run() {
             get_global_config,
             set_config_value,
             get_window_info_by_pid,
+            get_window_info_by_pid_and_time,
             get_all_apps,
+            get_apps_by_time_range,
             // getters
             llm::user_intention::get_user_intentions_command,
             // background tasks

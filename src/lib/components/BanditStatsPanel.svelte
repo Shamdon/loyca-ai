@@ -241,7 +241,7 @@
     </div>
 
     <!-- User State Fluctuation Chart -->
-    {#if totalStats >= 0}
+    {#if totalStats > 0}
         <Card.Root>
             <Card.Header>
                 <Card.Title>User State Fluctuations</Card.Title>

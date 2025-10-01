@@ -12,10 +12,10 @@ export interface AppData {
   pid: number;
   process_name: string;
   focus_time: number;
-  cumulative_focus_time: number;
+  total_focus_time: number;
   created_at: string;
   updated_at: string;
-  llm_summary?: string;
+  title: string;
 }
 
 export interface WindowInfoData {
