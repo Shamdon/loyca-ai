@@ -162,6 +162,7 @@ async fn extract_user_intention_at_time(
     // Build context from transitions and associated window info
     let mut context_parts = Vec::new();
     let mut all_keywords_set = HashSet::new();
+    let mut all_titles_set = HashSet::new();
 
     match sql::queries::get_windows_focus_by_title(start_time, end_time) {
         Ok(window_focus_info) => {
@@ -181,16 +182,24 @@ async fn extract_user_intention_at_time(
                         "low"
                     }
                 };
+
+                if percentage < 10.0 {
+                    // Skip to low priority
+                    continue;
+                }
+
                 let transition_context = format!(
                         "<application>\n  <name>{}</name>\n  <time>{} seconds</time>\n  <priority>{}</priority>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n\n",
                     &window_info.title,
-                    &window_info.total_focus_time,
+                    window_info.total_focus_time,
                     priority(percentage),
                     &window_info.llm_description,
                     &window_info.llm_category,
                 );
 
                 context_parts.push(transition_context);
+
+                all_titles_set.insert(window_info.title.clone());
 
                 // Collect keywords
                 all_keywords_set.extend(
@@ -204,12 +213,13 @@ async fn extract_user_intention_at_time(
         Err(_) => {}
     }
 
-    // Add current app only if focus time is >=10 seconds
+    // Add current app only if focus time is >=10 seconds and has not been added before
     if let Ok(app) = sql::queries::get_currently_focused_app(None) {
         if app.focus_time >= 10 {
             let window_info = sql::queries::get_window_info_near_time(app.pid, app.updated_at, 5)?;
 
-            let transition_context = format!(
+            if !all_titles_set.contains(&window_info.title) {
+                let transition_context = format!(
                 "<current_application>\n  <name>{}</name>\n  <time>{} seconds</time>\n  <description>{}</description>\n  <category>{}</category>\n</current_application>\n\n",
                 &window_info.title,
                 app.focus_time,
@@ -217,15 +227,16 @@ async fn extract_user_intention_at_time(
                 &window_info.llm_category
             );
 
-            context_parts.push(transition_context);
+                context_parts.push(transition_context);
 
-            // Collect keywords
-            all_keywords_set.extend(
-                window_info
-                    .llm_keywords
-                    .split(',')
-                    .map(|s| s.trim().to_string()),
-            );
+                // Collect keywords
+                all_keywords_set.extend(
+                    window_info
+                        .llm_keywords
+                        .split(',')
+                        .map(|s| s.trim().to_string()),
+                );
+            }
         }
     }
 
