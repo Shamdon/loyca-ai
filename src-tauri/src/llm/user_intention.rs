@@ -153,7 +153,7 @@ fn get_few_shot_messages() -> Vec<Message> {
 async fn extract_user_intention_at_time(
     app_handle: &AppHandle,
     target_time: DateTime<Utc>,
-    time_window_minutes: i32,
+    time_window_minutes: u64,
 ) -> Result<UserIntentionHistory, String> {
     // Calculate time window
     let start_time = target_time - chrono::Duration::minutes(time_window_minutes as i64);
@@ -343,7 +343,7 @@ fn parse_intention_response(response: &str) -> Result<(String, String, String), 
 /// Analyzes user intention for the current time with a default time window
 pub async fn analyze_current_user_intention(
     app_handle: &AppHandle,
-    time_window_minutes: Option<i32>,
+    time_window_minutes: Option<u64>,
 ) -> Result<UserIntentionHistory, String> {
     let window = time_window_minutes.unwrap_or(15);
     let current_time = chrono::Utc::now();
@@ -365,7 +365,7 @@ pub async fn analyze_current_user_intention(
 #[tauri::command]
 pub async fn analyze_user_intention_command(
     app_handle: tauri::AppHandle,
-    time_window_minutes: Option<i32>,
+    time_window_minutes: Option<u64>,
 ) -> Result<UserIntentionHistory, String> {
     analyze_current_user_intention(&app_handle, time_window_minutes).await
 }
@@ -404,6 +404,7 @@ mod tests {
             enable_background_tasks: "false".to_string(),
             screenshot_delay: "30".to_string(),
             user_intention_delay: "15".to_string(),
+            window_time_minutes: "60".to_string(),
             app_path: "/tmp/test".to_string(),
         };
 
@@ -447,10 +448,6 @@ mod tests {
 Remember, you MUST use XML tags <intention>, <state>, and <keywords> in your response."#;
 
         messages.push(Message::user(test_prompt.to_string(), None));
-
-        // Note: This test requires a mock AppHandle, which is not easily created in unit tests
-        // For a real test, you would need to set up a proper Tauri test environment
-        // For now, we'll just test that the messages are constructed correctly
 
         println!("Test Messages constructed successfully!");
         println!("Number of messages: {}", messages.len());

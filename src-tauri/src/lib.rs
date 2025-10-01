@@ -1,3 +1,4 @@
+use chrono::{Duration, Utc};
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use llm::mcp;
@@ -175,7 +176,10 @@ async fn get_window_info_by_pid(
 
 #[tauri::command]
 async fn get_all_apps() -> Result<Vec<sql::model::AppData>, String> {
-    sql::queries::get_all_apps().map_err(|e| format!("Failed to get all apps: {}", e))
+    let start_time = Utc::now();
+    let end_time = start_time + Duration::days(30);
+    sql::queries::get_apps_in_time_window(None, start_time, end_time)
+        .map_err(|e| format!("Failed to get all apps: {}", e))
 }
 
 #[tauri::command]

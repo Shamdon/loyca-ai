@@ -34,11 +34,14 @@ pub const USER_STATES: &[&str] = &[
 ];
 
 // For image analysis
+pub const SCREENSHOT_DELAY_SECONDS: u32 = 10;
 pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
 pub const TIME_DIFFERENCE_THRESHOLD: f32 = 120.0;
 
 // For user intention
+pub const USER_INTENTION_DELAY_MINUTES: u32 = 15;
 pub const JACCARD_SIMILARITY_THRESHOLD: f64 = 0.7;
+pub const WINDOW_TIME_MINUTES: u32 = 60;
 
 // Embeddings HF
 pub const EMBEDDING_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";

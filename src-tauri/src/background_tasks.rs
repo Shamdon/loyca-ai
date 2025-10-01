@@ -17,6 +17,7 @@ static SCREENSHOT_TASK_HANDLE: Lazy<Arc<Mutex<Option<JoinHandle<()>>>>> =
 async fn start_automatic_intention_analysis(
     app_handle: AppHandle,
     interval_minutes: u64,
+    window_time_minutes: u64,
 ) -> Result<(), String> {
     let app_handle_clone = app_handle.clone();
 
@@ -32,7 +33,7 @@ async fn start_automatic_intention_analysis(
 
             match user_intention::analyze_current_user_intention(
                 &app_handle_clone,
-                Some(30), // last 30 minutes
+                Some(window_time_minutes), // last window_time_minutes minutes
             )
             .await
             {
@@ -157,8 +158,8 @@ pub async fn stop_all_background_tasks() -> Result<(), String> {
 }
 
 /// Parse delay string, with fallback to default
-fn parse_delay(delay_str: &str, default_seconds: u64) -> u64 {
-    delay_str.parse::<u64>().unwrap_or(default_seconds)
+fn parse_delay(delay_str: &str, default: u64) -> u64 {
+    delay_str.parse::<u64>().unwrap_or(default)
 }
 
 /// Start background tasks based on global configuration
@@ -173,6 +174,7 @@ async fn start_background_tasks_from_config(app_handle: AppHandle) -> Result<Str
     // Parse delay values with defaults
     let screenshot_delay = parse_delay(&config.screenshot_delay, 10); // seconds
     let intention_delay = parse_delay(&config.user_intention_delay, 15); // minutes
+    let window_time_minutes = parse_delay(&config.window_time_minutes, 3600); // minutes
 
     // Start screenshot task
     if screenshot_delay > 0 {
@@ -186,7 +188,8 @@ async fn start_background_tasks_from_config(app_handle: AppHandle) -> Result<Str
 
     // Start intention analysis task
     if intention_delay > 0 {
-        start_automatic_intention_analysis(app_handle, intention_delay).await?;
+        start_automatic_intention_analysis(app_handle, intention_delay, window_time_minutes)
+            .await?;
         #[cfg(debug_assertions)]
         println!(
             "Debug: Started automatic intention analysis with {} minute intervals",

@@ -60,10 +60,8 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
             pid INTEGER PRIMARY KEY NOT NULL,
             focus_time INTEGER NOT NULL,
             process_name TEXT NOT NULL,
-            cumulative_focus_time INTEGER NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            llm_summary TEXT,
             is_focused BOOLEAN DEFAULT FALSE
         )",
         (),
@@ -216,12 +214,19 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         |key: &str, default: String| -> String { config_map.get(key).cloned().unwrap_or(default) };
 
     Ok(GlobalConfig {
-        api_key: get_value("api_key", String::new()),
+        api_key: get_value("api_key", "None".to_string()),
         base_url: get_value("base_url", constants::BASE_URL.to_string()),
         model: get_value("model", constants::MODEL_NAME.to_string()),
-        enable_background_tasks: get_value("enable_background_tasks", String::new()),
-        screenshot_delay: get_value("screenshot_delay", String::new()),
-        user_intention_delay: get_value("user_intention_delay", String::new()),
+        enable_background_tasks: get_value("enable_background_tasks", "false".to_string()),
+        screenshot_delay: get_value(
+            "screenshot_delay",
+            constants::SCREENSHOT_DELAY_SECONDS.to_string(),
+        ),
+        user_intention_delay: get_value(
+            "user_intention_delay",
+            constants::USER_INTENTION_DELAY_MINUTES.to_string(),
+        ),
+        window_time_minutes: get_value("window_time", constants::WINDOW_TIME_MINUTES.to_string()),
         app_path: get_value("app_path", String::new()),
     })
 }

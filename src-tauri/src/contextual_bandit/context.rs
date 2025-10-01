@@ -31,8 +31,8 @@ pub struct BanditContext {
     pub app_category: String,
     // Current app focus time in seconds
     pub focus_time: i64,
-    // Cumulative focus time for current app in seconds
-    pub cumulative_focus_time: i64,
+    // Total focus time for current app in seconds
+    pub total_focus_time: i64,
     // Time since last app transition in seconds
     pub duration_since_last: i64,
     // Number of app transitions in the last hour
@@ -76,7 +76,7 @@ impl BanditContext {
 
         // Normalized time-based and count features (7 features)
         features.push(Self::normalize_log(self.focus_time as u32, 10.0));
-        features.push(Self::normalize_log(self.cumulative_focus_time as u32, 15.0));
+        features.push(Self::normalize_log(self.total_focus_time as u32, 15.0));
         features.push(Self::normalize_log(self.duration_since_last as u32, 8.0));
         features.push(Self::normalize_linear(self.num_transitions as usize, 50.0));
         features.push(self.jaccard_similarity);

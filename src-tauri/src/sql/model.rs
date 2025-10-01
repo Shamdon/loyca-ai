@@ -4,15 +4,17 @@ use serde::{Deserialize, Serialize};
 pub struct AppData {
     pub pid: u32,
     pub process_name: String,
+    pub is_focused: bool,
     pub focus_time: i64,
-    pub cumulative_focus_time: i32,
     #[serde(default = "chrono::Utc::now")]
     pub created_at: chrono::DateTime<chrono::Utc>,
     #[serde(default = "chrono::Utc::now")]
     pub updated_at: chrono::DateTime<chrono::Utc>,
-    #[serde(default)]
-    pub llm_summary: Option<String>,
-    pub title: String,
+    // from app_transitions
+    pub total_focus_time: i64,
+    // from latest windows_info
+    pub title: Option<String>,
+    pub category: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -49,6 +51,7 @@ pub struct GlobalConfig {
     pub enable_background_tasks: String,
     pub screenshot_delay: String,
     pub user_intention_delay: String,
+    pub window_time_minutes: String,
     pub app_path: String,
 }
 
@@ -72,6 +75,7 @@ impl GlobalConfig {
             "enable_background_tasks",
             "screenshot_delay",
             "user_intention_delay",
+            "window_time_minutes",
             "app_path",
         ]
     }
