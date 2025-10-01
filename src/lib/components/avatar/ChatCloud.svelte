@@ -3,25 +3,24 @@
     import { messageProcessor } from "$lib/utils/messageProcessor";
     import * as Alert from "$lib/components/ui/alert";
     import { Plus, SquarePlus, Terminal, Trash2, Wrench } from "lucide-svelte";
+    import Button from "../ui/button/button.svelte";
 
     let {
         message = "",
         error = "",
         visible = false,
         onContentChanged = () => {},
-        onNewChat = () => {},
         currentTool = "",
     } = $props<{
         message: string;
         error: string;
         visible: boolean;
         onContentChanged?: () => void;
-        onNewChat?: () => void;
         currentTool: string | null;
     }>();
 
     let messageContentEl = $state<HTMLDivElement | null>(null);
-    const CHAT_CLOUD_BOTTOM_OFFSET = 110;
+    const CHAT_CLOUD_BOTTOM_OFFSET = 120;
 
     $effect(() => {
         if (messageContentEl && message) {
@@ -61,7 +60,7 @@
 </script>
 
 <div
-    class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded-lg border border-black/10 p-4 overflow-y-auto overflow-x-hidden min-w-[390px] max-w-[600px] max-h-[600px] z-10 right-5 text-sm text-gray-800 leading-relaxed"
+    class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded-lg border border-black/10 p-4 overflow-y-auto overflow-x-hidden min-w-[390px] max-w-[350px] max-h-[600px] z-10 right-5 text-sm text-gray-800 leading-relaxed"
     class:visible
     style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
     data-tauri-drag-region
@@ -75,7 +74,7 @@
     {:else}
         <div
             bind:this={messageContentEl}
-            class={`message-content max-w-full overflow-hidden ${!message ? "loading" : ""}`}
+            class={`message-content max-w-full overflow-hidden ${!message.trim() ? "loading" : ""}`}
         ></div>
         {#if currentTool}
             <div
@@ -95,16 +94,6 @@
             transition:slide={{ axis: "y", duration: 300 }}
         ></div>
     {/if}
-
-    <button
-        class="absolute bottom-2 right-1 w-5 h-5 transition-all duration-200
-        flex items-center justify-center text-gray-600 hover:text-indigo-600 z-30"
-        onclick={onNewChat}
-        title="New Chat"
-        type="button"
-    >
-        <SquarePlus class="w-5 h-5" />
-    </button>
 </div>
 
 <style>
@@ -166,11 +155,9 @@
     }
 
     :global(.message-content pre) {
-        overflow-x: hidden;
+        overflow-x: auto;
         max-width: 100%;
-        white-space: pre-wrap;
-        word-wrap: break-word;
-        overflow-wrap: break-word;
+        white-space: pre;
         background-color: #f6f8fa;
         padding: 8px;
         border-radius: 6px;
@@ -178,11 +165,9 @@
     }
 
     :global(.message-content pre code) {
-        white-space: pre-wrap;
-        word-break: break-word;
-        overflow-wrap: break-word;
+        white-space: pre;
         display: block;
-        max-width: 100%;
+        max-width: none;
     }
 
     :global(.message-content ul),
@@ -235,6 +220,24 @@
     }
 
     :global(.chat-cloud::-webkit-scrollbar-thumb:hover) {
+        background: rgba(99, 102, 241, 0.3);
+    }
+
+    /* Scrollbar styles for code blocks */
+    :global(.message-content pre::-webkit-scrollbar) {
+        height: 6px;
+    }
+
+    :global(.message-content pre::-webkit-scrollbar-track) {
+        background: transparent;
+    }
+
+    :global(.message-content pre::-webkit-scrollbar-thumb) {
+        background: rgba(99, 102, 241, 0.1);
+        border-radius: 3px;
+    }
+
+    :global(.message-content pre::-webkit-scrollbar-thumb:hover) {
         background: rgba(99, 102, 241, 0.3);
     }
 

@@ -8,6 +8,29 @@ export interface WindowInfo {
   height: number;
 }
 
+export interface AppData {
+  pid: number;
+  process_name: string;
+  focus_time: number;
+  cumulative_focus_time: number;
+  created_at: string;
+  updated_at: string;
+  llm_summary?: string;
+}
+
+export interface WindowInfoData {
+  app_pid: number;
+  title: string;
+  process_name: string;
+  focus_time: number;
+  screenshot_url: string;
+  llm_description: string;
+  llm_keywords: string;
+  llm_category: string;
+  created_at: string;
+  description_embedding: number[];
+}
+
 export interface Screenshot {
   app_pid: number;
   title: string;

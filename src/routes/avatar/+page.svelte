@@ -6,19 +6,23 @@
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
     import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
-    import { Settings } from "lucide-svelte";
-    import { fade } from "svelte/transition";
+    import { Settings, SquarePlus } from "lucide-svelte";
+    import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
+    import DefaultAvatar from "./components/DefaultAvatar.svelte";
+    import { fade } from "svelte/transition";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
     let avatarContainer = $state<HTMLDivElement | null>(null);
     let customPrompt = $state("");
-    let isAnalyzing = $state(false);
     let error = $state("");
     let lastMessage = $state("");
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
+    let isStreaming = $state(false);
+    let isCallingModel = $state(false);
+    let isNotificationVisible = $state(false);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
@@ -40,20 +44,14 @@
         if (isMessageVisible && chatCloud) {
             const cloudElement = chatCloud.firstElementChild;
             if (cloudElement) {
-                const maxWidth = 600; // Match the max-w-[600px] from ChatCloud
-                const maxHeight = 600; // Match the max-h-[600px] from ChatCloud
+                const maxHeight = 650; // Match the max-h from ChatCloud
 
-                const actualWidth = Math.min(
-                    cloudElement.scrollWidth || cloudElement.clientWidth,
-                    maxWidth,
-                );
                 const actualHeight = Math.min(
                     cloudElement.scrollHeight || cloudElement.clientHeight,
                     maxHeight,
                 );
 
-                // Ensure minimum width is respected
-                newWidth = Math.max(actualWidth, 390) + WINDOW_PADDING * 2; // 390px is min-w
+                newWidth = 350 + WINDOW_PADDING * 2;
                 newHeight =
                     actualHeight + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
             } else {
@@ -107,20 +105,28 @@
     };
 
     async function callModel(stream: boolean) {
-        isAnalyzing = true;
+        const prompt = customPrompt.trim();
+
+        if (!prompt) {
+            error = "Prompt cannot be empty";
+            return;
+        }
+
+        isCallingModel = true;
         error = "";
         lastMessage = "";
 
         try {
             chatSessionId = await invoke<number>("call_model", {
-                prompt: customPrompt.trim() || "Tell me a joke",
+                prompt,
                 stream,
                 sessionId: chatSessionId,
             });
         } catch (err) {
             error = `Analysis failed: ${err}`;
         } finally {
-            isAnalyzing = false;
+            customPrompt = "";
+            isCallingModel = false;
         }
     }
 
@@ -153,6 +159,7 @@
 
             const { id, fromTest } = currentNotification;
             currentNotification = null;
+            isNotificationVisible = false;
 
             await invoke("handle_notification_response", {
                 response: {
@@ -176,6 +183,8 @@
             if (!isMessageVisible) {
                 isMessageVisible = true;
             }
+            isCallingModel = false;
+            isStreaming = true;
             lastMessage += event.payload;
         });
 
@@ -184,11 +193,11 @@
         });
 
         const unlistenComplete = await listen("call-complete", async () => {
-            isAnalyzing = false;
+            isStreaming = false;
         });
 
         const unlistenCancelled = await listen("call-cancelled", async () => {
-            isAnalyzing = false;
+            isStreaming = false;
             if (lastMessage) {
                 lastMessage += "\n\n*... Model stopped by user*";
             } else {
@@ -214,6 +223,7 @@
                 id: event.payload.id,
                 fromTest: event.payload.from_test,
             };
+            isNotificationVisible = true;
         });
 
         // Start notification service
@@ -251,17 +261,18 @@
 >
     <div
         bind:this={avatarContainer}
-        class="absolute bottom-5 right-5 w-[80px] h-[80px] rounded-full overflow-hidden transition-all duration-300 ease-out z-2"
+        class="absolute -bottom-4 -right-2 scale-[75%] overflow-hidden transition-all duration-300 ease-out z-2"
         onclick={toggleMessage}
         role="button"
         tabindex="0"
         onkeydown={(e) => e.key === "Enter" && toggleMessage()}
         data-tauri-drag-region
     >
-        <img
-            src="https://i.pravatar.cc/80"
-            alt="AI Assistant Avatar"
-            class="w-full h-full object-cover pointer-events-none rounded-full z-2"
+        <DefaultAvatar
+            {isStreaming}
+            {isNotificationVisible}
+            {isCallingModel}
+            {isFocused}
         />
     </div>
     <!-- {#if currentNotification}
@@ -271,17 +282,32 @@
     {/if} -->
 
     {#if isFocused}
-        <button
-            class="absolute bottom-2 right-[80px] w-8 h-8 rounded-full bg-white/90 backdrop-blur-sm border
-            border-black/10 shadow-lg hover:bg-white hover:shadow-xl transition-all duration-200
-            flex items-center justify-center text-gray-600 hover:text-indigo-600 z-30"
-            onclick={openConfigWindow}
-            title="Open Configuration"
-            type="button"
+        <div
             transition:fade
+            class={`absolute bottom-2 ${isMessageVisible ? "right-[110px]" : "right-[80px]"} z-30 transition delay-150 duration-300 ease-in-out `}
         >
-            <Settings class="w-4 h-4" />
-        </button>
+            {#if isMessageVisible}
+                <Button
+                    class="h-8 w-26 px-2"
+                    size="none"
+                    variant="secondary"
+                    onclick={newChat}
+                    title="New Chat"
+                >
+                    <SquarePlus class="w-5 h-5" />
+                    New Chat
+                </Button>
+            {/if}
+            <Button
+                class=""
+                variant="secondary"
+                size="icon"
+                onclick={openConfigWindow}
+                title="Open Configuration"
+            >
+                <Settings class="w-8 h-8" />
+            </Button>
+        </div>
     {/if}
 
     <!-- Notification Circle -->
@@ -290,11 +316,10 @@
         {handleNotification}
     />
 
-    {#if isMessageVisible}
+    {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
-            {isAnalyzing}
-            isStreaming={false}
+            {isStreaming}
             onSend={() => callModel(true)}
             onStop={stopModel}
         />
@@ -306,7 +331,6 @@
             {error}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
-            onNewChat={newChat}
             {currentTool}
         />
     </div>
