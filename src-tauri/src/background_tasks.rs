@@ -32,7 +32,7 @@ async fn start_automatic_intention_analysis(
 
             match user_intention::analyze_current_user_intention(
                 &app_handle_clone,
-                Some((interval_minutes * 2) as i32), // double the interval for analysis
+                Some(30), // last 30 minutes
             )
             .await
             {
@@ -117,9 +117,11 @@ async fn start_automatic_screenshots(
                         _window_info.title, _window_info.llm_category, _window_info.llm_keywords
                     );
                 }
-                Err(_e) => {
-                    #[cfg(debug_assertions)]
-                    eprintln!("Debug: Automatic screenshot failed: {}", _e);
+                Err(e) => {
+                    if !e.contains("Avoiding reprocessing") {
+                        #[cfg(debug_assertions)]
+                        eprintln!("Debug: Automatic screenshot failed: {}", e);
+                    }
                 }
             }
         }

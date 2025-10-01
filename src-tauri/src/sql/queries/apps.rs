@@ -1,8 +1,8 @@
 use crate::sql::{
     convert_date_str_to_utc,
     error::DataError,
+    get_conn,
     model::{AppData, AppTransitionData, WindowFocusData, WindowInfoData},
-    DB,
 };
 use chrono::{DateTime, TimeZone, Utc};
 use rusqlite::{params, Connection};
@@ -15,11 +15,7 @@ pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataErr
         return Err(DataError::InvalidPid(0));
     }
 
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT INTO apps (pid, process_name, focus_time, cumulative_focus_time)
@@ -112,11 +108,7 @@ pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataErr
 
 /// Update the LLM summary for a given window ID
 pub fn update_llm_window_info(window: WindowInfoData) -> Result<(), DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let screenshot_data = crate::helpers::compress_string(&window.screenshot_url).ok();
 
@@ -151,11 +143,7 @@ pub fn update_llm_window_info(window: WindowInfoData) -> Result<(), DataError> {
 
 /// Delete all rows created before time seconds
 pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let date = Utc::now().timestamp() - seconds;
     let date_time = Utc.timestamp_opt(date as i64, 0).unwrap();
@@ -205,11 +193,7 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
 
 /// Delete all rows created before time seconds
 pub fn delete_app_transitions() -> Result<(), DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     // delete all rows from app_transitions table
     conn.execute("DELETE FROM app_transitions", ())?;
@@ -229,11 +213,7 @@ pub fn delete_app_transitions() -> Result<(), DataError> {
 
 /// Get WindowInfoData from a given window ID
 pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData>, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -292,11 +272,7 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
 
 /// Get all apps
 pub fn get_all_apps() -> Result<Vec<AppData>, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -341,13 +317,7 @@ pub fn get_all_apps() -> Result<Vec<AppData>, DataError> {
 pub fn get_currently_focused_app(conn: Option<&Connection>) -> Result<AppData, DataError> {
     let conn = match conn {
         Some(c) => c,
-        None => {
-            let conn_mutex = DB
-                .get()
-                .ok_or("Database has not been initialized.")
-                .unwrap();
-            &*conn_mutex.lock().unwrap()
-        }
+        None => &*get_conn()?,
     };
     let mut stmt = conn.prepare(
         "SELECT
@@ -391,8 +361,7 @@ pub fn get_transitions_in_time_window(
     start_time: DateTime<Utc>,
     end_time: DateTime<Utc>,
 ) -> Result<Vec<AppTransitionData>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -437,8 +406,7 @@ pub fn get_window_info_near_time(
     target_time: DateTime<Utc>,
     tolerance_minutes: i32,
 ) -> Result<WindowInfoData, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let start_time = target_time - chrono::Duration::minutes(tolerance_minutes as i64);
     let end_time = target_time + chrono::Duration::minutes(tolerance_minutes as i64);
@@ -504,8 +472,7 @@ pub fn search_window_info(
     limit: u32,
     hours_ago: u32,
 ) -> Result<Vec<WindowInfoData>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let now = chrono::Utc::now();
     let hours_ago = now - chrono::Duration::hours(hours_ago as i64);
@@ -577,8 +544,7 @@ pub fn get_windows_focus_by_title(
     start_time: DateTime<Utc>,
     end_time: DateTime<Utc>,
 ) -> Result<Vec<WindowFocusData>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "WITH transition_sums AS (

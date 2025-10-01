@@ -4,7 +4,7 @@ pub mod model;
 pub mod queries;
 use chrono::{DateTime, TimeZone, Utc};
 
-pub use main::{get_config, init, set_config_value, DB};
+pub use main::{get_config, get_conn, init, set_config_value};
 
 /// Converts a date string in SQLite Timestamp format to UTC DateTime.
 pub fn convert_date_str_to_utc(date_str: &str) -> Result<DateTime<Utc>, rusqlite::Error> {

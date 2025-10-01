@@ -1,12 +1,8 @@
-use crate::sql::{convert_date_str_to_utc, error::DataError, model::BanditStat, DB};
+use crate::sql::{convert_date_str_to_utc, error::DataError, get_conn, model::BanditStat};
 
 /// Inserts a bandit stat into the database
 pub fn insert_bandit_stat(bandit_stat: BanditStat) -> Result<i64, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT INTO bandit_stats (
@@ -30,8 +26,7 @@ pub fn insert_bandit_stat(bandit_stat: BanditStat) -> Result<i64, DataError> {
 
 /// Gets all bandit stats ordered by created_at descending
 pub fn get_all_bandit_stats() -> Result<Vec<BanditStat>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -68,8 +63,7 @@ pub fn get_all_bandit_stats() -> Result<Vec<BanditStat>, DataError> {
 
 /// Deletes all bandit stats from the database
 pub fn delete_all_bandit_stats() -> Result<(), DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute("DELETE FROM bandit_stats", [])?;
 

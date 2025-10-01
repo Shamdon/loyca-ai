@@ -1,4 +1,6 @@
-use crate::sql::{convert_date_str_to_utc, error::DataError, model::UserIntentionHistory, DB};
+use crate::sql::{
+    convert_date_str_to_utc, error::DataError, get_conn, model::UserIntentionHistory,
+};
 
 use rusqlite::params;
 use zerocopy::IntoBytes;
@@ -7,8 +9,7 @@ use zerocopy::IntoBytes;
 pub fn save_user_intention_history(
     intention_data: &UserIntentionHistory,
 ) -> Result<i64, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT INTO user_intention_history (
@@ -44,8 +45,7 @@ pub fn get_recent_user_intentions(
     limit: u32,
     time_window_minutes: i64,
 ) -> Result<Vec<UserIntentionHistory>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let now = chrono::Utc::now();
     let hours_ago = now - chrono::Duration::minutes(time_window_minutes);
@@ -96,8 +96,7 @@ pub fn get_recent_user_intentions(
 
 /// Gets user intention by id
 pub fn get_user_intention_by_id(id: i64) -> Result<UserIntentionHistory, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -140,8 +139,7 @@ pub fn search_user_intentions(
     limit: u32,
     hours_ago: u32,
 ) -> Result<Vec<UserIntentionHistory>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let now = chrono::Utc::now();
     let hours_ago = now - chrono::Duration::hours(hours_ago as i64);

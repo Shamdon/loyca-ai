@@ -13,6 +13,15 @@ use tauri::{App, Manager};
 // A thread-safe, lazily-initialized database connection singleton.
 pub static DB: OnceCell<Mutex<Connection>> = OnceCell::new();
 
+/// Get a database connection
+pub fn get_conn() -> Result<std::sync::MutexGuard<'static, Connection>, DataError> {
+    let conn_mutex = DB
+        .get()
+        .ok_or("Database has not been initialized.")
+        .unwrap();
+    Ok(conn_mutex.lock().unwrap())
+}
+
 pub fn init(app: &App) -> Result<(), DataError> {
     if DB.get().is_some() {
         return Ok(());
@@ -189,11 +198,7 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
 }
 
 pub fn get_config() -> Result<GlobalConfig, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     // Get all config values in a single query
     let mut stmt = conn.prepare("SELECT key, value FROM config")?;
@@ -233,11 +238,7 @@ pub fn set_config_value(key: &str, value: &str) -> Result<(), DataError> {
         )));
     }
 
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",

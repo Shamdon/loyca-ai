@@ -1,12 +1,8 @@
-use crate::sql::{convert_date_str_to_utc, error::DataError, model::MessageData, DB};
+use crate::sql::{convert_date_str_to_utc, error::DataError, get_conn, model::MessageData};
 
 /// Insert a new chat session
 pub fn insert_chat_session(title: String) -> Result<i64, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT INTO chat_sessions (
@@ -22,11 +18,7 @@ pub fn insert_chat_session(title: String) -> Result<i64, DataError> {
 
 /// Inserts a new chat message into the database
 pub fn insert_message(message: MessageData) -> Result<(), DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT INTO chat_messages (
@@ -49,8 +41,7 @@ pub fn insert_message(message: MessageData) -> Result<(), DataError> {
 
 /// Get messages by session id
 pub fn get_messages_by_session_id(session_id: i64) -> Result<Vec<MessageData>, DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     let mut stmt = conn.prepare(
         "SELECT
@@ -85,8 +76,7 @@ pub fn get_messages_by_session_id(session_id: i64) -> Result<Vec<MessageData>, D
 
 /// Deletes messages by session id
 pub fn delete_session_id(session_id: i64) -> Result<(), DataError> {
-    let conn_mutex = DB.get().unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "DELETE FROM chat_messages WHERE session_id = ?",

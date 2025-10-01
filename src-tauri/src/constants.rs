@@ -35,7 +35,7 @@ pub const USER_STATES: &[&str] = &[
 
 // For image analysis
 pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
-pub const TIME_DIFFERENCE_THRESHOLD: f32 = 60.0;
+pub const TIME_DIFFERENCE_THRESHOLD: f32 = 120.0;
 
 // For user intention
 pub const JACCARD_SIMILARITY_THRESHOLD: f64 = 0.7;
