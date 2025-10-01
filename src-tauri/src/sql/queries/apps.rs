@@ -326,32 +326,40 @@ pub fn get_window_info_by_pid_in_time_range(
     let start_time_str = start_time.format("%Y-%m-%d %H:%M:%S%.3f").to_string();
     let end_time_str = end_time.format("%Y-%m-%d %H:%M:%S%.3f").to_string();
 
-    let window_info_data_iter = stmt.query_map([pid.to_string(), start_time_str, end_time_str, limit.to_string()], |row| {
-        let created_at_str: String = row.get(8)?;
-        let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
-        let screenshot_url: String = screenshot_data
-            .as_ref()
-            .and_then(|data| crate::helpers::decompress_string(data).ok())
-            .unwrap_or("".to_string());
-        let description_embedding_raw: Vec<_> = row.get(9)?;
-        let description_embedding = description_embedding_raw
-            .iter()
-            .map(|&e| e as f32)
-            .collect();
-        Ok(WindowInfoData {
-            title: row.get(0)?,
-            process_name: row.get(1)?,
-            app_pid: row.get(2)?,
-            screenshot_url,
-            llm_description: row.get(4)?,
-            llm_keywords: row.get(5)?,
-            llm_category: row.get(6)?,
-            focus_time: row.get(7)?,
-            created_at,
-            description_embedding,
-        })
-    })?;
+    let window_info_data_iter = stmt.query_map(
+        [
+            pid.to_string(),
+            start_time_str,
+            end_time_str,
+            limit.to_string(),
+        ],
+        |row| {
+            let created_at_str: String = row.get(8)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+            let screenshot_url: String = screenshot_data
+                .as_ref()
+                .and_then(|data| crate::helpers::decompress_string(data).ok())
+                .unwrap_or("".to_string());
+            let description_embedding_raw: Vec<_> = row.get(9)?;
+            let description_embedding = description_embedding_raw
+                .iter()
+                .map(|&e| e as f32)
+                .collect();
+            Ok(WindowInfoData {
+                title: row.get(0)?,
+                process_name: row.get(1)?,
+                app_pid: row.get(2)?,
+                screenshot_url,
+                llm_description: row.get(4)?,
+                llm_keywords: row.get(5)?,
+                llm_category: row.get(6)?,
+                focus_time: row.get(7)?,
+                created_at,
+                description_embedding,
+            })
+        },
+    )?;
 
     let mut window_info_data = Vec::new();
     for window_info in window_info_data_iter {
@@ -367,9 +375,13 @@ pub fn get_apps_in_time_window(
     start_time: DateTime<Utc>,
     end_time: DateTime<Utc>,
 ) -> Result<Vec<AppData>, DataError> {
+    let owned_conn;
     let conn = match conn {
         Some(c) => c,
-        None => &*get_conn()?,
+        None => {
+            owned_conn = get_conn()?;
+            &owned_conn
+        }
     };
 
     let mut stmt = conn.prepare(

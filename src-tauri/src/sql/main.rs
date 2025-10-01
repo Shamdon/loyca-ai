@@ -6,24 +6,103 @@ use once_cell::sync::OnceCell;
 use rusqlite::{ffi::sqlite3_auto_extension, Connection};
 use sqlite_vec::sqlite3_vec_init;
 use std::fs;
-use std::sync::Mutex;
+use std::sync::mpsc;
+use std::thread;
 use std::{collections::HashMap, path::Path};
 use tauri::{App, Manager};
 
-// A thread-safe, lazily-initialized database connection singleton.
-pub static DB: OnceCell<Mutex<Connection>> = OnceCell::new();
+// Database connection pool
+pub struct DbPool {
+    sender: mpsc::Sender<mpsc::Sender<Connection>>,
+}
 
-/// Get a database connection
-pub fn get_conn() -> Result<std::sync::MutexGuard<'static, Connection>, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    Ok(conn_mutex.lock().unwrap())
+impl DbPool {
+    fn new(db_path: &Path, pool_size: usize) -> Result<Self, DataError> {
+        let (tx, rx): (
+            mpsc::Sender<mpsc::Sender<Connection>>,
+            mpsc::Receiver<mpsc::Sender<Connection>>,
+        ) = mpsc::channel();
+
+        let db_path = db_path.to_owned();
+        thread::spawn(move || {
+            let mut connections = Vec::new();
+
+            // Create pool of connections
+            for _ in 0..pool_size {
+                unsafe {
+                    sqlite3_auto_extension(Some(std::mem::transmute(
+                        sqlite3_vec_init as *const (),
+                    )));
+                }
+
+                match Connection::open(&db_path) {
+                    Ok(conn) => {
+                        // Configure connection for better concurrency
+                        let _ = conn.pragma_update(None, "foreign_keys", "ON");
+                        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+                        let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+                        let _ = conn.pragma_update(None, "cache_size", "1000");
+                        let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+                        let _ = conn.pragma_update(None, "busy_timeout", "30000");
+                        let _ = conn.pragma_update(None, "wal_autocheckpoint", "1000");
+                        connections.push(conn);
+                    }
+                    Err(_) => continue,
+                }
+            }
+
+            // Handle connection requests
+            while let Ok(response_tx) = rx.recv() {
+                if let Some(conn) = connections.pop() {
+                    let _ = response_tx.send(conn);
+                } else {
+                    // Create new connection if pool is empty
+                    unsafe {
+                        sqlite3_auto_extension(Some(std::mem::transmute(
+                            sqlite3_vec_init as *const (),
+                        )));
+                    }
+
+                    if let Ok(conn) = Connection::open(&db_path) {
+                        let _ = conn.pragma_update(None, "foreign_keys", "ON");
+                        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+                        let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+                        let _ = conn.pragma_update(None, "cache_size", "1000");
+                        let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+                        let _ = conn.pragma_update(None, "busy_timeout", "30000");
+                        let _ = conn.pragma_update(None, "wal_autocheckpoint", "1000");
+                        let _ = response_tx.send(conn);
+                    }
+                }
+            }
+        });
+
+        Ok(DbPool { sender: tx })
+    }
+
+    fn get_connection(&self) -> Result<Connection, DataError> {
+        let (tx, rx) = mpsc::channel();
+        self.sender
+            .send(tx)
+            .map_err(|_| DataError::DatabaseError("Pool closed".to_string()))?;
+        rx.recv()
+            .map_err(|_| DataError::DatabaseError("Failed to get connection".to_string()))
+    }
+}
+
+// A thread-safe, lazily-initialized database connection pool.
+pub static DB_POOL: OnceCell<DbPool> = OnceCell::new();
+
+/// Get a database connection from the pool
+pub fn get_conn() -> Result<Connection, DataError> {
+    match DB_POOL.get() {
+        Some(pool) => pool.get_connection(),
+        None => Err(DataError::DatabaseError("Pool not initialized".to_string())),
+    }
 }
 
 pub fn init(app: &App) -> Result<(), DataError> {
-    if DB.get().is_some() {
+    if DB_POOL.get().is_some() {
         return Ok(());
     }
 
@@ -36,24 +115,32 @@ pub fn init(app: &App) -> Result<(), DataError> {
     #[cfg(debug_assertions)]
     println!("Database path: {}", db_path.display());
 
+    // Create a single connection first to set up the database schema
     unsafe {
         sqlite3_auto_extension(Some(std::mem::transmute(sqlite3_vec_init as *const ())));
     }
+    let setup_conn = Connection::open(&db_path)?;
+    // Configure setup connection
+    setup_conn.pragma_update(None, "foreign_keys", "ON")?;
+    setup_conn.pragma_update(None, "journal_mode", "WAL")?;
+    setup_conn.pragma_update(None, "synchronous", "NORMAL")?;
+    setup_conn.pragma_update(None, "busy_timeout", "30000")?;
+    setup_database(&setup_conn, &app_data_dir)?;
+    drop(setup_conn);
 
-    let conn = Connection::open(&db_path)?;
+    // Create the connection pool (5 connections should be enough)
+    let pool = DbPool::new(&db_path, 5)?;
 
-    setup_database(&conn, &app_data_dir)?;
-
-    // Store the connection in our static variable for later use.
-    // The `set` method will fail if it's already been set, which is fine.
-    DB.set(Mutex::new(conn))?;
+    // Store the pool in our static variable
+    DB_POOL
+        .set(pool)
+        .map_err(|_| DataError::DatabaseError("Pool already initialized".to_string()))?;
 
     Ok(())
 }
 
 fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataError> {
-    // enable foreign key support
-    conn.execute("PRAGMA foreign_keys = ON", ())?;
+    // Foreign keys are already enabled in connection setup
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS apps (
