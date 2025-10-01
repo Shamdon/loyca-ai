@@ -4,12 +4,18 @@
     import type { BanditStat } from "$lib/types";
     import Button from "$lib/components/ui/button/button.svelte";
     import * as Card from "$lib/components/ui/card";
+    import * as Select from "$lib/components/ui/select/index.js";
+    import Label from "./ui/label/label.svelte";
+    import { createAutoRefresh } from "$lib/utils/auto-refresh";
     import {
         RotateCcw,
         TrendingUp,
         Target,
         Brain,
         TriangleAlert,
+        Settings,
+        Play,
+        Pause,
     } from "lucide-svelte";
     import AlertModal from "./AlertModal.svelte";
     import { LineChart } from "layerchart";
@@ -22,6 +28,22 @@
     let error = $state<string>("");
     let showRestartDialog = $state(false);
     let isRestarting = $state(false);
+
+    // Auto-refresh functionality
+    let refreshInterval = $state(10);
+
+    let autoRefreshManager: ReturnType<typeof createAutoRefresh>;
+
+    $effect(() => {
+        if (!autoRefreshManager) {
+            autoRefreshManager = createAutoRefresh({
+                enabled: true,
+                intervalSeconds: refreshInterval,
+                onRefresh: loadBanditStats,
+            });
+            autoRefreshManager.start();
+        }
+    });
 
     // Computed statistics
     let totalStats = $derived(banditStats.length);
@@ -144,10 +166,20 @@
 <div class="space-y-6">
     <div class="flex items-center justify-between">
         <div>
-            <h3 class="text-2xl font-bold tracking-tight">Bandit Statistics</h3>
+            <h3 class="text-3xl font-bold tracking-tight mb-2">
+                Bandit Statistics
+            </h3>
             <p class="text-muted-foreground">
                 Performance metrics and history of the contextual bandit
             </p>
+            <div class="flex items-center gap-1 text-green-600">
+                <div
+                    class="w-2 h-2 bg-green-500 rounded-full animate-pulse"
+                ></div>
+                <span class="text-xs">
+                    Auto-refresh every {refreshInterval}s
+                </span>
+            </div>
         </div>
     </div>
 
@@ -161,17 +193,6 @@
     {/if}
 
     <div class="flex gap-2">
-        <Button
-            variant="outline"
-            onclick={loadBanditStats}
-            disabled={isLoading}
-        >
-            {#if isLoading}
-                Loading...
-            {:else}
-                Refresh
-            {/if}
-        </Button>
         <Button
             variant="destructive"
             onclick={() => (showRestartDialog = true)}

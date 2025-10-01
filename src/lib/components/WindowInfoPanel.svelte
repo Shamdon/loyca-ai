@@ -16,6 +16,7 @@
         AppWindowIcon,
     } from "lucide-svelte";
     import Label from "./ui/label/label.svelte";
+    import { createAutoRefresh } from "$lib/utils/auto-refresh";
 
     let apps = $state<AppData[]>([]);
     let selectedApp = $state<AppData | null>(null);
@@ -27,9 +28,7 @@
     let showAllApps = $state(false);
 
     // Auto-refresh and time filtering
-    let autoRefresh = $state(true);
     let refreshInterval = $state(10); // seconds
-    let refreshTimer: ReturnType<typeof setInterval> | null = null;
     let timeRangeValue = $state("Last 24 Hours"); // hours - default to last 24 hours
     let timeRange = $state(24); // hours - default to last 24 hours
 
@@ -39,6 +38,19 @@
         { value: 12, label: "Last 12 Hours" },
         { value: 24, label: "Last 24 Hours" },
     ];
+
+    let autoRefreshManager: ReturnType<typeof createAutoRefresh>;
+
+    $effect(() => {
+        if (!autoRefreshManager) {
+            autoRefreshManager = createAutoRefresh({
+                enabled: true,
+                intervalSeconds: refreshInterval,
+                onRefresh: refreshApps,
+            });
+            autoRefreshManager.start();
+        }
+    });
 
     async function loadApps() {
         try {
@@ -96,15 +108,6 @@
         }
     }
 
-    function startAutoRefresh() {
-        if (refreshTimer) {
-            clearInterval(refreshTimer);
-        }
-        if (autoRefresh && refreshInterval > 0) {
-            refreshTimer = setInterval(refreshApps, refreshInterval * 1000);
-        }
-    }
-
     $effect(() => {
         if (timeRangeValue) {
             timeRange =
@@ -151,58 +154,48 @@
 
     onMount(() => {
         loadApps();
-        if (autoRefresh) {
-            startAutoRefresh();
-        }
-    });
-
-    onDestroy(() => {
-        if (refreshTimer) {
-            clearInterval(refreshTimer);
-        }
     });
 </script>
 
 <div class="max-w-6xl mx-auto space-y-8">
     <div>
-        <h2 class="text-3xl font-bold tracking-tight mb-2">
-            Window Activity Tracker
-        </h2>
-        <p class="text-muted-foreground mb-6">
-            Monitor application usage and window activity across your system.
-        </p>
-
-        <!-- Controls Section -->
-        <div class="bg-gray-50 rounded-lg p-4 mb-6 space-y-4">
-            <div class="flex flex-wrap items-center gap-4">
-                <!-- Time Range Filter -->
-                <div class="flex items-center gap-2">
-                    <Label for="timeRange" class="text-sm font-medium"
-                        >Time Range:</Label
-                    >
-                    <Select.Root type="single" bind:value={timeRangeValue}>
-                        <Select.Trigger class="w-[180px]"
-                            >{timeRangeValue}</Select.Trigger
-                        >
-                        <Select.Content>
-                            {#each timeRangeOptions as option (option.value)}
-                                <Select.Item value={option.label}
-                                    >{option.label}</Select.Item
-                                >
-                            {/each}
-                        </Select.Content>
-                    </Select.Root>
-                </div>
-                <div class="flex items-center gap-1 text-green-600">
-                    <div
-                        class="w-2 h-2 bg-green-500 rounded-full animate-pulse"
-                    ></div>
-                    <span class="text-xs"
-                        >Auto-refresh every {refreshInterval}s</span
-                    >
-                </div>
+        <div class="relativeflex items-center justify-between mb-2">
+            <h2 class="text-3xl font-bold tracking-tight mb-2">
+                Window Activity Tracker
+            </h2>
+            <p class="text-muted-foreground">
+                Monitor application usage and window activity across your
+                system.
+            </p>
+            <div class="flex items-center gap-1 text-green-600">
+                <div
+                    class="w-2 h-2 bg-green-500 rounded-full animate-pulse"
+                ></div>
+                <span class="text-xs"
+                    >Auto-refresh every {refreshInterval}s</span
+                >
             </div>
         </div>
+        <!-- Controls Section -->
+        <Card.Root class="p-4 text-center w-full shadow-none border-none">
+            <div class="flex items-center gap-2">
+                <Label for="timeRange" class="text-sm font-bold"
+                    >Time Range:</Label
+                >
+                <Select.Root type="single" bind:value={timeRangeValue}>
+                    <Select.Trigger class="w-[180px]"
+                        >{timeRangeValue}</Select.Trigger
+                    >
+                    <Select.Content>
+                        {#each timeRangeOptions as option (option.value)}
+                            <Select.Item value={option.label}
+                                >{option.label}</Select.Item
+                            >
+                        {/each}
+                    </Select.Content>
+                </Select.Root>
+            </div>
+        </Card.Root>
     </div>
 
     {#if error}
@@ -310,7 +303,9 @@
         </div>
 
         <!-- Window Information -->
-        <div class="w-2/3 bg-white border border-gray-200 rounded-lg p-6">
+        <div
+            class="max-w-full lg:w-2/3 bg-white border border-gray-200 rounded-lg p-6"
+        >
             {#if selectedApp}
                 <div class="flex items-center justify-between mb-4">
                     <div>
