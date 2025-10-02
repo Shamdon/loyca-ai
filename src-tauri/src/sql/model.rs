@@ -47,7 +47,9 @@ pub struct AppTransitionData {
 pub struct GlobalConfig {
     pub api_key: String,
     pub base_url: String,
-    pub model: String,
+    pub use_same_model: String,
+    pub vision_model: String,
+    pub chat_model: String,
     pub enable_background_tasks: String,
     pub screenshot_delay: String,
     pub user_intention_delay: String,
@@ -71,7 +73,9 @@ impl GlobalConfig {
         &[
             "api_key",
             "base_url",
-            "model",
+            "use_same_model",
+            "vision_model",
+            "chat_model",
             "enable_background_tasks",
             "screenshot_delay",
             "user_intention_delay",

@@ -68,10 +68,21 @@ impl LLMClient {
 
         let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
 
+        // stream is only enabled for chat
+        let model = if config.use_same_model == "true" {
+            config.vision_model
+        } else {
+            if stream {
+                config.chat_model
+            } else {
+                config.vision_model
+            }
+        };
+
         Self {
             client: HttpClient::new(),
             stream,
-            model: config.model,
+            model,
             api_key: config.api_key,
             base_url: config.base_url,
             temperature,

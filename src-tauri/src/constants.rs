@@ -1,5 +1,5 @@
-pub const MODEL_NAME: &str = "baidu/ernie-4.5-vl-28b-a3b";
-pub const BASE_URL: &str = "https://openrouter.ai/api";
+pub const MODEL_NAME: &str = "qwen/qwen2.5-vl-7b";
+pub const BASE_URL: &str = "http://127.0.0.1:1234";
 pub const CONTEXT_WINDOW: usize = 10;
 
 //// Possible window labels

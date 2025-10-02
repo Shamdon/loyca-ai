@@ -11,6 +11,7 @@
     import type { EmbeddingServiceInfo } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
     import { TriangleAlert } from "lucide-svelte";
+    import Button from "./ui/button/button.svelte";
 
     let featureExtractorProgress = $state(0);
     let featureExtractorInfo = $state<EmbeddingServiceInfo>({
@@ -124,7 +125,7 @@
                         <div
                             class="flex items-center gap-2 text-sm text-green-600"
                         >
-                            <span>Connection successful</span>
+                            <span>Valid Connection</span>
                         </div>
                     {:else}
                         <div
@@ -136,14 +137,14 @@
                 </div>
             </div>
             <div class="relative">
-                <button
-                    class="absolute right-2 top-1 px-3 py-1 text-sm bg-blue-500 text-white rounded hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed"
+                <Button
+                    class="absolute right-0 top-0 px-3 py-1 "
                     onclick={validateConnection}
                     disabled={!globalConfig.base_url.startsWith("http://") &&
                         !globalConfig.base_url.startsWith("https://")}
                 >
                     Test
-                </button>
+                </Button>
 
                 <Input
                     id="url"
@@ -182,23 +183,82 @@
         </div>
 
         <div class="grid w-full items-center gap-1.5">
-            <Label for="model"
-                >Model <p class="italic text-muted-foreground/60">
-                    must have vision support
-                </p></Label
-            >
-            <Input
-                id="model"
-                type="text"
-                placeholder="e.g., qwen/qwen2.5-vl-7b"
-                bind:value={globalConfig.model}
-                oninput={(e) =>
-                    globalConfig.debounceSaveConfig(
-                        "model",
-                        e.currentTarget.value,
-                    )}
-            />
+            <div class="flex items-center space-x-2 mb-3">
+                <Switch
+                    id="use-same-model"
+                    bind:checked={globalConfig.use_same_model}
+                    onCheckedChange={(checked) =>
+                        globalConfig.debounceSaveConfig(
+                            "use_same_model",
+                            String(checked),
+                        )}
+                />
+                <Label for="use-same-model"
+                    >Use the same model for everything</Label
+                >
+            </div>
         </div>
+
+        {#if globalConfig.use_same_model}
+            <div class="grid w-full items-center gap-1.5">
+                <Label for="model">Model</Label>
+                <p
+                    class="flex items-center gap-1 text-sm text-muted-foreground"
+                >
+                    <TriangleAlert class="size-4" />
+                    Must have vision support
+                </p>
+                <Input
+                    id="model"
+                    type="text"
+                    placeholder="e.g., qwen/qwen2.5-vl-7b"
+                    bind:value={globalConfig.vision_model}
+                    oninput={(e) =>
+                        globalConfig.debounceSaveConfig(
+                            "vision_model",
+                            e.currentTarget.value,
+                        )}
+                />
+            </div>
+        {:else}
+            <div class="space-y-4">
+                <div class="grid w-full items-center gap-1.5">
+                    <Label for="vision_model">Vision Model</Label>
+                    <p class="text-sm text-muted-foreground">
+                        For Screenshot and User Intention Analysis
+                    </p>
+                    <Input
+                        id="model"
+                        type="text"
+                        placeholder="e.g., qwen/qwen2.5-vl-7b"
+                        bind:value={globalConfig.vision_model}
+                        oninput={(e) =>
+                            globalConfig.debounceSaveConfig(
+                                "vision_model",
+                                e.currentTarget.value,
+                            )}
+                    />
+                </div>
+
+                <div class="grid w-full items-center gap-1.5">
+                    <Label for="chat_model">Chat Model</Label>
+                    <p class="text-sm text-muted-foreground">
+                        For Suggestions and Chat
+                    </p>
+                    <Input
+                        id="chat_model"
+                        type="text"
+                        placeholder="e.g., qwen/qwen3-4b-thinking-2507"
+                        bind:value={globalConfig.chat_model}
+                        oninput={(e) =>
+                            globalConfig.debounceSaveConfig(
+                                "chat_model",
+                                e.currentTarget.value,
+                            )}
+                    />
+                </div>
+            </div>
+        {/if}
 
         <div class="border-b border-gray-300 my-4"></div>
 

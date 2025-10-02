@@ -303,7 +303,9 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
     Ok(GlobalConfig {
         api_key: get_value("api_key", "None".to_string()),
         base_url: get_value("base_url", constants::BASE_URL.to_string()),
-        model: get_value("model", constants::MODEL_NAME.to_string()),
+        use_same_model: get_value("use_same_model", "true".to_string()),
+        vision_model: get_value("vision_model", constants::MODEL_NAME.to_string()),
+        chat_model: get_value("chat_model", constants::MODEL_NAME.to_string()),
         enable_background_tasks: get_value("enable_background_tasks", "false".to_string()),
         screenshot_delay: get_value(
             "screenshot_delay",
