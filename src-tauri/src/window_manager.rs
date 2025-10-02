@@ -1052,12 +1052,6 @@ pub fn capture_active_window() -> Result<image::RgbaImage, String> {
     let window_info =
         get_active_window_info().map_err(|e| format!("Failed to get window info: {}", e))?;
 
-    #[cfg(debug_assertions)]
-    eprintln!(
-        "Debug: Capturing window area - title: '{}', geometry: {}x{} at ({}, {})",
-        window_info.title, window_info.width, window_info.height, window_info.x, window_info.y
-    );
-
     // Validate coordinates and dimensions
     if window_info.width == 0 || window_info.height == 0 {
         return Err(format!(

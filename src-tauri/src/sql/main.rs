@@ -6,15 +6,103 @@ use once_cell::sync::OnceCell;
 use rusqlite::{ffi::sqlite3_auto_extension, Connection};
 use sqlite_vec::sqlite3_vec_init;
 use std::fs;
-use std::sync::Mutex;
+use std::sync::mpsc;
+use std::thread;
 use std::{collections::HashMap, path::Path};
 use tauri::{App, Manager};
 
-// A thread-safe, lazily-initialized database connection singleton.
-pub static DB: OnceCell<Mutex<Connection>> = OnceCell::new();
+// Database connection pool
+pub struct DbPool {
+    sender: mpsc::Sender<mpsc::Sender<Connection>>,
+}
+
+impl DbPool {
+    fn new(db_path: &Path, pool_size: usize) -> Result<Self, DataError> {
+        let (tx, rx): (
+            mpsc::Sender<mpsc::Sender<Connection>>,
+            mpsc::Receiver<mpsc::Sender<Connection>>,
+        ) = mpsc::channel();
+
+        let db_path = db_path.to_owned();
+        thread::spawn(move || {
+            let mut connections = Vec::new();
+
+            // Create pool of connections
+            for _ in 0..pool_size {
+                unsafe {
+                    sqlite3_auto_extension(Some(std::mem::transmute(
+                        sqlite3_vec_init as *const (),
+                    )));
+                }
+
+                match Connection::open(&db_path) {
+                    Ok(conn) => {
+                        // Configure connection for better concurrency
+                        let _ = conn.pragma_update(None, "foreign_keys", "ON");
+                        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+                        let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+                        let _ = conn.pragma_update(None, "cache_size", "1000");
+                        let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+                        let _ = conn.pragma_update(None, "busy_timeout", "30000");
+                        let _ = conn.pragma_update(None, "wal_autocheckpoint", "1000");
+                        connections.push(conn);
+                    }
+                    Err(_) => continue,
+                }
+            }
+
+            // Handle connection requests
+            while let Ok(response_tx) = rx.recv() {
+                if let Some(conn) = connections.pop() {
+                    let _ = response_tx.send(conn);
+                } else {
+                    // Create new connection if pool is empty
+                    unsafe {
+                        sqlite3_auto_extension(Some(std::mem::transmute(
+                            sqlite3_vec_init as *const (),
+                        )));
+                    }
+
+                    if let Ok(conn) = Connection::open(&db_path) {
+                        let _ = conn.pragma_update(None, "foreign_keys", "ON");
+                        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+                        let _ = conn.pragma_update(None, "synchronous", "NORMAL");
+                        let _ = conn.pragma_update(None, "cache_size", "1000");
+                        let _ = conn.pragma_update(None, "temp_store", "MEMORY");
+                        let _ = conn.pragma_update(None, "busy_timeout", "30000");
+                        let _ = conn.pragma_update(None, "wal_autocheckpoint", "1000");
+                        let _ = response_tx.send(conn);
+                    }
+                }
+            }
+        });
+
+        Ok(DbPool { sender: tx })
+    }
+
+    fn get_connection(&self) -> Result<Connection, DataError> {
+        let (tx, rx) = mpsc::channel();
+        self.sender
+            .send(tx)
+            .map_err(|_| DataError::DatabaseError("Pool closed".to_string()))?;
+        rx.recv()
+            .map_err(|_| DataError::DatabaseError("Failed to get connection".to_string()))
+    }
+}
+
+// A thread-safe, lazily-initialized database connection pool.
+pub static DB_POOL: OnceCell<DbPool> = OnceCell::new();
+
+/// Get a database connection from the pool
+pub fn get_conn() -> Result<Connection, DataError> {
+    match DB_POOL.get() {
+        Some(pool) => pool.get_connection(),
+        None => Err(DataError::DatabaseError("Pool not initialized".to_string())),
+    }
+}
 
 pub fn init(app: &App) -> Result<(), DataError> {
-    if DB.get().is_some() {
+    if DB_POOL.get().is_some() {
         return Ok(());
     }
 
@@ -27,34 +115,40 @@ pub fn init(app: &App) -> Result<(), DataError> {
     #[cfg(debug_assertions)]
     println!("Database path: {}", db_path.display());
 
+    // Create a single connection first to set up the database schema
     unsafe {
         sqlite3_auto_extension(Some(std::mem::transmute(sqlite3_vec_init as *const ())));
     }
+    let setup_conn = Connection::open(&db_path)?;
+    // Configure setup connection
+    setup_conn.pragma_update(None, "foreign_keys", "ON")?;
+    setup_conn.pragma_update(None, "journal_mode", "WAL")?;
+    setup_conn.pragma_update(None, "synchronous", "NORMAL")?;
+    setup_conn.pragma_update(None, "busy_timeout", "30000")?;
+    setup_database(&setup_conn, &app_data_dir)?;
+    drop(setup_conn);
 
-    let conn = Connection::open(&db_path)?;
+    // Create the connection pool (5 connections should be enough)
+    let pool = DbPool::new(&db_path, 5)?;
 
-    setup_database(&conn, &app_data_dir)?;
-
-    // Store the connection in our static variable for later use.
-    // The `set` method will fail if it's already been set, which is fine.
-    DB.set(Mutex::new(conn))?;
+    // Store the pool in our static variable
+    DB_POOL
+        .set(pool)
+        .map_err(|_| DataError::DatabaseError("Pool already initialized".to_string()))?;
 
     Ok(())
 }
 
 fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataError> {
-    // enable foreign key support
-    conn.execute("PRAGMA foreign_keys = ON", ())?;
+    // Foreign keys are already enabled in connection setup
 
     conn.execute(
         "CREATE TABLE IF NOT EXISTS apps (
             pid INTEGER PRIMARY KEY NOT NULL,
             focus_time INTEGER NOT NULL,
             process_name TEXT NOT NULL,
-            cumulative_focus_time INTEGER NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-            llm_summary TEXT,
             is_focused BOOLEAN DEFAULT FALSE
         )",
         (),
@@ -189,11 +283,7 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
 }
 
 pub fn get_config() -> Result<GlobalConfig, DataError> {
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     // Get all config values in a single query
     let mut stmt = conn.prepare("SELECT key, value FROM config")?;
@@ -211,12 +301,21 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         |key: &str, default: String| -> String { config_map.get(key).cloned().unwrap_or(default) };
 
     Ok(GlobalConfig {
-        api_key: get_value("api_key", String::new()),
+        api_key: get_value("api_key", "None".to_string()),
         base_url: get_value("base_url", constants::BASE_URL.to_string()),
-        model: get_value("model", constants::MODEL_NAME.to_string()),
-        enable_background_tasks: get_value("enable_background_tasks", String::new()),
-        screenshot_delay: get_value("screenshot_delay", String::new()),
-        user_intention_delay: get_value("user_intention_delay", String::new()),
+        use_same_model: get_value("use_same_model", "true".to_string()),
+        vision_model: get_value("vision_model", constants::MODEL_NAME.to_string()),
+        chat_model: get_value("chat_model", constants::MODEL_NAME.to_string()),
+        enable_background_tasks: get_value("enable_background_tasks", "false".to_string()),
+        screenshot_delay: get_value(
+            "screenshot_delay",
+            constants::SCREENSHOT_DELAY_SECONDS.to_string(),
+        ),
+        user_intention_delay: get_value(
+            "user_intention_delay",
+            constants::USER_INTENTION_DELAY_MINUTES.to_string(),
+        ),
+        window_time_minutes: get_value("window_time", constants::WINDOW_TIME_MINUTES.to_string()),
         app_path: get_value("app_path", String::new()),
     })
 }
@@ -233,11 +332,7 @@ pub fn set_config_value(key: &str, value: &str) -> Result<(), DataError> {
         )));
     }
 
-    let conn_mutex = DB
-        .get()
-        .ok_or("Database has not been initialized.")
-        .unwrap();
-    let conn = conn_mutex.lock().unwrap();
+    let conn = get_conn()?;
 
     conn.execute(
         "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",

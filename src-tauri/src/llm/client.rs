@@ -4,7 +4,7 @@ use crate::{
         mcp::McpManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
-    sql::model::GlobalConfig,
+    sql::{self, model::GlobalConfig},
 };
 use futures_util::StreamExt;
 use reqwest::{Client as HttpClient, Response as HttpResponse};
@@ -59,30 +59,69 @@ impl LLMClient {
         tools: Option<Vec<Tool>>,
         temperature: f32,
     ) -> Self {
-        let mut full_url = config.base_url;
-        full_url.push_str("/v1/chat/completions");
-
         let cancellation_token = CancellationToken::new();
-        {
+        if stream {
+            // Set the cancellation token for the current request only if stream is true
             let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
             *global_token = Some(cancellation_token.clone());
         }
 
         let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
 
+        // stream is only enabled for chat
+        let model = if config.use_same_model == "true" {
+            config.vision_model
+        } else {
+            if stream {
+                config.chat_model
+            } else {
+                config.vision_model
+            }
+        };
+
         Self {
             client: HttpClient::new(),
             stream,
-            model: config.model,
+            model,
             api_key: config.api_key,
-            base_url: full_url,
+            base_url: config.base_url,
             temperature,
             tools: Some(merged_tools),
             cancellation_token,
         }
     }
 
+    pub async fn validate_connection(&self) -> Result<bool, String> {
+        let mut full_url = self.base_url.clone();
+        if self.base_url.contains("openrouter") {
+            full_url.push_str("/v1/key");
+        } else {
+            full_url.push_str("/v1/models");
+        }
+
+        let response = self
+            .client
+            .get(&full_url)
+            .header("Authorization", format!("Bearer {}", self.api_key))
+            .send()
+            .await;
+
+        match response {
+            Ok(resp) => {
+                if resp.status().is_success() {
+                    Ok(true)
+                } else {
+                    Err("Invalid API key".to_string())
+                }
+            }
+            Err(err) => Err(err.to_string()),
+        }
+    }
+
     pub async fn complete(&self, messages: Vec<Message>) -> Result<HttpResponse, String> {
+        let mut full_url = self.base_url.clone();
+        full_url.push_str("/v1/chat/completions");
+
         let request_body = CompletionRequest {
             stream: self.stream,
             messages,
@@ -93,7 +132,7 @@ impl LLMClient {
 
         let response = self
             .client
-            .post(&self.base_url)
+            .post(&full_url)
             .header("Content-Type", "application/json")
             .header("Authorization", format!("Bearer {}", self.api_key))
             .json(&request_body)
@@ -275,11 +314,6 @@ impl LLMClient {
             .json()
             .await
             .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
-
-        {
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = None;
-        }
 
         if let Some(choice) = api_response.choices.first() {
             let tool_calls = choice.message.tool_calls.clone().unwrap_or_default();

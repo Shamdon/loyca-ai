@@ -4,6 +4,8 @@ use thiserror::Error;
 pub enum DataError {
     #[error("A database error occurred: {0}")]
     DatabaseConnection(#[from] rusqlite::Error),
+    #[error("Database error: {0}")]
+    DatabaseError(String),
     #[error("The requested item was not found in the database.")]
     NotFound,
     #[error("Invalid key: '{0}'")]

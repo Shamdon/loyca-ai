@@ -114,8 +114,8 @@ impl BanditContext {
             _ => rng.random_range(60..600),                       // 1-10 minutes
         };
 
-        // Cumulative focus time (total time spent on this app category today)
-        let cumulative_focus_time = match user_state.as_str() {
+        // Total focus time (total time spent on this app category today)
+        let total_focus_time = match user_state.as_str() {
             "flowing" | "focused" => rng.random_range(1800..14400), // 30 minutes to 4 hours
             "struggling" => rng.random_range(300..3600),            // 5 minutes to 1 hour
             _ => rng.random_range(600..7200),                       // 10 minutes to 2 hours
@@ -175,7 +175,7 @@ impl BanditContext {
             user_state,
             app_category,
             focus_time,
-            cumulative_focus_time,
+            total_focus_time,
             duration_since_last,
             num_transitions,
             most_frequent_category,

@@ -9,7 +9,9 @@ const debouncedSetConfig = debounce(async (key: string, value: string) => {
 export class GlobalConfig {
   api_key = $state<string>("NONE");
   base_url = $state<string>("https://openrouter.ai/api");
-  model = $state<string>("baidu/ernie-4.5-vl-28b-a3b");
+  use_same_model = $state<boolean>(true);
+  vision_model = $state<string>("baidu/ernie-4.5-vl-28b-a3b");
+  chat_model = $state<string>("llama-3.1-8b-instruct");
   enable_background_tasks = $state<boolean>(false);
   screenshot_delay = $state<number>(10);
   user_intention_delay = $state<number>(15);
@@ -27,9 +29,14 @@ export class GlobalConfig {
     if (sqlGlobalConfig.base_url) {
       this.base_url = sqlGlobalConfig.base_url;
     }
-
-    if (sqlGlobalConfig.model) {
-      this.model = sqlGlobalConfig.model;
+    if (sqlGlobalConfig.use_same_model) {
+      this.use_same_model = String(sqlGlobalConfig.use_same_model) === "true";
+    }
+    if (sqlGlobalConfig.vision_model) {
+      this.vision_model = sqlGlobalConfig.vision_model;
+    }
+    if (sqlGlobalConfig.chat_model) {
+      this.chat_model = sqlGlobalConfig.chat_model;
     }
     if (sqlGlobalConfig.enable_background_tasks) {
       this.enable_background_tasks =

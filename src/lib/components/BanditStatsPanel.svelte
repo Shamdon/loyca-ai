@@ -4,24 +4,42 @@
     import type { BanditStat } from "$lib/types";
     import Button from "$lib/components/ui/button/button.svelte";
     import * as Card from "$lib/components/ui/card";
-    import {
-        RotateCcw,
-        TrendingUp,
-        Target,
-        Brain,
-        TriangleAlert,
-    } from "lucide-svelte";
-    import AlertModal from "./AlertModal.svelte";
+    import * as Select from "$lib/components/ui/select/index.js";
+    import { createAutoRefresh } from "$lib/utils/auto-refresh";
+    import { TrendingUp, Target, Brain } from "lucide-svelte";
     import { LineChart } from "layerchart";
     import { scaleUtc, scalePoint } from "d3-scale";
     import { curveStep } from "d3-shape";
     import * as Chart from "$lib/components/ui/chart/index.js";
+    import AutoRefresh from "./AutoRefresh.svelte";
 
     let banditStats = $state<BanditStat[]>([]);
     let isLoading = $state(false);
     let error = $state<string>("");
-    let showRestartDialog = $state(false);
-    let isRestarting = $state(false);
+
+    // Auto-refresh functionality
+    let autoRefresh = $state(false);
+    let refreshInterval = $state(30);
+
+    let autoRefreshManager: ReturnType<typeof createAutoRefresh>;
+
+    $effect(() => {
+        if (!autoRefreshManager) {
+            autoRefreshManager = createAutoRefresh({
+                enabled: true,
+                intervalSeconds: refreshInterval,
+                onRefresh: loadBanditStats,
+            });
+        }
+    });
+
+    $effect(() => {
+        if (autoRefresh) {
+            autoRefreshManager.start();
+        } else {
+            autoRefreshManager.stop();
+        }
+    });
 
     // Computed statistics
     let totalStats = $derived(banditStats.length);
@@ -98,21 +116,6 @@
         }
     }
 
-    async function handleRestartBandit() {
-        isRestarting = true;
-        try {
-            await invoke("restart_contextual_bandit");
-            showRestartDialog = false;
-            // Reload stats after restart
-            await loadBanditStats();
-        } catch (err) {
-            error = err instanceof Error ? err.message : String(err);
-            console.error("Failed to restart bandit:", err);
-        } finally {
-            isRestarting = false;
-        }
-    }
-
     function formatDate(dateStr: string): string {
         return new Date(dateStr).toLocaleString();
     }
@@ -144,10 +147,13 @@
 <div class="space-y-6">
     <div class="flex items-center justify-between">
         <div>
-            <h3 class="text-2xl font-bold tracking-tight">Bandit Statistics</h3>
+            <h2 class="text-3xl font-bold tracking-tight mb-2">
+                Bandit Statistics
+            </h2>
             <p class="text-muted-foreground">
                 Performance metrics and history of the contextual bandit
             </p>
+            <AutoRefresh {refreshInterval} bind:autoRefresh />
         </div>
     </div>
 
@@ -159,35 +165,6 @@
             <p class="text-red-600 text-sm mt-1">{error}</p>
         </div>
     {/if}
-
-    <div class="flex gap-2">
-        <Button
-            variant="outline"
-            onclick={loadBanditStats}
-            disabled={isLoading}
-        >
-            {#if isLoading}
-                Loading...
-            {:else}
-                Refresh
-            {/if}
-        </Button>
-        <Button
-            variant="destructive"
-            onclick={() => (showRestartDialog = true)}
-        >
-            <RotateCcw class="w-4 h-4 mr-2" />
-            Restart Bandit
-        </Button>
-        <AlertModal
-            bind:open={showRestartDialog}
-            title="Restart Contextual Bandit"
-            description="This will permanently delete all bandit statistics and the trained model. A new model will be initialized from scratch. This action cannot be undone."
-            onConfirm={handleRestartBandit}
-            buttonLabel="Restart"
-            onOpenChange={(open) => (showRestartDialog = open)}
-        />
-    </div>
 
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -241,7 +218,7 @@
     </div>
 
     <!-- User State Fluctuation Chart -->
-    {#if totalStats >= 0}
+    {#if totalStats > 0}
         <Card.Root>
             <Card.Header>
                 <Card.Title>User State Fluctuations</Card.Title>

@@ -95,7 +95,7 @@ pub fn initialize_bandit_agent() -> Result<(), String> {
         user_state: "idle".to_string(),
         app_category: "other".to_string(),
         focus_time: 0,
-        cumulative_focus_time: 0,
+        total_focus_time: 0,
         duration_since_last: 0,
         num_transitions: 0,
         most_frequent_category: "other".to_string(),
@@ -139,12 +139,19 @@ pub fn generate_bandit_context(
             pid: 0,
             process_name: "unknown".to_string(),
             focus_time: 0,
-            cumulative_focus_time: 0,
+            total_focus_time: 0,
             created_at: Utc::now(),
             updated_at: Utc::now(),
-            llm_summary: None,
-            title: "unknown".to_string(),
+            title: Some("unknown".to_string()),
+            category: Some("unknown".to_string()),
+            is_focused: true,
         });
+
+    let current_category = if current_app.category.is_some() {
+        current_app.category.clone().unwrap()
+    } else {
+        "unknown".to_string()
+    };
 
     // Get transitions in last hour to calculate num_transitions
     let one_hour_ago = user_intention.created_at - chrono::Duration::hours(1);
@@ -152,15 +159,6 @@ pub fn generate_bandit_context(
         sql::queries::get_transitions_in_time_window(one_hour_ago, user_intention.created_at)
             .unwrap_or_default();
     let num_transitions = transitions.len() as u32;
-
-    // Get most recent window info for app category
-    let app_category = if current_app.pid > 0 {
-        sql::queries::get_window_info_near_time(current_app.pid, current_app.updated_at, 5)
-            .map(|w| w.llm_category)
-            .unwrap_or_else(|_| "other".to_string())
-    } else {
-        "other".to_string()
-    };
 
     // Calculate most frequent category from recent transitions
     let mut category_counts = std::collections::HashMap::new();
@@ -175,10 +173,10 @@ pub fn generate_bandit_context(
         .into_iter()
         .max_by_key(|(_, count)| *count)
         .map(|(cat, _)| cat)
-        .unwrap_or_else(|| app_category.clone());
+        .unwrap_or_else(|| current_category.clone());
 
     // Calculate cumulative focus time (approximate as current focus time for now)
-    let cumulative_focus_time = current_app.cumulative_focus_time as i64;
+    let total_focus_time = current_app.total_focus_time as i64;
 
     // Calculate duration since last transition
     let duration_since_last = transitions
@@ -242,9 +240,9 @@ pub fn generate_bandit_context(
 
     let context = BanditContext {
         user_state: user_intention.llm_user_state.clone(),
-        app_category,
+        app_category: current_category,
         focus_time: current_app.focus_time as i64,
-        cumulative_focus_time,
+        total_focus_time,
         duration_since_last,
         num_transitions,
         most_frequent_category,

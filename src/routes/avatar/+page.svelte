@@ -2,14 +2,18 @@
     import { onMount } from "svelte";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
-    import { MessageProcessor } from "$lib/utils/messageProcessor";
+    import {
+        parseMessage,
+        createDemoMessage,
+        isCurrentlyThinking,
+        type MessagePart,
+    } from "$lib/utils/messageParser";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
-    import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
     import { Settings, SquarePlus } from "lucide-svelte";
     import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
-    import DefaultAvatar from "./components/DefaultAvatar.svelte";
+    import DefaultAvatar from "$lib/components/avatar/DefaultAvatar.svelte";
     import { fade } from "svelte/transition";
 
     // --- State ---
@@ -17,12 +21,14 @@
     let avatarContainer = $state<HTMLDivElement | null>(null);
     let customPrompt = $state("");
     let error = $state("");
-    let lastMessage = $state("");
+    let fullMessageContent = $state(""); // Holds the raw, concatenated string
+    let messageParts = $state<MessagePart[]>([]); // Holds the parsed components
+
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
     let isStreaming = $state(false);
     let isCallingModel = $state(false);
-    let isNotificationVisible = $state(false);
+    let isThinking = $state(false);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
@@ -78,10 +84,26 @@
         }, 50);
     });
 
+    $effect(() => {
+        // When the raw message content changes, re-parse it
+        messageParts = parseMessage(fullMessageContent);
+        if (isStreaming) {
+            isThinking = isCurrentlyThinking(fullMessageContent);
+        }
+    });
+
+    $effect(() => {
+        // When parts update, trigger a window resize
+        if (messageParts.length > 0) {
+            setTimeout(() => {
+                updateWindowSize();
+            }, 50);
+        }
+    });
+
     const showMessage = (message: string) => {
-        lastMessage = message;
+        fullMessageContent = message;
         isMessageVisible = true;
-        // Update window size after content is likely rendered
         setTimeout(() => {
             updateWindowSize();
         }, 100);
@@ -95,8 +117,8 @@
     const toggleMessage = () => {
         if (isMessageVisible) {
             hideMessage();
-        } else if (lastMessage || error) {
-            showMessage(lastMessage);
+        } else if (fullMessageContent || error) {
+            isMessageVisible = true; // Just show, no need to pass content
         }
     };
 
@@ -114,7 +136,7 @@
 
         isCallingModel = true;
         error = "";
-        lastMessage = "";
+        fullMessageContent = "";
 
         try {
             chatSessionId = await invoke<number>("call_model", {
@@ -123,7 +145,7 @@
                 sessionId: chatSessionId,
             });
         } catch (err) {
-            error = `Analysis failed: ${err}`;
+            error = `Call failed: ${err}`;
         } finally {
             customPrompt = "";
             isCallingModel = false;
@@ -159,7 +181,6 @@
 
             const { id, fromTest } = currentNotification;
             currentNotification = null;
-            isNotificationVisible = false;
 
             await invoke("handle_notification_response", {
                 response: {
@@ -170,7 +191,7 @@
                 },
             });
             if (action === "accept") {
-                lastMessage = "...";
+                fullMessageContent = "...";
                 toggleMessage();
             }
         } catch (err) {
@@ -185,28 +206,40 @@
             }
             isCallingModel = false;
             isStreaming = true;
-            lastMessage += event.payload;
+            // Append to the raw string. The $effect will handle parsing and thinking state.
+            fullMessageContent += event.payload;
         });
 
         const unlistenToolCall = await listen<string>("tool-call", (event) => {
             currentTool = event.payload;
         });
 
-        const unlistenComplete = await listen("call-complete", async () => {
+        const unlistenComplete = await listen("call-complete", () => {
             isStreaming = false;
         });
 
-        const unlistenCancelled = await listen("call-cancelled", async () => {
+        const unlistenErrors = await listen<string>("error", (event) => {
+            error = event.payload;
+        });
+
+        const unlistenCancelled = await listen("call-cancelled", () => {
+            error = "";
+            isCallingModel = false;
             isStreaming = false;
-            if (lastMessage) {
-                lastMessage += "\n\n*... Model stopped by user*";
+            isThinking = false;
+            if (fullMessageContent) {
+                // Close any open thinking blocks before adding the stopped message
+                let updatedContent = fullMessageContent;
+                if (isCurrentlyThinking(fullMessageContent)) {
+                    updatedContent += "</think>";
+                }
+                fullMessageContent =
+                    updatedContent + "\n\n*... Model stopped by user*";
             } else {
-                lastMessage = "*Model stopped by user*";
+                fullMessageContent = "*Model stopped by user*";
                 isMessageVisible = true;
             }
         });
-
-        // const resp = await invoke("start_intention_analysis_command");
 
         const unlistenSetConfigValue = await listen(
             "set-config-value",
@@ -223,17 +256,9 @@
                 id: event.payload.id,
                 fromTest: event.payload.from_test,
             };
-            isNotificationVisible = true;
         });
 
-        // Start notification service
-        try {
-            await invoke("start_notification_service");
-        } catch (err) {
-            console.error("Failed to start notification service:", err);
-        }
-
-        const demoMessage = MessageProcessor.createDemoMessage();
+        const demoMessage = createDemoMessage();
         showMessage(demoMessage);
 
         if (globalConfig.enable_background_tasks) {
@@ -270,9 +295,11 @@
     >
         <DefaultAvatar
             {isStreaming}
-            {isNotificationVisible}
             {isCallingModel}
             {isFocused}
+            {isThinking}
+            notification={currentNotification}
+            {handleNotification}
         />
     </div>
     <!-- {#if currentNotification}
@@ -293,6 +320,7 @@
                     variant="secondary"
                     onclick={newChat}
                     title="New Chat"
+                    disabled={isStreaming}
                 >
                     <SquarePlus class="w-5 h-5" />
                     New Chat
@@ -310,12 +338,6 @@
         </div>
     {/if}
 
-    <!-- Notification Circle -->
-    <NotificationCircle
-        notification={currentNotification}
-        {handleNotification}
-    />
-
     {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
@@ -327,11 +349,12 @@
 
     <div bind:this={chatCloud}>
         <ChatCloud
-            message={lastMessage}
+            parts={messageParts}
             {error}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
             {currentTool}
+            {isThinking}
         />
     </div>
 </div>

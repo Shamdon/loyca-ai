@@ -7,7 +7,7 @@ use std::fs;
 use std::io::prelude::*;
 use std::io::Cursor;
 use tauri::path::BaseDirectory;
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 /// Converts an image to a data URL with automatic resizing and JPEG compression.
 pub fn image_to_url(image: ImageBuffer<Rgba<u8>, Vec<u8>>) -> Result<String, String> {
@@ -147,4 +147,11 @@ pub fn resolve_resource(app_handle: &AppHandle, filename: &str) -> Result<String
         .resolve(filename, BaseDirectory::Resource)
         .map_err(|e| format!("Failed to resolve resource: {}", e))
         .map(|p| p.to_string_lossy().to_string())
+}
+
+pub fn emit_error(app_handle: &AppHandle, error: &str) -> Result<(), String> {
+    app_handle
+        .emit("error", error)
+        .map_err(|e| format!("Failed to emit notification: {}", e))?;
+    Ok(())
 }
