@@ -315,11 +315,6 @@ impl LLMClient {
             .await
             .map_err(|e| format!("Failed to parse non-streaming response: {}", e))?;
 
-        {
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = None;
-        }
-
         if let Some(choice) = api_response.choices.first() {
             let tool_calls = choice.message.tool_calls.clone().unwrap_or_default();
             Ok((choice.message.content.clone(), false, tool_calls))
