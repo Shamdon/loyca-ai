@@ -1,68 +1,37 @@
 <script lang="ts">
     import { slide } from "svelte/transition";
-    import { messageProcessor } from "$lib/utils/messageProcessor";
     import * as Alert from "$lib/components/ui/alert";
-    import { Plus, SquarePlus, Terminal, Trash2, Wrench } from "lucide-svelte";
-    import Button from "../ui/button/button.svelte";
+    import { Terminal, Wrench } from "lucide-svelte";
+    import type { MessagePart } from "$lib/utils/messageParser";
+    import MarkdownBlock from "./MarkdownBlock.svelte";
+    import Thinking from "./Thinking.svelte";
 
     let {
-        message = "",
+        parts = [],
         error = "",
         visible = false,
         onContentChanged = () => {},
         currentTool = "",
     } = $props<{
-        message: string;
+        parts: MessagePart[];
         error: string;
         visible: boolean;
         onContentChanged?: () => void;
         currentTool: string | null;
     }>();
 
-    let messageContentEl = $state<HTMLDivElement | null>(null);
-    const CHAT_CLOUD_BOTTOM_OFFSET = 120;
-
-    $effect(() => {
-        if (messageContentEl && message) {
-            messageProcessor.renderToElement(message, messageContentEl);
-            // Trigger resize after content is rendered
-            setTimeout(() => {
-                onContentChanged();
-            }, 10);
-        }
-    });
-
-    // Listen for thinking toggle events
-    $effect(() => {
-        if (!messageContentEl) return;
-
-        const handleThinkingToggle = () => {
-            // Small delay to allow the details element to fully expand/collapse
-            setTimeout(() => {
-                onContentChanged();
-            }, 50);
-        };
-
-        messageContentEl.addEventListener(
-            "thinking-toggled",
-            handleThinkingToggle,
-        );
-
-        return () => {
-            if (messageContentEl) {
-                messageContentEl.removeEventListener(
-                    "thinking-toggled",
-                    handleThinkingToggle,
-                );
-            }
-        };
-    });
+    const handleToggle = () => {
+        // Add a small delay for the accordion animation to complete
+        setTimeout(() => {
+            onContentChanged?.();
+        }, 200);
+    };
 </script>
 
 <div
-    class="chat-cloud absolute bg-white/95 backdrop-blur-xl rounded-lg border border-black/10 p-4 overflow-y-auto overflow-x-hidden min-w-[390px] max-w-[350px] max-h-[600px] z-10 right-5 text-sm text-gray-800 leading-relaxed"
+    class="chat-cloud absolute bg-background/90 backdrop-blur-xl rounded-lg border p-4 overflow-y-auto min-w-[390px] max-w-[350px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
     class:visible
-    style="bottom: {CHAT_CLOUD_BOTTOM_OFFSET}px;"
+    style="bottom: 120px;"
     data-tauri-drag-region
 >
     {#if error}
@@ -72,13 +41,17 @@
             <Alert.Description>{error}</Alert.Description>
         </Alert.Root>
     {:else}
-        <div
-            bind:this={messageContentEl}
-            class={`message-content max-w-full overflow-hidden ${!message.trim() ? "loading" : ""}`}
-        ></div>
+        {#each parts as part (part.type + part.content.length)}
+            {#if part.type === "markdown"}
+                <MarkdownBlock content={part.content} />
+            {:else if part.type === "thinking"}
+                <Thinking content={part.content} onToggled={handleToggle} />
+            {/if}
+        {/each}
+
         {#if currentTool}
             <div
-                class="tool-indicator loading mb-3 flex items-center gap-2 p-2 bg-indigo-50 border border-indigo-200 rounded-md"
+                class="tool-indicator loading mt-2 flex items-center gap-2 p-2 bg-indigo-50 border border-indigo-200 rounded-md"
             >
                 <Wrench class="h-4 w-4 text-indigo-600" />
                 <span class="text-sm text-indigo-700 font-medium"
@@ -111,6 +84,18 @@
         opacity: 1;
         visibility: visible;
         transform: translateY(0);
+    }
+
+    /* Add scrollbar styles if you want them */
+    .chat-cloud::-webkit-scrollbar {
+        width: 6px;
+    }
+    .chat-cloud::-webkit-scrollbar-track {
+        background: transparent;
+    }
+    .chat-cloud::-webkit-scrollbar-thumb {
+        background: hsl(var(--muted-foreground) / 0.2);
+        border-radius: 3px;
     }
 
     .transition-overlay {
@@ -245,6 +230,8 @@
         margin-top: 12px;
         border-top: 1px solid #e2e8f0;
         padding-top: 12px;
+        max-height: 20%;
+        overflow-y: auto;
     }
 
     :global(.thinking-container details) {

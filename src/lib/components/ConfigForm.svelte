@@ -140,8 +140,9 @@
                 <Button
                     class="absolute right-0 top-0 px-3 py-1 "
                     onclick={validateConnection}
-                    disabled={!globalConfig.base_url.startsWith("http://") &&
-                        !globalConfig.base_url.startsWith("https://")}
+                    disabled={isValid ||
+                        (!globalConfig.base_url.startsWith("http://") &&
+                            !globalConfig.base_url.startsWith("https://"))}
                 >
                     Test
                 </Button>

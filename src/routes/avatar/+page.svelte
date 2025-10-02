@@ -2,13 +2,17 @@
     import { onMount } from "svelte";
     import { invoke } from "@tauri-apps/api/core";
     import { listen } from "@tauri-apps/api/event";
-    import { MessageProcessor } from "$lib/utils/messageProcessor";
+    import {
+        parseMessage,
+        createDemoMessage,
+        type MessagePart,
+    } from "$lib/utils/messageParser";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
     import { Settings, SquarePlus } from "lucide-svelte";
     import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
-    import DefaultAvatar from "./components/DefaultAvatar.svelte";
+    import DefaultAvatar from "$lib/components/avatar/DefaultAvatar.svelte";
     import { fade } from "svelte/transition";
 
     // --- State ---
@@ -16,7 +20,9 @@
     let avatarContainer = $state<HTMLDivElement | null>(null);
     let customPrompt = $state("");
     let error = $state("");
-    let lastMessage = $state("");
+    let fullMessageContent = $state(""); // Holds the raw, concatenated string
+    let messageParts = $state<MessagePart[]>([]); // Holds the parsed components
+
     let isMessageVisible = $state(false);
     let isFocused = $state(false);
     let isStreaming = $state(false);
@@ -76,10 +82,23 @@
         }, 50);
     });
 
+    $effect(() => {
+        // When the raw message content changes, re-parse it
+        messageParts = parseMessage(fullMessageContent);
+    });
+
+    $effect(() => {
+        // When parts update, trigger a window resize
+        if (messageParts.length > 0) {
+            setTimeout(() => {
+                updateWindowSize();
+            }, 50);
+        }
+    });
+
     const showMessage = (message: string) => {
-        lastMessage = message;
+        fullMessageContent = message;
         isMessageVisible = true;
-        // Update window size after content is likely rendered
         setTimeout(() => {
             updateWindowSize();
         }, 100);
@@ -93,8 +112,8 @@
     const toggleMessage = () => {
         if (isMessageVisible) {
             hideMessage();
-        } else if (lastMessage || error) {
-            showMessage(lastMessage);
+        } else if (fullMessageContent || error) {
+            isMessageVisible = true; // Just show, no need to pass content
         }
     };
 
@@ -112,7 +131,7 @@
 
         isCallingModel = true;
         error = "";
-        lastMessage = "";
+        fullMessageContent = "";
 
         try {
             chatSessionId = await invoke<number>("call_model", {
@@ -167,7 +186,7 @@
                 },
             });
             if (action === "accept") {
-                lastMessage = "...";
+                fullMessageContent = "...";
                 toggleMessage();
             }
         } catch (err) {
@@ -182,7 +201,8 @@
             }
             isCallingModel = false;
             isStreaming = true;
-            lastMessage += event.payload;
+            // Append to the raw string. The $effect will handle parsing.
+            fullMessageContent += event.payload;
         });
 
         const unlistenToolCall = await listen<string>("tool-call", (event) => {
@@ -199,10 +219,10 @@
 
         const unlistenCancelled = await listen("call-cancelled", () => {
             isStreaming = false;
-            if (lastMessage) {
-                lastMessage += "\n\n*... Model stopped by user*";
+            if (fullMessageContent) {
+                fullMessageContent += "\n\n*... Model stopped by user*";
             } else {
-                lastMessage = "*Model stopped by user*";
+                fullMessageContent = "*Model stopped by user*";
                 isMessageVisible = true;
             }
         });
@@ -224,14 +244,7 @@
             };
         });
 
-        // Start notification service
-        try {
-            await invoke("start_notification_service");
-        } catch (err) {
-            console.error("Failed to start notification service:", err);
-        }
-
-        const demoMessage = MessageProcessor.createDemoMessage();
+        const demoMessage = createDemoMessage();
         showMessage(demoMessage);
 
         if (globalConfig.enable_background_tasks) {
@@ -320,7 +333,7 @@
 
     <div bind:this={chatCloud}>
         <ChatCloud
-            message={lastMessage}
+            parts={messageParts}
             {error}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
