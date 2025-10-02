@@ -12,20 +12,15 @@
         visible = false,
         onContentChanged = () => {},
         currentTool = "",
+        isThinking = false,
     } = $props<{
         parts: MessagePart[];
         error: string;
         visible: boolean;
         onContentChanged?: () => void;
         currentTool: string | null;
+        isThinking: boolean;
     }>();
-
-    const handleToggle = () => {
-        // Add a small delay for the accordion animation to complete
-        setTimeout(() => {
-            onContentChanged?.();
-        }, 200);
-    };
 </script>
 
 <div
@@ -45,7 +40,7 @@
             {#if part.type === "markdown"}
                 <MarkdownBlock content={part.content} />
             {:else if part.type === "thinking"}
-                <Thinking content={part.content} onToggled={handleToggle} />
+                <Thinking content={part.content} {isThinking} />
             {/if}
         {/each}
 

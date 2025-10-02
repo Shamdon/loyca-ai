@@ -5,6 +5,7 @@
     import {
         parseMessage,
         createDemoMessage,
+        isCurrentlyThinking,
         type MessagePart,
     } from "$lib/utils/messageParser";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
@@ -27,6 +28,7 @@
     let isFocused = $state(false);
     let isStreaming = $state(false);
     let isCallingModel = $state(false);
+    let isThinking = $state(false);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
@@ -85,6 +87,9 @@
     $effect(() => {
         // When the raw message content changes, re-parse it
         messageParts = parseMessage(fullMessageContent);
+        if (isStreaming) {
+            isThinking = isCurrentlyThinking(fullMessageContent);
+        }
     });
 
     $effect(() => {
@@ -201,7 +206,7 @@
             }
             isCallingModel = false;
             isStreaming = true;
-            // Append to the raw string. The $effect will handle parsing.
+            // Append to the raw string. The $effect will handle parsing and thinking state.
             fullMessageContent += event.payload;
         });
 
@@ -218,9 +223,18 @@
         });
 
         const unlistenCancelled = await listen("call-cancelled", () => {
+            error = "";
+            isCallingModel = false;
             isStreaming = false;
+            isThinking = false;
             if (fullMessageContent) {
-                fullMessageContent += "\n\n*... Model stopped by user*";
+                // Close any open thinking blocks before adding the stopped message
+                let updatedContent = fullMessageContent;
+                if (isCurrentlyThinking(fullMessageContent)) {
+                    updatedContent += "</think>";
+                }
+                fullMessageContent =
+                    updatedContent + "\n\n*... Model stopped by user*";
             } else {
                 fullMessageContent = "*Model stopped by user*";
                 isMessageVisible = true;
@@ -283,6 +297,7 @@
             {isStreaming}
             {isCallingModel}
             {isFocused}
+            {isThinking}
             notification={currentNotification}
             {handleNotification}
         />
@@ -305,6 +320,7 @@
                     variant="secondary"
                     onclick={newChat}
                     title="New Chat"
+                    disabled={isStreaming}
                 >
                     <SquarePlus class="w-5 h-5" />
                     New Chat
@@ -338,6 +354,7 @@
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
             {currentTool}
+            {isThinking}
         />
     </div>
 </div>
