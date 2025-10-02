@@ -4,7 +4,7 @@
     import ConfigForm from "$lib/components/ConfigForm.svelte";
     import BanditStatsPanel from "$lib/components/BanditStatsPanel.svelte";
     import Button from "$lib/components/ui/button/button.svelte";
-    import CloseAppModal from "$lib/components/CloseAppModal.svelte";
+    import CloseAppButton from "$lib/components/CloseAppButton.svelte";
     import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
     import McpManagement from "$lib/components/McpManagement.svelte";
     import DeveloperSection from "$lib/components/DeveloperSection.svelte";
@@ -20,17 +20,11 @@
     let activeSection = $state("configuration");
     let showCloseModal = $state(false);
 
-    function openCloseModal() {
-        showCloseModal = true;
-    }
-
     // Lifecycle and Listeners
-    onMount(async () => {
-        try {
-            await invoke("create_avatar_window");
-        } catch (error) {
+    onMount(() => {
+        invoke("create_avatar_window").catch((error) => {
             console.error("Failed to create avatar window:", error);
-        }
+        });
     });
 </script>
 
@@ -127,14 +121,11 @@
     <div class="flex-1 flex flex-col overflow-hidden">
         <div class="flex-1 overflow-y-auto p-8">
             {#if activeSection === "configuration"}
-                <Button
-                    variant="outline"
-                    onclick={openCloseModal}
-                    class="hover:bg-red-500 absolute right-8 top-8"
-                >
-                    <X class="w-4 h-4" />
-                    Close App
-                </Button>
+                <CloseAppButton
+                    bind:open={showCloseModal}
+                    onOpenChange={(open) => (showCloseModal = open)}
+                />
+
                 <div class="max-w-4xl mx-auto space-y-8">
                     <div>
                         <h2 class="text-3xl font-bold tracking-tight mb-2">
@@ -167,8 +158,3 @@
         </div>
     </div>
 </main>
-
-<CloseAppModal
-    bind:open={showCloseModal}
-    onOpenChange={(open) => (showCloseModal = open)}
-/>

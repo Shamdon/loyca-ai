@@ -203,10 +203,8 @@ async fn get_window_info_by_pid_and_time(
             sql::queries::get_window_info_by_pid_in_time_range(pid, limit, start_time, end_time)
                 .map_err(|e| format!("Failed to get window info by time range: {}", e))
         }
-        None => {
-            sql::queries::get_window_info_by_pid(pid, limit)
-                .map_err(|e| format!("Failed to get window info: {}", e))
-        }
+        None => sql::queries::get_window_info_by_pid(pid, limit)
+            .map_err(|e| format!("Failed to get window info: {}", e)),
     }
 }
 
@@ -274,6 +272,7 @@ pub fn run() {
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,
+            llm::chat::validate_connection,
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
             // Embedding service

@@ -106,7 +106,7 @@ pub async fn call_model(
                 }
             }
             Err(err) => {
-                emit_error(&app_handle_clone, err.to_string().as_str()).ok(); 
+                emit_error(&app_handle_clone, err.to_string().as_str()).ok();
                 eprintln!("LLM completion failed: {}", err);
             }
         }
@@ -123,5 +123,18 @@ pub async fn stop_model() -> Result<(), String> {
         Ok(())
     } else {
         Err("No active model call to stop".to_string())
+    }
+}
+
+#[tauri::command]
+pub async fn validate_connection() -> Result<bool, String> {
+    let global_config = sql::get_config()?;
+    let llm_client = LLMClient::from_config(global_config, false, None, 0.0);
+    match llm_client.validate_connection().await {
+        Ok(result) => Ok(result),
+        Err(err) => {
+            eprintln!("LLM connection validation failed: {}", err);
+            Err(err.to_string())
+        }
     }
 }

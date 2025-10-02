@@ -5,7 +5,6 @@
     import { MessageProcessor } from "$lib/utils/messageProcessor";
     import SendMessage from "$lib/components/avatar/SendMessage.svelte";
     import ChatCloud from "$lib/components/avatar/ChatCloud.svelte";
-    import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
     import { Settings, SquarePlus } from "lucide-svelte";
     import { Button } from "$lib/components/ui/button";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
