@@ -11,10 +11,12 @@
             CLOSED: "/loyca/closed_eyes.png",
             TIRED: "/loyca/tired_eyes.png",
             WIDE: "/loyca/wide-open_eyes.png",
+            HAPPY: "/loyca/happy_eyes.png",
         },
         EFFECTS: {
             EXCLAMATION: "/loyca/exclamation.png",
             INTERROGATION: "/loyca/interrogation.png",
+            SPARK: "/loyca/spark.png",
             SLEEPY: "/loyca/sleepy.png",
         },
     };
@@ -44,6 +46,8 @@
         | "LOADING"
         | "TALKING"
         | "NOTIFIED"
+        | "HAPPY"
+        | "ALMOST_SLEEPY"
         | "SLEEPY";
     let avatarState = $state<AvatarState>("IDLE");
 
@@ -67,6 +71,7 @@
 
     $effect(() => {
         let sleepyTimer: ReturnType<typeof setTimeout>;
+        let almostSleepyTimer: ReturnType<typeof setTimeout>;
 
         if (notification) avatarState = "NOTIFIED";
         else if (isThinking) avatarState = "THINKING";
@@ -78,9 +83,18 @@
             sleepyTimer = setTimeout(() => {
                 avatarState = "SLEEPY";
             }, TIRED_AFTER_MS);
+            almostSleepyTimer = setTimeout(
+                () => {
+                    avatarState = "ALMOST_SLEEPY";
+                },
+                (TIRED_AFTER_MS * 3) / 4,
+            );
         }
 
-        return () => clearTimeout(sleepyTimer);
+        return () => {
+            clearTimeout(sleepyTimer);
+            clearTimeout(almostSleepyTimer);
+        };
     });
 
     $effect(() => {
@@ -95,8 +109,14 @@
             case "IDLE":
                 baseEyesURL = ImageAssets.EYES.NORMAL;
                 break;
+            case "HAPPY":W
+                baseEyesURL = ImageAssets.EYES.HAPPY;
+                actualAvatarURL = ImageAssets.MOUTH_OPEN;
+                effectURL = ImageAssets.EFFECTS.SPARK;
+                effectClass = "custom-animate-expand";
+                break;
             case "FOCUSED":
-                baseEyesURL = ImageAssets.EYES.HALF;
+                baseEyesURL = ImageAssets.EYES.NORMAL;
                 break;
             case "LOADING":
                 baseEyesURL = ImageAssets.EYES.HALF;
@@ -118,6 +138,9 @@
                 isMarkAnimating = true;
                 animateMark();
                 break;
+            case "ALMOST_SLEEPY":
+                baseEyesURL = ImageAssets.EYES.HALF;
+                break;
             case "SLEEPY":
                 baseEyesURL = ImageAssets.EYES.TIRED;
                 effectURL = ImageAssets.EFFECTS.SLEEPY;
@@ -132,13 +155,20 @@
             const randomDelay = Math.random() * 5000 + 2000;
             await sleep(randomDelay);
 
-            actualEyesURL = ImageAssets.EYES.HALF;
-            await sleep(100);
-            actualEyesURL = ImageAssets.EYES.CLOSED;
-            await sleep(100);
-            actualEyesURL = ImageAssets.EYES.HALF;
-            await sleep(100);
-            actualEyesURL = baseEyesURL;
+            if (avatarState !== "SLEEPY") {
+                actualEyesURL = ImageAssets.EYES.HALF;
+                await sleep(100);
+                actualEyesURL = ImageAssets.EYES.CLOSED;
+                await sleep(100);
+                actualEyesURL = ImageAssets.EYES.HALF;
+                await sleep(100);
+                actualEyesURL = baseEyesURL;
+            } else {
+                actualEyesURL = ImageAssets.EYES.CLOSED;
+                const randomDelay = Math.random() * 1000 + 2000;
+                await sleep(randomDelay);
+                actualEyesURL = baseEyesURL;
+            }
         }
     }
 
