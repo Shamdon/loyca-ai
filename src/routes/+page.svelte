@@ -7,7 +7,7 @@
     import CloseAppModal from "$lib/components/CloseAppModal.svelte";
     import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
     import McpManagement from "$lib/components/McpManagement.svelte";
-    import TestingSection from "$lib/components/TestingSection.svelte";
+    import DeveloperSection from "$lib/components/DeveloperSection.svelte";
     import {
         X,
         Server,
@@ -38,15 +38,19 @@
     <!-- Left Sidebar -->
     <div class="w-48 bg-gray-100 border-r border-gray-200 flex flex-col">
         <div class="p-4 border-b border-gray-200">
-            <div class="relative flex items-center justify-between">
-                <h1 class="text-2xl font-bold text-primary">Loyca.ai</h1>
+            <div
+                class="relative flex items-center justify-between font-jersey15"
+            >
+                <h1 class="text-4xl text-primary">Loyca.ai</h1>
                 <img
                     src="/loyca/logo.png"
                     alt="logo"
                     class="absolute -right-2 -top-2 pointer-events-none z-2 w-16"
                 />
             </div>
-            <p class="text-sm text-muted-foreground">AI companion</p>
+            <p class="text-base text-muted-foreground font-pixelify">
+                AI companion
+            </p>
         </div>
 
         <nav class="relative flex-1 p-4">
@@ -146,7 +150,7 @@
                     </div>
                 </div>
             {:else if activeSection === "testing"}
-                <TestingSection />
+                <DeveloperSection />
             {:else if activeSection === "window-info"}
                 <div class="max-w-6xl mx-auto space-y-8">
                     <WindowInfoPanel />

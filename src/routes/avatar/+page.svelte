@@ -270,9 +270,10 @@
     >
         <DefaultAvatar
             {isStreaming}
-            {isNotificationVisible}
             {isCallingModel}
             {isFocused}
+            notification={currentNotification}
+            {handleNotification}
         />
     </div>
     <!-- {#if currentNotification}
@@ -309,12 +310,6 @@
             </Button>
         </div>
     {/if}
-
-    <!-- Notification Circle -->
-    <NotificationCircle
-        notification={currentNotification}
-        {handleNotification}
-    />
 
     {#if isMessageVisible && isFocused}
         <SendMessage

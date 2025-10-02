@@ -8,12 +8,12 @@
     import {
         ChevronDown,
         ChevronRight,
-        Eye,
         Clock,
         Tag,
         Image,
         RefreshCw,
         AppWindowIcon,
+        Binoculars,
     } from "lucide-svelte";
     import Label from "./ui/label/label.svelte";
     import { createAutoRefresh } from "$lib/utils/auto-refresh";
@@ -256,12 +256,17 @@
                         </span>
                     </div>
                 </div>
-                <div class="flex flex-col gap-2">
+                <div
+                    class="flex flex-col gap-2 max-h-80 lg:max-h-full overflow-y-auto"
+                >
                     {#each showAllApps ? apps : apps.slice(0, 10) as app (app.pid)}
-                        <div
-                            class="relative border border-gray-200 rounded-lg p-4 hover:bg-gray-50 transition-colors"
+                        <button
+                            class="text-left relative border border-gray-200 rounded-lg p-4 hover:bg-gray-50 transition-colors cursor-pointer"
+                            onclick={() => loadWindowInfo(app)}
                         >
-                            <div class="flex items-center justify-between">
+                            <div
+                                class="flex items-center justify-between group"
+                            >
                                 <div class="flex-1">
                                     <h4 class="font-medium">
                                         {app.process_name}
@@ -287,18 +292,12 @@
                                         )}
                                     </div>
                                 </div>
-                                <Button
-                                    variant="outline"
-                                    size="none"
-                                    onclick={() => loadWindowInfo(app)}
-                                    disabled={loading}
-                                    class="absolute top-2 right-1 flex items-center gap-2 w-20 h-8"
-                                >
-                                    <Eye class="w-8 h-8" />
-                                    View
-                                </Button>
+
+                                <Binoculars
+                                    class="size-6 opacity-0 group-hover:opacity-100 transition-opacity text-muted-foreground"
+                                />
                             </div>
-                        </div>
+                        </button>
                     {/each}
                 </div>
             {/if}

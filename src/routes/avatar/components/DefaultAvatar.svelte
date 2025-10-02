@@ -1,4 +1,5 @@
 <script lang="ts">
+    import NotificationCircle from "$lib/components/avatar/NotificationCircle.svelte";
     import { onMount } from "svelte";
 
     const normalEyesURL = "/loyca/normal_eyes.png";
@@ -11,13 +12,22 @@
     const exclamationMarkURL = "/loyca/exclamation.png";
     const sleepyURL = "/loyca/sleepy.png";
 
-    let { isStreaming, isNotificationVisible, isCallingModel, isFocused } =
-        $props<{
-            isStreaming: boolean;
-            isNotificationVisible: boolean;
-            isCallingModel: boolean;
-            isFocused: boolean;
-        }>();
+    let {
+        isStreaming,
+        isCallingModel,
+        isFocused,
+        notification,
+        handleNotification,
+    } = $props<{
+        isStreaming: boolean;
+        isCallingModel: boolean;
+        isFocused: boolean;
+        notification: {
+            id: string;
+            fromTest: boolean;
+        } | null;
+        handleNotification: (action: string) => void;
+    }>();
 
     let baseEyes = $state(normalEyesURL);
     let actualEyes = $state(normalEyesURL);
@@ -62,10 +72,11 @@
     });
 
     $effect(() => {
-        if (isNotificationVisible) {
+        if (notification) {
             effectURL = exclamationMarkURL;
             animateMark();
             baseEyes = wideOpenEyesURL;
+            actualEyes = wideOpenEyesURL;
             avatarEffectClass = "custom-animate-bounce";
             resetSleepyTimer();
         } else {
@@ -80,7 +91,7 @@
     $effect(() => {
         if (
             !isStreaming &&
-            !isNotificationVisible &&
+            !notification &&
             !isCallingModel &&
             !isFocused &&
             !isSleepy
@@ -88,10 +99,7 @@
             startSleepyTimer();
         } else if (
             isSleepy &&
-            (isStreaming ||
-                isNotificationVisible ||
-                isCallingModel ||
-                isFocused)
+            (isStreaming || notification || isCallingModel || isFocused)
         ) {
             isSleepy = false;
             clearTimeout(sleepyTimeout);
@@ -109,7 +117,7 @@
         sleepyTimeout = setTimeout(() => {
             if (
                 !isStreaming &&
-                !isNotificationVisible &&
+                !notification &&
                 !isCallingModel &&
                 !isFocused
             ) {
@@ -142,12 +150,7 @@
         }
         clearTimeout(sleepyTimeout);
 
-        if (
-            !isStreaming &&
-            !isNotificationVisible &&
-            !isCallingModel &&
-            !isFocused
-        ) {
+        if (!isStreaming && !notification && !isCallingModel && !isFocused) {
             startSleepyTimer();
         }
     }
@@ -219,22 +222,26 @@
     });
 </script>
 
-<div class={`relative ${avatarEffectClass}`} data-tauri-drag-region>
-    {#if isNotificationVisible || isCallingModel || isSleepy}
-        <img
-            src={effectURL}
-            class={`absolute pointer-events-none ${effectClass}`}
-            alt=""
-        />
-    {/if}
-    <div data-tauri-drag-region>
-        <img src={actualEyes} class="absolute pointer-events-none" alt="" />
-        <img
-            src={actualAvatar}
-            alt="AI Assistant Avatar"
-            class="pointer-events-none z-2"
-        />
+<div>
+    <div class={`relative ${avatarEffectClass}`} data-tauri-drag-region>
+        {#if notification || isCallingModel || isSleepy}
+            <img
+                src={effectURL}
+                class={`absolute pointer-events-none ${effectClass}`}
+                alt=""
+            />
+        {/if}
+        <div data-tauri-drag-region>
+            <img src={actualEyes} class="absolute pointer-events-none" alt="" />
+            <img
+                src={actualAvatar}
+                alt="AI Assistant Avatar"
+                class="pointer-events-none z-2"
+            />
+        </div>
     </div>
+    <!-- Notification Circle -->
+    <NotificationCircle {notification} {handleNotification} />
 </div>
 
 <style>

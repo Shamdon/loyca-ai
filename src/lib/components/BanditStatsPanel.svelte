@@ -5,21 +5,8 @@
     import Button from "$lib/components/ui/button/button.svelte";
     import * as Card from "$lib/components/ui/card";
     import * as Select from "$lib/components/ui/select/index.js";
-    import Label from "./ui/label/label.svelte";
     import { createAutoRefresh } from "$lib/utils/auto-refresh";
-    import {
-        RotateCcw,
-        TrendingUp,
-        Target,
-        Brain,
-        TriangleAlert,
-        Settings,
-        Play,
-        Pause,
-        PlayIcon,
-        PauseIcon,
-    } from "lucide-svelte";
-    import AlertModal from "./AlertModal.svelte";
+    import { TrendingUp, Target, Brain } from "lucide-svelte";
     import { LineChart } from "layerchart";
     import { scaleUtc, scalePoint } from "d3-scale";
     import { curveStep } from "d3-shape";
@@ -29,8 +16,6 @@
     let banditStats = $state<BanditStat[]>([]);
     let isLoading = $state(false);
     let error = $state<string>("");
-    let showRestartDialog = $state(false);
-    let isRestarting = $state(false);
 
     // Auto-refresh functionality
     let autoRefresh = $state(false);
@@ -131,21 +116,6 @@
         }
     }
 
-    async function handleRestartBandit() {
-        isRestarting = true;
-        try {
-            await invoke("restart_contextual_bandit");
-            showRestartDialog = false;
-            // Reload stats after restart
-            await loadBanditStats();
-        } catch (err) {
-            error = err instanceof Error ? err.message : String(err);
-            console.error("Failed to restart bandit:", err);
-        } finally {
-            isRestarting = false;
-        }
-    }
-
     function formatDate(dateStr: string): string {
         return new Date(dateStr).toLocaleString();
     }
@@ -177,9 +147,9 @@
 <div class="space-y-6">
     <div class="flex items-center justify-between">
         <div>
-            <h3 class="text-3xl font-bold tracking-tight mb-2">
+            <h2 class="text-3xl font-bold tracking-tight mb-2">
                 Bandit Statistics
-            </h3>
+            </h2>
             <p class="text-muted-foreground">
                 Performance metrics and history of the contextual bandit
             </p>
@@ -195,24 +165,6 @@
             <p class="text-red-600 text-sm mt-1">{error}</p>
         </div>
     {/if}
-
-    <div class="flex gap-2">
-        <Button
-            variant="destructive"
-            onclick={() => (showRestartDialog = true)}
-        >
-            <RotateCcw class="w-4 h-4 mr-2" />
-            Restart Bandit
-        </Button>
-        <AlertModal
-            bind:open={showRestartDialog}
-            title="Restart Contextual Bandit"
-            description="This will permanently delete all bandit statistics and the trained model. A new model will be initialized from scratch. This action cannot be undone."
-            onConfirm={handleRestartBandit}
-            buttonLabel="Restart"
-            onOpenChange={(open) => (showRestartDialog = open)}
-        />
-    </div>
 
     <!-- Summary Cards -->
     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

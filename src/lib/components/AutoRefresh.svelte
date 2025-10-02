@@ -1,11 +1,46 @@
 <script lang="ts">
     import { PlayIcon, PauseIcon } from "lucide-svelte";
     import Button from "./ui/button/button.svelte";
+    import { onMount } from "svelte";
 
     let { autoRefresh = $bindable(), refreshInterval } = $props<{
         autoRefresh: boolean;
         refreshInterval: number;
     }>();
+
+    let countdown = $state(refreshInterval);
+    let intervalId: number | undefined;
+
+    function startCountdown() {
+        countdown = refreshInterval;
+        if (intervalId) clearInterval(intervalId);
+
+        intervalId = setInterval(() => {
+            countdown--;
+            if (countdown <= 0) {
+                countdown = refreshInterval;
+            }
+        }, 1000);
+    }
+
+    function stopCountdown() {
+        if (intervalId) {
+            clearInterval(intervalId);
+            intervalId = undefined;
+        }
+    }
+
+    $effect(() => {
+        if (autoRefresh) {
+            startCountdown();
+        } else {
+            stopCountdown();
+        }
+    });
+
+    onMount(() => {
+        return () => stopCountdown();
+    });
 </script>
 
 {#if autoRefresh}
@@ -19,7 +54,7 @@
         </Button>
         <div class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></div>
         <span class="text-xs">
-            Auto-refresh every {refreshInterval}s
+            Refresh in {countdown}s
         </span>
     </div>
 {:else}
