@@ -40,7 +40,11 @@
             {#if part.type === "markdown"}
                 <MarkdownBlock content={part.content} />
             {:else if part.type === "thinking"}
-                <Thinking content={part.content} {isThinking} />
+                <Thinking
+                    content={part.content}
+                    {isThinking}
+                    onToggled={onContentChanged}
+                />
             {/if}
         {/each}
 

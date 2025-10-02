@@ -26,6 +26,6 @@
     });
 </script>
 
-<div bind:this={container}>
+<div bind:this={container} class="markdown-content">
     {@html renderMarkdown(content)}
 </div>

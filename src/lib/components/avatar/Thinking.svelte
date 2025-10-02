@@ -4,9 +4,14 @@
     import MarkdownBlock from "./MarkdownBlock.svelte";
     import { tick } from "svelte";
 
-    let { content = "", isThinking = false } = $props<{
+    let {
+        content = "",
+        isThinking = false,
+        onToggled = () => {},
+    } = $props<{
         content: string;
         isThinking: boolean;
+        onToggled: () => void;
     }>();
 
     let isUserScrolling = $state(false);
@@ -15,8 +20,6 @@
     let contentContainer: HTMLDivElement;
     let scrollTimeout: ReturnType<typeof setTimeout>;
 
-    // The accordion's value is determined reactively.
-    // It's forced open if `isThinking` is true, otherwise it respects the user's choice.
     let accordionValue = $derived(
         isThinking || isOpenByUser ? "item-1" : undefined,
     );
@@ -62,6 +65,9 @@
                 onclick={() => {
                     if (!isThinking) {
                         isOpenByUser = !isOpenByUser;
+                        setTimeout(() => {
+                            onToggled();
+                        }, 200);
                     }
                 }}
                 disabled={isThinking}
@@ -101,8 +107,8 @@
     }
 
     .thinking-content {
-        max-height: 400px; /* Or any height you prefer */
+        max-height: 300px;
         overflow-y: auto;
-        scroll-behavior: auto; /* Ensures programmatic scrolling is instant */
+        scroll-behavior: auto;
     }
 </style>
