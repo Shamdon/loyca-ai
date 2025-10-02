@@ -17,6 +17,7 @@
     } from "lucide-svelte";
     import Label from "./ui/label/label.svelte";
     import { createAutoRefresh } from "$lib/utils/auto-refresh";
+    import AutoRefresh from "./AutoRefresh.svelte";
 
     let apps = $state<AppData[]>([]);
     let selectedApp = $state<AppData | null>(null);
@@ -29,6 +30,7 @@
 
     // Auto-refresh and time filtering
     let refreshInterval = $state(10); // seconds
+    let autoRefresh = $state(false);
     let timeRangeValue = $state("Last 24 Hours"); // hours - default to last 24 hours
     let timeRange = $state(24); // hours - default to last 24 hours
 
@@ -48,7 +50,14 @@
                 intervalSeconds: refreshInterval,
                 onRefresh: refreshApps,
             });
+        }
+    });
+
+    $effect(() => {
+        if (autoRefresh) {
             autoRefreshManager.start();
+        } else {
+            autoRefreshManager.stop();
         }
     });
 
@@ -167,14 +176,7 @@
                 Monitor application usage and window activity across your
                 system.
             </p>
-            <div class="flex items-center gap-1 text-green-600">
-                <div
-                    class="w-2 h-2 bg-green-500 rounded-full animate-pulse"
-                ></div>
-                <span class="text-xs"
-                    >Auto-refresh every {refreshInterval}s</span
-                >
-            </div>
+            <AutoRefresh {refreshInterval} bind:autoRefresh />
         </div>
         <!-- Controls Section -->
         <Card.Root class="p-4 text-center w-full shadow-none border-none">

@@ -16,12 +16,15 @@
         Settings,
         Play,
         Pause,
+        PlayIcon,
+        PauseIcon,
     } from "lucide-svelte";
     import AlertModal from "./AlertModal.svelte";
     import { LineChart } from "layerchart";
     import { scaleUtc, scalePoint } from "d3-scale";
     import { curveStep } from "d3-shape";
     import * as Chart from "$lib/components/ui/chart/index.js";
+    import AutoRefresh from "./AutoRefresh.svelte";
 
     let banditStats = $state<BanditStat[]>([]);
     let isLoading = $state(false);
@@ -30,7 +33,8 @@
     let isRestarting = $state(false);
 
     // Auto-refresh functionality
-    let refreshInterval = $state(10);
+    let autoRefresh = $state(false);
+    let refreshInterval = $state(30);
 
     let autoRefreshManager: ReturnType<typeof createAutoRefresh>;
 
@@ -41,7 +45,14 @@
                 intervalSeconds: refreshInterval,
                 onRefresh: loadBanditStats,
             });
+        }
+    });
+
+    $effect(() => {
+        if (autoRefresh) {
             autoRefreshManager.start();
+        } else {
+            autoRefreshManager.stop();
         }
     });
 
@@ -172,14 +183,7 @@
             <p class="text-muted-foreground">
                 Performance metrics and history of the contextual bandit
             </p>
-            <div class="flex items-center gap-1 text-green-600">
-                <div
-                    class="w-2 h-2 bg-green-500 rounded-full animate-pulse"
-                ></div>
-                <span class="text-xs">
-                    Auto-refresh every {refreshInterval}s
-                </span>
-            </div>
+            <AutoRefresh {refreshInterval} bind:autoRefresh />
         </div>
     </div>
 
