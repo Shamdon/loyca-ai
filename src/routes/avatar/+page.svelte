@@ -122,7 +122,7 @@
                 sessionId: chatSessionId,
             });
         } catch (err) {
-            error = `Analysis failed: ${err}`;
+            error = `Call failed: ${err}`;
         } finally {
             customPrompt = "";
             isCallingModel = false;
@@ -190,11 +190,15 @@
             currentTool = event.payload;
         });
 
-        const unlistenComplete = await listen("call-complete", async () => {
+        const unlistenComplete = await listen("call-complete", () => {
             isStreaming = false;
         });
 
-        const unlistenCancelled = await listen("call-cancelled", async () => {
+        const unlistenErrors = await listen<string>("error", (event) => {
+            error = event.payload;
+        });
+
+        const unlistenCancelled = await listen("call-cancelled", () => {
             isStreaming = false;
             if (lastMessage) {
                 lastMessage += "\n\n*... Model stopped by user*";
@@ -203,8 +207,6 @@
                 isMessageVisible = true;
             }
         });
-
-        // const resp = await invoke("start_intention_analysis_command");
 
         const unlistenSetConfigValue = await listen(
             "set-config-value",

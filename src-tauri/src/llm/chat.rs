@@ -1,5 +1,6 @@
 use crate::{
     constants::CONTEXT_WINDOW,
+    helpers::emit_error,
     llm::{
         client::{LLMClient, CANCELLATION_TOKEN},
         mcp::McpManager,
@@ -72,30 +73,46 @@ pub async fn call_model(
     };
 
     let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true), mcp_tools, 0.0);
-    match llm_client.complete_and_handle(&app_handle, messages).await {
-        Ok((content, was_interrupted)) => {
-            if !was_interrupted {
-                // store messages + response into the database
-                sql::queries::insert_message(MessageData {
-                    id: None,
-                    session_id: actual_session_id,
-                    role: "user".to_string(),
-                    content: prompt,
-                    created_at: chrono::Utc::now(),
-                })?;
-                // assistant message
-                sql::queries::insert_message(MessageData {
-                    id: None,
-                    session_id: actual_session_id,
-                    role: "assistant".to_string(),
-                    content: content.clone(),
-                    created_at: chrono::Utc::now(),
-                })?;
+    let app_handle_clone = app_handle.clone();
+    tokio::spawn(async move {
+        match llm_client
+            .complete_and_handle(&app_handle_clone, messages)
+            .await
+        {
+            Ok((content, was_interrupted)) => {
+                if !was_interrupted {
+                    // store messages + response into the database
+                    if let Err(e) = sql::queries::insert_message(MessageData {
+                        id: None,
+                        session_id: actual_session_id,
+                        role: "user".to_string(),
+                        content: prompt,
+                        created_at: chrono::Utc::now(),
+                    }) {
+                        emit_error(&app_handle_clone, e.to_string().as_str()).ok();
+                        eprintln!("Failed to insert user message: {}", e);
+                    }
+                    // assistant message
+                    if let Err(e) = sql::queries::insert_message(MessageData {
+                        id: None,
+                        session_id: actual_session_id,
+                        role: "assistant".to_string(),
+                        content: content.clone(),
+                        created_at: chrono::Utc::now(),
+                    }) {
+                        emit_error(&app_handle_clone, e.to_string().as_str()).ok();
+                        eprintln!("Failed to insert assistant message: {}", e);
+                    }
+                }
             }
-            Ok(actual_session_id)
+            Err(err) => {
+                emit_error(&app_handle_clone, err.to_string().as_str()).ok(); 
+                eprintln!("LLM completion failed: {}", err);
+            }
         }
-        Err(err) => Err(err.to_string()),
-    }
+    });
+
+    Ok(actual_session_id)
 }
 
 #[tauri::command]

@@ -63,7 +63,8 @@ impl LLMClient {
         full_url.push_str("/v1/chat/completions");
 
         let cancellation_token = CancellationToken::new();
-        {
+        if stream {
+            // Set the cancellation token for the current request only if stream is true
             let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
             *global_token = Some(cancellation_token.clone());
         }
