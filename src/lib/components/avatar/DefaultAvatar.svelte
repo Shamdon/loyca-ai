@@ -109,7 +109,7 @@
             case "IDLE":
                 baseEyesURL = ImageAssets.EYES.NORMAL;
                 break;
-            case "HAPPY":W
+            case "HAPPY":
                 baseEyesURL = ImageAssets.EYES.HAPPY;
                 actualAvatarURL = ImageAssets.MOUTH_OPEN;
                 effectURL = ImageAssets.EFFECTS.SPARK;
@@ -120,6 +120,8 @@
                 break;
             case "LOADING":
                 baseEyesURL = ImageAssets.EYES.HALF;
+                effectURL = ImageAssets.EFFECTS.EXCLAMATION;
+                effectClass = "custom-animate-expand";
                 break;
             case "THINKING":
                 baseEyesURL = ImageAssets.EYES.HALF;

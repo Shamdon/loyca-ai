@@ -29,6 +29,7 @@
     let isStreaming = $state(false);
     let isCallingModel = $state(false);
     let isThinking = $state(false);
+    let isProcessing = $derived(isCallingModel || isStreaming || isThinking);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
@@ -90,6 +91,12 @@
         if (isStreaming) {
             isThinking = isCurrentlyThinking(fullMessageContent);
         }
+
+        // Keep isCallingModel true until we have content
+        if (isCallingModel && fullMessageContent.length > 0) {
+            isCallingModel = false;
+            customPrompt = "";
+        }
     });
 
     $effect(() => {
@@ -146,9 +153,6 @@
             });
         } catch (err) {
             error = `Call failed: ${err}`;
-        } finally {
-            customPrompt = "";
-            isCallingModel = false;
         }
     }
 
@@ -204,7 +208,6 @@
             if (!isMessageVisible) {
                 isMessageVisible = true;
             }
-            isCallingModel = false;
             isStreaming = true;
             // Append to the raw string. The $effect will handle parsing and thinking state.
             fullMessageContent += event.payload;
@@ -341,7 +344,7 @@
     {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
-            {isStreaming}
+            {isProcessing}
             onSend={() => callModel(true)}
             onStop={stopModel}
         />
@@ -351,6 +354,7 @@
         <ChatCloud
             parts={messageParts}
             {error}
+            {isProcessing}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
             {currentTool}

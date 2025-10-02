@@ -7,12 +7,12 @@
 
     let {
         customPrompt = $bindable(),
-        isStreaming,
+        isProcessing,
         onSend,
         onStop,
     } = $props<{
         customPrompt: string;
-        isStreaming: boolean;
+        isProcessing: boolean;
         onSend: () => void;
         onStop: () => void;
     }>();
@@ -24,7 +24,7 @@
 >
     <form class="flex flex-rows w-full items-center gap-1.5">
         <Textarea
-            disabled={isStreaming}
+            disabled={isProcessing}
             id="prompt"
             placeholder="Say something..."
             bind:value={customPrompt}
@@ -40,7 +40,7 @@
                 }
             }}
         />
-        {#if isStreaming}
+        {#if isProcessing}
             <Button
                 size="none"
                 variant="destructive"
@@ -54,7 +54,7 @@
                 type="submit"
                 size="none"
                 onclick={() => onSend()}
-                disabled={isStreaming || !customPrompt.trim()}
+                disabled={isProcessing || !customPrompt.trim()}
                 class="border border-gray-500/50 hover:bg-gray-500/50 h-16 w-8 z-1"
             >
                 <SendHorizontalIcon class="h-4 w-4" />

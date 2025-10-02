@@ -24,7 +24,6 @@ pub struct LLMClient {
     pub base_url: String,
     pub temperature: f32,
     pub tools: Option<Vec<Tool>>,
-    pub cancellation_token: CancellationToken,
 }
 
 impl LLMClient {
@@ -59,13 +58,6 @@ impl LLMClient {
         tools: Option<Vec<Tool>>,
         temperature: f32,
     ) -> Self {
-        let cancellation_token = CancellationToken::new();
-        if stream {
-            // Set the cancellation token for the current request only if stream is true
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = Some(cancellation_token.clone());
-        }
-
         let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
 
         // stream is only enabled for chat
@@ -87,7 +79,6 @@ impl LLMClient {
             base_url: config.base_url,
             temperature,
             tools: Some(merged_tools),
-            cancellation_token,
         }
     }
 
@@ -156,6 +147,7 @@ impl LLMClient {
         &self,
         app_handle: &AppHandle,
         response: HttpResponse,
+        cancellation_token: &CancellationToken,
     ) -> Result<(String, bool, Vec<crate::llm::model::ToolCall>), String> {
         let mut stream_response = response.bytes_stream();
         let mut buffer = String::new();
@@ -166,11 +158,7 @@ impl LLMClient {
         loop {
             tokio::select! {
                 // Check for cancellation
-                _ = self.cancellation_token.cancelled() => {
-                    {
-                        let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-                        *global_token = None;
-                    }
+                _ = cancellation_token.cancelled() => {
                     app_handle
                         .emit("call-cancelled", ())
                         .map_err(|e| format!("Failed to emit cancellation event: {}", e))?;
@@ -195,10 +183,6 @@ impl LLMClient {
                         let data = &trimmed_line[6..]; // Remove the "data: " prefix
 
                         if data == "[DONE]" {
-                            {
-                                let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-                                *global_token = None;
-                            }
                             // Add any remaining tool call to the list
                             if let Some(tool_call) = current_tool_call.take() {
                                 tool_calls.push(tool_call);
@@ -296,10 +280,6 @@ impl LLMClient {
             tool_calls.push(tool_call);
         }
 
-        {
-            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
-            *global_token = None;
-        }
         app_handle
             .emit("call-complete", ())
             .map_err(|e| format!("Failed to emit final completion event: {}", e))?;
@@ -332,12 +312,30 @@ impl LLMClient {
         let mut was_interrupted = false;
         let mcp_manager = app_handle.state::<McpManager>();
 
+        // Create cancellation token only for streaming case
+        let cancellation_token = if self.stream {
+            let token = CancellationToken::new();
+            {
+                let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
+                *global_token = Some(token.clone());
+            }
+            Some(token)
+        } else {
+            None
+        };
+
         loop {
             let resp = self.complete(messages.clone()).await;
             match resp {
                 Ok(response) => {
                     let (content, interrupted, tool_calls) = if self.stream {
-                        self.handle_stream(app_handle, response).await?
+                        if let Some(ref token) = cancellation_token {
+                            self.handle_stream(app_handle, response, token).await?
+                        } else {
+                            return Err(
+                                "Cancellation token not initialized for streaming".to_string()
+                            );
+                        }
                     } else {
                         self.handle_non_stream(response).await?
                     };
@@ -443,6 +441,12 @@ impl LLMClient {
                 }
                 Err(e) => return Err(e),
             }
+        }
+
+        // Clean up cancellation token when done (only for streaming case)
+        if self.stream {
+            let mut global_token = CANCELLATION_TOKEN.lock().unwrap();
+            *global_token = None;
         }
 
         Ok((final_content, was_interrupted))

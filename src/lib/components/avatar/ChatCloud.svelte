@@ -12,10 +12,12 @@
         visible = false,
         onContentChanged = () => {},
         currentTool = "",
+        isProcessing = false,
         isThinking = false,
     } = $props<{
         parts: MessagePart[];
         error: string;
+        isProcessing: boolean;
         visible: boolean;
         onContentChanged?: () => void;
         currentTool: string | null;
@@ -24,7 +26,7 @@
 </script>
 
 <div
-    class="chat-cloud absolute bg-background/90 backdrop-blur-xl rounded-lg border p-4 overflow-y-auto min-w-[390px] max-w-[350px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
+    class="chat-cloud absolute bg-background backdrop-blur-xl rounded-lg border p-4 overflow-y-auto min-w-[390px] max-w-[350px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
     class:visible
     style="bottom: 120px;"
     data-tauri-drag-region
@@ -57,6 +59,10 @@
                     >{currentTool}</span
                 >
             </div>
+        {/if}
+
+        {#if isProcessing}
+            <div class="loading"></div>
         {/if}
     {/if}
 
