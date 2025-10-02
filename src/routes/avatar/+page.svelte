@@ -22,7 +22,6 @@
     let isFocused = $state(false);
     let isStreaming = $state(false);
     let isCallingModel = $state(false);
-    let isNotificationVisible = $state(false);
     let chatSessionId = $state<number | null>(null);
     let currentTool = $state<string>("");
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
@@ -159,7 +158,6 @@
 
             const { id, fromTest } = currentNotification;
             currentNotification = null;
-            isNotificationVisible = false;
 
             await invoke("handle_notification_response", {
                 response: {
@@ -223,7 +221,6 @@
                 id: event.payload.id,
                 fromTest: event.payload.from_test,
             };
-            isNotificationVisible = true;
         });
 
         // Start notification service
