@@ -411,9 +411,13 @@ mod tests {
 
         // Create a mock GlobalConfig for testing
         let config = GlobalConfig {
-            api_key,
-            base_url,
-            model,
+            use_same_model: "true".to_string(),
+            vision_api_key: api_key.clone(),
+            vision_base_url: base_url.clone(),
+            vision_model: model.clone(),
+            chat_api_key: api_key.clone(),
+            chat_base_url: base_url,
+            chat_model: model,
             enable_background_tasks: "false".to_string(),
             screenshot_delay: "30".to_string(),
             user_intention_delay: "15".to_string(),
@@ -422,7 +426,7 @@ mod tests {
         };
 
         // Create LLM client
-        let llm_client = LLMClient::from_config(config, false, None, 0.7);
+        let llm_client = LLMClient::from_config(config, false, None, 0.7, true);
 
         // Get few shot examples
         let mut messages = get_few_shot_messages();
