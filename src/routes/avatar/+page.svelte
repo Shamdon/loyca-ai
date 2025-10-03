@@ -151,6 +151,9 @@
         isCallingModel = true;
         error = "";
         fullMessageContent = "";
+        setTimeout(() => {
+            updateWindowSize();
+        }, 100);
 
         try {
             chatSessionId = await invoke<number>("call_model", {
@@ -228,6 +231,12 @@
 
         const unlistenErrors = await listen<string>("error", (event) => {
             error = event.payload;
+            isStreaming = false;
+            isCallingModel = false;
+            isThinking = false;
+            setTimeout(() => {
+                updateWindowSize();
+            }, 50);
         });
 
         const unlistenSuggestion = await listen<number>(
