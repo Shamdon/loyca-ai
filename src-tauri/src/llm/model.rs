@@ -174,7 +174,7 @@ pub struct ReasoningDetail {
     pub signature: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
-    pub format: Strin g,
+    pub format: String,
     pub index: u32,
 }
 
