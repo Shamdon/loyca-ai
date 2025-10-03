@@ -19,6 +19,7 @@
         Bot,
         BotOff,
     } from "lucide-svelte";
+    import AssistantEnabledIcon from "$lib/components/AssistantEnabledIcon.svelte";
 
     let activeSection = $state("configuration");
     let showCloseModal = $state(false);
@@ -42,20 +43,7 @@
                 <h1 class="text-4xl text-primary">Loyca.ai</h1>
             </div>
             <div class="flex items-center gap-0.5">
-                <div class="-ml-2 flex items-center gap-1 z-30">
-                    {#if isAssistantEnabled}
-                        <div
-                            class="ml-1 absolute size-3 bg-green-500/70 rounded-sm animate-ping"
-                        ></div>
-                        <Bot class="size-5 text-green-500 z-2" />
-
-                        <div
-                            class="ml-1 mt-1 absolute w-3 h-2 bg-accent rounded-s z-1"
-                        ></div>
-                    {:else}
-                        <BotOff class="size-5 text-red-500" />
-                    {/if}
-                </div>
+                <AssistantEnabledIcon {isAssistantEnabled} />
 
                 <p class="text-base text-muted-foreground font-pixelify">
                     AI companion
