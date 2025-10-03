@@ -275,6 +275,7 @@ pub fn run() {
             llm::chat::validate_connection,
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
+            llm::suggestions::generate_fake_suggestion,
             // Embedding service
             embedding::init_embedding_service,
             embedding::embedding_service_info,

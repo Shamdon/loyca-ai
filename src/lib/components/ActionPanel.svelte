@@ -3,15 +3,23 @@
     import * as Card from "$lib/components/ui/card";
 
     import { AppWindow, Brain, LoaderCircleIcon } from "lucide-svelte";
+    import ResultDisplay from "./ResultDisplay.svelte";
+    import type { Screenshot, UserIntentionHistory } from "$lib/types";
 
     let {
         onTakeScreenshot,
         onAnalyzeUserIntention,
         isAnalyzing = false,
+        screenshot,
+        userIntention,
+        error,
     } = $props<{
         onTakeScreenshot: (mode: "fullscreen" | "window") => void;
         onAnalyzeUserIntention: () => void;
         isAnalyzing?: boolean;
+        screenshot: Screenshot | null;
+        userIntention: UserIntentionHistory | null;
+        error?: string;
     }>();
 
     let currentAction = $state<"screenshot" | "analyze">("screenshot");
@@ -60,5 +68,6 @@
                 Analyze User Intention
             </Button>
         </div>
+        <ResultDisplay {screenshot} {userIntention} {error} />
     </Card.Content>
 </Card.Root>

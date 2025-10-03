@@ -15,6 +15,7 @@ pub struct AppData {
     // from latest windows_info
     pub title: Option<String>,
     pub category: Option<String>,
+    pub description: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]

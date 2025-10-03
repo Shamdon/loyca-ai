@@ -422,7 +422,8 @@ pub fn get_apps_in_time_window(
            	a.updated_at,
             a.is_focused,
             lm.title,
-            lm.llm_category AS category
+            lm.llm_category AS category,
+            lm.llm_description AS description
          FROM apps a
          LEFT JOIN transition_sums ts ON a.pid = ts.app_pid
          LEFT JOIN latest_metadata lm ON a.pid = lm.app_pid
@@ -449,6 +450,7 @@ pub fn get_apps_in_time_window(
             is_focused: row.get(6)?,
             title: row.get(7)?,
             category: row.get(8)?,
+            description: row.get(9)?,
         })
     })?;
 

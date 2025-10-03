@@ -23,22 +23,25 @@ fn convert_mcp_tool(mcp_tool: &rmcp::model::Tool) -> Tool {
     }
 }
 
+/// Call the model with tools.
+/// - If session_id is None, a new session will be created.
 #[tauri::command]
 pub async fn call_model(
     app_handle: AppHandle,
     prompt: String,
     stream: Option<bool>,
     session_id: Option<i64>,
+    custom_prompt: Option<&str>,
 ) -> Result<i64, String> {
-    let system_prompt = CHAT_SYSTEM_PROMPT;
-
     let global_config = sql::get_config()?;
-    let mut messages = vec![Message::system(system_prompt)];
+    let mut messages = vec![];
 
     let actual_session_id = if let Some(session_id) = session_id {
         let history = sql::queries::get_messages_by_session_id(session_id)?;
         for msg in history.iter().take(CONTEXT_WINDOW) {
-            messages.push(if msg.role == "user" {
+            messages.push(if msg.role == "system" {
+                Message::system(msg.content.clone())
+            } else if msg.role == "user" {
                 Message::user(msg.content.clone(), None)
             } else {
                 Message::assistant(msg.content.clone(), None)
@@ -48,7 +51,12 @@ pub async fn call_model(
     } else {
         let mut title = prompt.clone();
         title.truncate(20);
-        sql::queries::insert_chat_session(title)?
+        let system_prompt = if custom_prompt.is_some() {
+            custom_prompt.unwrap()
+        } else {
+            CHAT_SYSTEM_PROMPT
+        };
+        sql::queries::insert_chat_session(title, system_prompt)?
     };
 
     messages.push(Message::user(prompt.clone(), None));

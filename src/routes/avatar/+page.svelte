@@ -202,10 +202,6 @@
                     from_test: fromTest,
                 },
             });
-            if (action === "accept") {
-                fullMessageContent = "...";
-                toggleMessage();
-            }
         } catch (err) {
             console.error("Failed to handle notification accept:", err);
         }
@@ -219,6 +215,7 @@
             isStreaming = true;
             // Append to the raw string. The $effect will handle parsing and thinking state.
             fullMessageContent += event.payload;
+            console.log(fullMessageContent);
         });
 
         const unlistenToolCall = await listen<string>("tool-call", (event) => {
@@ -232,6 +229,20 @@
         const unlistenErrors = await listen<string>("error", (event) => {
             error = event.payload;
         });
+
+        const unlistenSuggestion = await listen<number>(
+            "suggestion",
+            (event) => {
+                isCallingModel = true;
+                chatSessionId = event.payload;
+                if (chatSessionId === -1) {
+                    fullMessageContent = "";
+                    setTimeout(() => {
+                        updateWindowSize();
+                    }, 100);
+                }
+            },
+        );
 
         const unlistenCancelled = await listen("call-cancelled", () => {
             error = "";

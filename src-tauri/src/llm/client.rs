@@ -200,6 +200,7 @@ impl LLMClient {
                             Ok(chunk_data) => {
                                 if let Some(choice) = chunk_data.choices.first() {
                                     if let Some(content) = &choice.delta.content {
+                                        println!("{}", content.clone());
                                         full_content.push_str(content);
                                         // Emit the content piece to the frontend.
                                         app_handle
