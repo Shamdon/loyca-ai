@@ -7,14 +7,17 @@ const debouncedSetConfig = debounce(async (key: string, value: string) => {
 }, 500);
 
 export class GlobalConfig {
-  api_key = $state<string>("NONE");
-  base_url = $state<string>("https://openrouter.ai/api");
   use_same_model = $state<boolean>(true);
-  vision_model = $state<string>("baidu/ernie-4.5-vl-28b-a3b");
-  chat_model = $state<string>("llama-3.1-8b-instruct");
+  vision_api_key = $state<string>("NONE");
+  vision_base_url = $state<string>("http://127.0.0.1:1234");
+  vision_model = $state<string>("qwen/qwen2.5-vl-7b");
+  chat_api_key = $state<string>("NONE");
+  chat_base_url = $state<string>("http://127.0.0.1:1234");
+  chat_model = $state<string>("gpt-oss-20b");
   enable_background_tasks = $state<boolean>(false);
   screenshot_delay = $state<number>(10);
   user_intention_delay = $state<number>(15);
+  app_path = $state<string>("");
 
   constructor() {
     this.loadConfig();
@@ -23,21 +26,33 @@ export class GlobalConfig {
   async loadConfig() {
     const sqlGlobalConfig = await invoke<GlobalConfig>("get_global_config");
 
-    if (sqlGlobalConfig.api_key) {
-      this.api_key = sqlGlobalConfig.api_key;
-    }
-    if (sqlGlobalConfig.base_url) {
-      this.base_url = sqlGlobalConfig.base_url;
-    }
     if (sqlGlobalConfig.use_same_model) {
       this.use_same_model = String(sqlGlobalConfig.use_same_model) === "true";
+    }
+    if (sqlGlobalConfig.app_path) {
+      this.app_path = sqlGlobalConfig.app_path;
+    }
+    // Vision Model
+    if (sqlGlobalConfig.vision_api_key) {
+      this.vision_api_key = sqlGlobalConfig.vision_api_key;
+    }
+    if (sqlGlobalConfig.vision_base_url) {
+      this.vision_base_url = sqlGlobalConfig.vision_base_url;
     }
     if (sqlGlobalConfig.vision_model) {
       this.vision_model = sqlGlobalConfig.vision_model;
     }
+    // Chat Model
+    if (sqlGlobalConfig.chat_api_key) {
+      this.chat_api_key = sqlGlobalConfig.chat_api_key;
+    }
+    if (sqlGlobalConfig.chat_base_url) {
+      this.chat_base_url = sqlGlobalConfig.chat_base_url;
+    }
     if (sqlGlobalConfig.chat_model) {
       this.chat_model = sqlGlobalConfig.chat_model;
     }
+    // Background Tasks
     if (sqlGlobalConfig.enable_background_tasks) {
       this.enable_background_tasks =
         String(sqlGlobalConfig.enable_background_tasks) === "true";

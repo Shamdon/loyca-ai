@@ -4,7 +4,7 @@ use crate::{
         mcp::McpManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
-    sql::{self, model::GlobalConfig},
+    sql::model::GlobalConfig,
 };
 use futures_util::StreamExt;
 use reqwest::{Client as HttpClient, Response as HttpResponse};
@@ -57,28 +57,30 @@ impl LLMClient {
         stream: bool,
         tools: Option<Vec<Tool>>,
         temperature: f32,
+        use_vision: bool,
     ) -> Self {
         let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
 
-        // stream is only enabled for chat
-        let model = if config.use_same_model == "true" {
-            config.vision_model
-        } else {
-            if stream {
-                config.chat_model
-            } else {
-                config.vision_model
+        if use_vision {
+            Self {
+                client: HttpClient::new(),
+                stream,
+                model: config.vision_model,
+                api_key: config.vision_api_key,
+                base_url: config.vision_base_url,
+                temperature,
+                tools: Some(merged_tools),
             }
-        };
-
-        Self {
-            client: HttpClient::new(),
-            stream,
-            model,
-            api_key: config.api_key,
-            base_url: config.base_url,
-            temperature,
-            tools: Some(merged_tools),
+        } else {
+            Self {
+                client: HttpClient::new(),
+                stream,
+                model: config.chat_model,
+                api_key: config.chat_api_key,
+                base_url: config.chat_base_url,
+                temperature,
+                tools: Some(merged_tools),
+            }
         }
     }
 

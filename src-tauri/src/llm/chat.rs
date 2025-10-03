@@ -72,7 +72,15 @@ pub async fn call_model(
         }
     };
 
-    let llm_client = LLMClient::from_config(global_config, stream.unwrap_or(true), mcp_tools, 0.0);
+    let use_vision = global_config.use_same_model == "true";
+
+    let llm_client = LLMClient::from_config(
+        global_config,
+        stream.unwrap_or(true),
+        mcp_tools,
+        0.7, // temperature
+        use_vision,
+    );
     let app_handle_clone = app_handle.clone();
     tokio::spawn(async move {
         match llm_client
@@ -127,9 +135,9 @@ pub async fn stop_model() -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn validate_connection() -> Result<bool, String> {
+pub async fn validate_connection(use_vision: bool) -> Result<bool, String> {
     let global_config = sql::get_config()?;
-    let llm_client = LLMClient::from_config(global_config, false, None, 0.0);
+    let llm_client = LLMClient::from_config(global_config, false, None, 0.0, use_vision);
     match llm_client.validate_connection().await {
         Ok(result) => Ok(result),
         Err(err) => {

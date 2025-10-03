@@ -45,10 +45,12 @@ pub struct AppTransitionData {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct GlobalConfig {
-    pub api_key: String,
-    pub base_url: String,
     pub use_same_model: String,
+    pub vision_api_key: String,
+    pub vision_base_url: String,
     pub vision_model: String,
+    pub chat_api_key: String,
+    pub chat_base_url: String,
     pub chat_model: String,
     pub enable_background_tasks: String,
     pub screenshot_delay: String,
@@ -71,10 +73,12 @@ pub struct UserIntentionHistory {
 impl GlobalConfig {
     pub fn valid_keys() -> &'static [&'static str] {
         &[
-            "api_key",
-            "base_url",
             "use_same_model",
+            "vision_api_key",
+            "vision_base_url",
             "vision_model",
+            "chat_api_key",
+            "chat_base_url",
             "chat_model",
             "enable_background_tasks",
             "screenshot_delay",

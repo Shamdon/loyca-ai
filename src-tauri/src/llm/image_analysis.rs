@@ -254,7 +254,7 @@ async fn analyze_image(
         Some(window_info.screenshot_url.clone()),
     ));
 
-    let llm_client = LLMClient::from_config(global_config, false, None, 0.7);
+    let llm_client = LLMClient::from_config(global_config, false, None, 0.7, true);
 
     let (llm_response, _) = llm_client
         .complete_and_handle(&app_handle, messages)
