@@ -8,6 +8,7 @@
     import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
     import McpManagement from "$lib/components/McpManagement.svelte";
     import DeveloperSection from "$lib/components/DeveloperSection.svelte";
+    import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import {
         X,
         Server,
@@ -15,10 +16,14 @@
         TestTube,
         TrendingUp,
         AppWindowIcon,
+        Bot,
+        BotOff,
     } from "lucide-svelte";
+    import AssistantEnabledIcon from "$lib/components/AssistantEnabledIcon.svelte";
 
     let activeSection = $state("configuration");
     let showCloseModal = $state(false);
+    let isAssistantEnabled = $derived(globalConfig.enable_background_tasks);
 
     // Lifecycle and Listeners
     onMount(() => {
@@ -31,20 +36,25 @@
 <main class="flex h-screen">
     <!-- Left Sidebar -->
     <div class="w-48 bg-gray-100 border-r border-gray-200 flex flex-col">
-        <div class="p-4 border-b border-gray-200">
+        <div class="relative px-4 pt-4 pb-0 border-b border-gray-200">
             <div
                 class="relative flex items-center justify-between font-jersey15"
             >
                 <h1 class="text-4xl text-primary">Loyca.ai</h1>
-                <img
-                    src="/loyca/logo.png"
-                    alt="logo"
-                    class="absolute -right-2 -top-2 pointer-events-none z-2 w-16"
-                />
             </div>
-            <p class="text-base text-muted-foreground font-pixelify">
-                AI companion
-            </p>
+            <div class="flex items-center gap-0.5">
+                <AssistantEnabledIcon {isAssistantEnabled} />
+
+                <p class="text-base text-muted-foreground font-pixelify">
+                    AI companion
+                </p>
+            </div>
+
+            <img
+                src="/loyca/logo.png"
+                alt="logo"
+                class="absolute right-0 bottom-0 pointer-events-none z-2 w-14"
+            />
         </div>
 
         <nav class="relative flex-1 p-4">
@@ -136,9 +146,7 @@
                         </p>
                     </div>
 
-                    <div class="space-y-6">
-                        <ConfigForm />
-                    </div>
+                    <ConfigForm />
                 </div>
             {:else if activeSection === "testing"}
                 <DeveloperSection />

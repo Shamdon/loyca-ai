@@ -18,6 +18,7 @@
     import Label from "./ui/label/label.svelte";
     import { createAutoRefresh } from "$lib/utils/auto-refresh";
     import AutoRefresh from "./AutoRefresh.svelte";
+    import X from "@lucide/svelte/icons/x";
 
     let apps = $state<AppData[]>([]);
     let selectedApp = $state<AppData | null>(null);
@@ -28,11 +29,15 @@
     let windowLimit = $state(10);
     let showAllApps = $state(false);
 
+    // Modal state for screenshot zoom
+    let showImageModal = $state(false);
+    let modalImageSrc = $state("");
+
     // Auto-refresh and time filtering
     let refreshInterval = $state(10); // seconds
     let autoRefresh = $state(false);
-    let timeRangeValue = $state("Last 24 Hours"); // hours - default to last 24 hours
-    let timeRange = $state(24); // hours - default to last 24 hours
+    let timeRangeValue = $state("Last Hour");
+    let timeRange = $state(1);
 
     const timeRangeOptions = [
         { value: 1, label: "Last Hour" },
@@ -161,6 +166,29 @@
         }
     }
 
+    function openImageModal(imageSrc: string) {
+        modalImageSrc = imageSrc;
+        showImageModal = true;
+    }
+
+    function closeImageModal() {
+        showImageModal = false;
+        modalImageSrc = "";
+    }
+
+    function handleImageKeydown(event: KeyboardEvent, imageSrc: string) {
+        if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            openImageModal(imageSrc);
+        }
+    }
+
+    function handleModalKeydown(event: KeyboardEvent) {
+        if (event.key === "Escape") {
+            closeImageModal();
+        }
+    }
+
     onMount(() => {
         loadApps();
     });
@@ -179,7 +207,7 @@
             <AutoRefresh {refreshInterval} bind:autoRefresh />
         </div>
         <!-- Controls Section -->
-        <Card.Root class="p-4 text-center w-full shadow-none border-none">
+        <Card.Root class="pl-2 py-0 text-center w-full shadow-none border-none">
             <div class="flex items-center gap-2">
                 <Label for="timeRange" class="text-sm font-bold"
                     >Time Range:</Label
@@ -239,7 +267,7 @@
                 </p>
             {:else}
                 <!-- Status Indicator -->
-                <div class="bg-white border rounded-lg p-3 mb-4">
+                <div class="bg-white border rounded-lg p-3 mb-2">
                     <div
                         class="flex items-center justify-between text-sm gap-x-4"
                     >
@@ -436,12 +464,24 @@
                                                 </h4>
                                                 {#if window.screenshot_url}
                                                     <div
-                                                        class="border border-gray-200 rounded-lg overflow-hidden"
+                                                        class="border border-gray-200 rounded-lg overflow-hidden cursor-pointer hover:shadow-lg transition-shadow"
+                                                        role="button"
+                                                        tabindex="0"
+                                                        aria-label="Click to zoom screenshot"
+                                                        onclick={() =>
+                                                            openImageModal(
+                                                                window.screenshot_url,
+                                                            )}
+                                                        onkeydown={(e) =>
+                                                            handleImageKeydown(
+                                                                e,
+                                                                window.screenshot_url,
+                                                            )}
                                                     >
                                                         <img
                                                             src={window.screenshot_url}
                                                             alt="Window screenshot for {window.title}"
-                                                            class="w-full h-auto max-h-64 object-contain bg-gray-50"
+                                                            class="w-full h-auto max-h-64 object-contain bg-gray-50 hover:opacity-90 transition-opacity"
                                                             loading="lazy"
                                                         />
                                                     </div>
@@ -522,3 +562,38 @@
         </div>
     </div>
 </div>
+
+<!-- Image Zoom Modal -->
+{#if showImageModal}
+    <div
+        class="fixed inset-0 bg-primary/50 bg-opacity-75 flex items-center justify-center z-50"
+        role="dialog"
+        aria-label="Screenshot zoom modal"
+        tabindex="-1"
+        onclick={closeImageModal}
+        onkeydown={handleModalKeydown}
+    >
+        <div class="relative max-w-[90vw] max-h-[90vh] p-4">
+            <Button
+                variant="destructive"
+                size="icon"
+                class="absolute top-2 right-2"
+                onclick={closeImageModal}
+            >
+                <X />
+            </Button>
+            <div
+                role="button"
+                tabindex="0"
+                onclick={(e) => e.stopPropagation()}
+                onkeydown={(e) => e.stopPropagation()}
+            >
+                <img
+                    src={modalImageSrc}
+                    alt="Screenshot (zoomed)"
+                    class="max-w-full max-h-full object-contain rounded-lg"
+                />
+            </div>
+        </div>
+    </div>
+{/if}

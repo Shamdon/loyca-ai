@@ -1,8 +1,13 @@
-pub const MODEL_NAME: &str = "qwen/qwen2.5-vl-7b";
-pub const BASE_URL: &str = "http://127.0.0.1:1234";
+pub const DB_POOL_SIZE: usize = 5;
+
+// LLM Related Constants
+pub const VISION_MODEL_NAME: &str = "qwen/qwen2.5-vl-7b";
+pub const CHAT_MODEL_NAME: &str = "gpt-oss-20b";
+pub const VISION_BASE_URL: &str = "http://127.0.0.1:1234";
+pub const CHAT_BASE_URL: &str = "http://127.0.0.1:1234";
 pub const CONTEXT_WINDOW: usize = 10;
 
-//// Possible window labels
+// Possible window labels
 pub const WINDOW_LABELS: &[&str] = &[
     "code editor",
     "terminal",
@@ -22,7 +27,7 @@ pub const WINDOW_LABELS: &[&str] = &[
     "other",
 ];
 
-//// Possible user states
+// Possible user states
 pub const USER_STATES: &[&str] = &[
     "flowing",
     "struggling",

@@ -37,12 +37,13 @@
     );
 
     // --- Constants ---
-    const AVATAR_SIZE = 80;
+    const AVATAR_HEIGHT = 80;
+    const AVATAR_WIDTH = 40;
     const WINDOW_PADDING = 40;
     const GAP = 8;
     const DEFAULT_WINDOW_SIZE = {
-        width: AVATAR_SIZE + WINDOW_PADDING * 2,
-        height: AVATAR_SIZE + WINDOW_PADDING * 2,
+        width: AVATAR_WIDTH + WINDOW_PADDING * 2,
+        height: AVATAR_HEIGHT + WINDOW_PADDING,
     };
 
     const updateWindowSize = () => {
@@ -51,7 +52,7 @@
         if (isMessageVisible && chatCloud) {
             const cloudElement = chatCloud.firstElementChild;
             if (cloudElement) {
-                const maxHeight = 650; // Match the max-h from ChatCloud
+                const maxHeight = 560;
 
                 const actualHeight = Math.min(
                     cloudElement.scrollHeight || cloudElement.clientHeight,
@@ -60,7 +61,7 @@
 
                 newWidth = 350 + WINDOW_PADDING * 2;
                 newHeight =
-                    actualHeight + AVATAR_SIZE + GAP + WINDOW_PADDING * 2;
+                    actualHeight + AVATAR_HEIGHT + GAP + WINDOW_PADDING * 2;
             } else {
                 // Fallback if the element isn't there
                 newWidth = DEFAULT_WINDOW_SIZE.width;
@@ -96,6 +97,12 @@
         if (isCallingModel && fullMessageContent.length > 0) {
             isCallingModel = false;
             customPrompt = "";
+        }
+
+        if (error) {
+            isCallingModel = false;
+            isStreaming = false;
+            isThinking = false;
         }
     });
 
@@ -153,6 +160,7 @@
             });
         } catch (err) {
             error = `Call failed: ${err}`;
+            isCallingModel = false;
         }
     }
 

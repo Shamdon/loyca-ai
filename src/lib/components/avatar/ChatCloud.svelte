@@ -26,7 +26,7 @@
 </script>
 
 <div
-    class="chat-cloud absolute bg-background backdrop-blur-xl rounded-lg border p-4 overflow-y-auto min-w-[390px] max-w-[350px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
+    class="chat-cloud absolute bg-background backdrop-blur-xl rounded-lg border p-4 overflow-y-auto w-[390px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
     class:visible
     style="bottom: 120px;"
     data-tauri-drag-region

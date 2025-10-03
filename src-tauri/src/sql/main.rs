@@ -1,5 +1,5 @@
 use crate::{
-    constants::{self, EMBEDDING_SIZE},
+    constants::{self, DB_POOL_SIZE, EMBEDDING_SIZE},
     sql::{error::DataError, model::GlobalConfig},
 };
 use once_cell::sync::OnceCell;
@@ -120,7 +120,6 @@ pub fn init(app: &App) -> Result<(), DataError> {
         sqlite3_auto_extension(Some(std::mem::transmute(sqlite3_vec_init as *const ())));
     }
     let setup_conn = Connection::open(&db_path)?;
-    // Configure setup connection
     setup_conn.pragma_update(None, "foreign_keys", "ON")?;
     setup_conn.pragma_update(None, "journal_mode", "WAL")?;
     setup_conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -128,10 +127,8 @@ pub fn init(app: &App) -> Result<(), DataError> {
     setup_database(&setup_conn, &app_data_dir)?;
     drop(setup_conn);
 
-    // Create the connection pool (5 connections should be enough)
-    let pool = DbPool::new(&db_path, 5)?;
+    let pool = DbPool::new(&db_path, DB_POOL_SIZE)?;
 
-    // Store the pool in our static variable
     DB_POOL
         .set(pool)
         .map_err(|_| DataError::DatabaseError("Pool already initialized".to_string()))?;
@@ -140,8 +137,6 @@ pub fn init(app: &App) -> Result<(), DataError> {
 }
 
 fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataError> {
-    // Foreign keys are already enabled in connection setup
-
     conn.execute(
         "CREATE TABLE IF NOT EXISTS apps (
             pid INTEGER PRIMARY KEY NOT NULL,
@@ -230,9 +225,9 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         (),
     )?;
 
-    // Create config key-value store table
+    // Create key-value store table
     conn.execute(
-        "CREATE TABLE IF NOT EXISTS config (
+        "CREATE TABLE IF NOT EXISTS kv_store (
             key TEXT PRIMARY KEY,
             value TEXT NOT NULL
         )",
@@ -241,7 +236,7 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
 
     // save app_path
     conn.execute(
-        "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+        "INSERT OR REPLACE INTO kv_store (key, value) VALUES (?1, ?2)",
         rusqlite::params!["app_path", app_data_dir.to_str()],
     )?;
 
@@ -286,7 +281,7 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
     let conn = get_conn()?;
 
     // Get all config values in a single query
-    let mut stmt = conn.prepare("SELECT key, value FROM config")?;
+    let mut stmt = conn.prepare("SELECT key, value FROM kv_store")?;
     let config_iter = stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
@@ -301,11 +296,13 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         |key: &str, default: String| -> String { config_map.get(key).cloned().unwrap_or(default) };
 
     Ok(GlobalConfig {
-        api_key: get_value("api_key", "None".to_string()),
-        base_url: get_value("base_url", constants::BASE_URL.to_string()),
         use_same_model: get_value("use_same_model", "true".to_string()),
-        vision_model: get_value("vision_model", constants::MODEL_NAME.to_string()),
-        chat_model: get_value("chat_model", constants::MODEL_NAME.to_string()),
+        vision_api_key: get_value("vision_api_key", "None".to_string()),
+        vision_base_url: get_value("vision_base_url", constants::VISION_BASE_URL.to_string()),
+        vision_model: get_value("vision_model", constants::VISION_MODEL_NAME.to_string()),
+        chat_api_key: get_value("chat_api_key", "None".to_string()),
+        chat_base_url: get_value("chat_base_url", constants::CHAT_BASE_URL.to_string()),
+        chat_model: get_value("chat_model", constants::CHAT_MODEL_NAME.to_string()),
         enable_background_tasks: get_value("enable_background_tasks", "false".to_string()),
         screenshot_delay: get_value(
             "screenshot_delay",
@@ -335,7 +332,7 @@ pub fn set_config_value(key: &str, value: &str) -> Result<(), DataError> {
     let conn = get_conn()?;
 
     conn.execute(
-        "INSERT OR REPLACE INTO config (key, value) VALUES (?1, ?2)",
+        "INSERT OR REPLACE INTO kv_store (key, value) VALUES (?1, ?2)",
         rusqlite::params![key, value],
     )?;
 
