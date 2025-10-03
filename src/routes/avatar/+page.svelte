@@ -98,6 +98,12 @@
             isCallingModel = false;
             customPrompt = "";
         }
+
+        if (error) {
+            isCallingModel = false;
+            isStreaming = false;
+            isThinking = false;
+        }
     });
 
     $effect(() => {
@@ -154,6 +160,7 @@
             });
         } catch (err) {
             error = `Call failed: ${err}`;
+            isCallingModel = false;
         }
     }
 
