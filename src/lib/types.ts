@@ -87,9 +87,11 @@ export interface BanditStat {
 
 export interface McpServerConfig {
   name: string;
-  command: string;
-  args: string[];
+  protocol: "stdio" | "streamable" | "sse";
+  command?: string;
+  args?: string[];
   envs?: Record<string, string>;
+  url?: string;
 }
 
 export interface McpTool {

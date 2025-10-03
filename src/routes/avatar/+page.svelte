@@ -309,7 +309,7 @@
     <div
         bind:this={avatarContainer}
         class="absolute -bottom-4 -right-2 scale-[75%] overflow-hidden transition-all duration-300 ease-out z-2"
-        onclick={toggleMessage}
+        onclick={() => (isMessageVisible = !isMessageVisible)}
         role="button"
         tabindex="0"
         onkeydown={(e) => e.key === "Enter" && toggleMessage()}

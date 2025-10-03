@@ -23,9 +23,11 @@
     // Form state for adding new server
     let showAddForm = $state(false);
     let newServerName = $state("");
+    let newServerProtocol = $state<"stdio" | "streamable" | "sse">("stdio");
     let newServerCommand = $state("");
     let newServerArgs = $state("");
     let newServerEnvs = $state("");
+    let newServerUrl = $state("");
 
     async function loadServers() {
         loading = true;
@@ -72,8 +74,23 @@
     }
 
     async function addServer() {
-        if (!newServerName.trim() || !newServerCommand.trim()) {
-            error = "Server name and command are required";
+        // Validate required fields based on protocol
+        if (!newServerName.trim()) {
+            error = "Server name is required";
+            return;
+        }
+
+        if (newServerProtocol === "stdio" && !newServerCommand.trim()) {
+            error = "Command is required for stdio protocol";
+            return;
+        }
+
+        if (
+            (newServerProtocol === "streamable" ||
+                newServerProtocol === "sse") &&
+            !newServerUrl.trim()
+        ) {
+            error = "URL is required for streamable and SSE protocols";
             return;
         }
 
@@ -91,16 +108,20 @@
 
             await invoke("add_mcp_server", {
                 name: newServerName.trim(),
-                command: newServerCommand.trim(),
-                args,
+                protocol: newServerProtocol,
+                command: newServerCommand.trim() || undefined,
+                args: args.length > 0 ? args : undefined,
                 envs,
+                url: newServerUrl.trim() || undefined,
             });
 
             // Reset form
             newServerName = "";
+            newServerProtocol = "stdio";
             newServerCommand = "";
             newServerArgs = "";
             newServerEnvs = "";
+            newServerUrl = "";
             showAddForm = false;
 
             // Reload servers
@@ -204,6 +225,21 @@
                         />
                     </div>
                     <div class="space-y-2">
+                        <Label for="server-protocol">Protocol</Label>
+                        <select
+                            id="server-protocol"
+                            bind:value={newServerProtocol}
+                            class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                            <option value="stdio">Stdio</option>
+                            <option value="streamable">Streamable HTTP</option>
+                            <option value="sse">Server-Sent Events</option>
+                        </select>
+                    </div>
+                </div>
+
+                {#if newServerProtocol === "stdio"}
+                    <div class="space-y-2">
                         <Label for="server-command">Command</Label>
                         <Input
                             id="server-command"
@@ -211,28 +247,43 @@
                             placeholder="e.g., npx"
                         />
                     </div>
-                </div>
 
-                <div class="space-y-2">
-                    <Label for="server-args">Arguments</Label>
-                    <Input
-                        id="server-args"
-                        bind:value={newServerArgs}
-                        placeholder="e.g., -y @modelcontextprotocol/server-filesystem ."
-                    />
-                </div>
+                    <div class="space-y-2">
+                        <Label for="server-args">Arguments</Label>
+                        <Input
+                            id="server-args"
+                            bind:value={newServerArgs}
+                            placeholder="e.g., -y @modelcontextprotocol/server-filesystem ."
+                        />
+                    </div>
 
-                <div class="space-y-2">
-                    <Label for="server-envs"
-                        >Environment Variables (optional)</Label
-                    >
-                    <Textarea
-                        id="server-envs"
-                        bind:value={newServerEnvs}
-                        placeholder="KEY1=value1&#10;KEY2=value2"
-                        rows={3}
-                    />
-                </div>
+                    <div class="space-y-2">
+                        <Label for="server-envs"
+                            >Environment Variables (optional)</Label
+                        >
+                        <Textarea
+                            id="server-envs"
+                            bind:value={newServerEnvs}
+                            placeholder="KEY1=value1&#10;KEY2=value2"
+                            rows={3}
+                        />
+                    </div>
+                {:else}
+                    <div class="space-y-2">
+                        <Label for="server-url">
+                            {newServerProtocol === "streamable"
+                                ? "Streamable HTTP URL"
+                                : "SSE URL"}
+                        </Label>
+                        <Input
+                            id="server-url"
+                            bind:value={newServerUrl}
+                            placeholder={newServerProtocol === "streamable"
+                                ? "e.g., http://localhost:3000/mcp"
+                                : "e.g., http://localhost:3000/sse"}
+                        />
+                    </div>
+                {/if}
 
                 <div class="flex gap-2">
                     <Button onclick={addServer} disabled={loading}>
@@ -280,6 +331,13 @@
                                     <span class="text-sm text-muted-foreground">
                                         {isRunning ? "Running" : "Stopped"}
                                     </span>
+                                    {#if config}
+                                        <span
+                                            class="text-xs bg-gray-100 px-2 py-1 rounded"
+                                        >
+                                            {config.protocol}
+                                        </span>
+                                    {/if}
                                 </div>
                             </div>
 
@@ -296,50 +354,75 @@
 
                     <Card.Content>
                         {#if config}
-                            <div
-                                class="px-8 grid grid-cols-1 gap-4 sm:grid-cols-2"
-                            >
+                            <div class="px-8 space-y-4">
                                 <div>
                                     <Label class="text-sm font-medium"
-                                        >Command</Label
+                                        >Protocol</Label
                                     >
-                                    <p
-                                        class="text-sm text-muted-foreground font-mono"
-                                    >
-                                        {config.command}
+                                    <p class="text-sm text-muted-foreground">
+                                        {config.protocol}
                                     </p>
                                 </div>
 
-                                {#if config.args.length > 0}
+                                {#if config.protocol === "stdio"}
+                                    <div
+                                        class="grid grid-cols-1 gap-4 sm:grid-cols-2"
+                                    >
+                                        <div>
+                                            <Label class="text-sm font-medium"
+                                                >Command</Label
+                                            >
+                                            <p
+                                                class="text-sm text-muted-foreground font-mono"
+                                            >
+                                                {config.command}
+                                            </p>
+                                        </div>
+
+                                        {#if config.args && config.args.length > 0}
+                                            <div>
+                                                <Label
+                                                    class="text-sm font-medium"
+                                                    >Arguments</Label
+                                                >
+                                                <p
+                                                    class="text-sm text-muted-foreground font-mono"
+                                                >
+                                                    {config.args.join(" ")}
+                                                </p>
+                                            </div>
+                                        {/if}
+                                    </div>
+
+                                    {#if config.envs && Object.keys(config.envs).length > 0}
+                                        <div>
+                                            <Label class="text-sm font-medium"
+                                                >Environment Variables</Label
+                                            >
+                                            <div class="mt-2 space-y-1">
+                                                {#each Object.entries(config.envs) as [key, value]}
+                                                    <p
+                                                        class="text-sm text-muted-foreground font-mono"
+                                                    >
+                                                        {key}={value}
+                                                    </p>
+                                                {/each}
+                                            </div>
+                                        </div>
+                                    {/if}
+                                {:else if config.url}
                                     <div>
                                         <Label class="text-sm font-medium"
-                                            >Arguments</Label
+                                            >URL</Label
                                         >
                                         <p
                                             class="text-sm text-muted-foreground font-mono"
                                         >
-                                            {config.args.join(" ")}
+                                            {config.url}
                                         </p>
                                     </div>
                                 {/if}
                             </div>
-
-                            {#if config.envs && Object.keys(config.envs).length > 0}
-                                <div>
-                                    <Label class="text-sm font-medium"
-                                        >Environment Variables</Label
-                                    >
-                                    <div class="mt-2 space-y-1">
-                                        {#each Object.entries(config.envs) as [key, value]}
-                                            <p
-                                                class="text-sm text-muted-foreground font-mono"
-                                            >
-                                                {key}={value}
-                                            </p>
-                                        {/each}
-                                    </div>
-                                </div>
-                            {/if}
                         {/if}
 
                         {#if tools.length > 0}
