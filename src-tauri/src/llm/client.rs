@@ -420,17 +420,21 @@ impl LLMClient {
 
                             match mcp_manager.call_tool(tool_name, Some(tool_args)).await {
                                 Ok(tool_response) => {
+                                    // TODO: Handle all possible responses
+                                    // Get only text content for now
+                                    let content = tool_response
+                                        .content
+                                        .iter()
+                                        .filter_map(|s| s.as_text())
+                                        .map(|s| s.text.clone())
+                                        .collect::<Vec<String>>()
+                                        .join("\n");
                                     #[cfg(debug_assertions)]
-                                    println!("tool response: {:?}", tool_response);
+                                    println!("tool response: {}", content.clone());
 
                                     delay_wipe_tool(&app_handle);
-                                    // Convert tool response to string
-                                    let response_content =
-                                        match serde_json::to_string(&tool_response) {
-                                            Ok(json_str) => json_str,
-                                            Err(_) => format!("{:?}", tool_response),
-                                        };
-                                    messages.push(Message::tool(response_content, tool_id.clone()));
+
+                                    messages.push(Message::tool(content, tool_id.clone()));
                                 }
                                 Err(e) => {
                                     let error_content =
@@ -458,7 +462,7 @@ impl LLMClient {
 fn delay_wipe_tool(app_handle: &tauri::AppHandle) {
     let app_handle_clone = app_handle.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
         let _ = app_handle_clone.emit("tool-call", "");
     });
 }
