@@ -280,9 +280,16 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
 pub fn get_config() -> Result<GlobalConfig, DataError> {
     let conn = get_conn()?;
 
-    // Get all config values in a single query
-    let mut stmt = conn.prepare("SELECT key, value FROM kv_store")?;
-    let config_iter = stmt.query_map([], |row| {
+    let valid_keys = GlobalConfig::valid_keys();
+    let placeholders = valid_keys.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let query = format!(
+        "SELECT key, value FROM kv_store WHERE key IN ({})",
+        placeholders
+    );
+
+    // Get only valid config values in a single query
+    let mut stmt = conn.prepare(&query)?;
+    let config_iter = stmt.query_map(rusqlite::params_from_iter(valid_keys.iter()), |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
 
