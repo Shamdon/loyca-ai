@@ -251,7 +251,12 @@
     {:else}
         <div class="grid gap-6">
             {#each servers as serverName}
-                <McpServerCard {serverName} />
+                <McpServerCard
+                    {serverName}
+                    bind:error
+                    {loading}
+                    {loadServers}
+                />
             {/each}
         </div>
     {/if}

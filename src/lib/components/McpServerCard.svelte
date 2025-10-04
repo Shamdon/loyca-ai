@@ -13,9 +13,16 @@
     interface McpServerCardProps {
         serverName: string;
         error?: string;
+        loading: boolean;
+        loadServers: () => Promise<void>;
     }
 
-    let { serverName, error = $bindable() }: McpServerCardProps = $props();
+    let {
+        serverName,
+        error = $bindable(),
+        loading = $bindable(),
+        loadServers,
+    }: McpServerCardProps = $props();
 
     let isRunning = $state(false);
     let config = $state<McpServerConfig | null>(null);
@@ -36,15 +43,18 @@
     });
 
     async function handleDeleteConfirm() {
+        loading = true;
         error = "";
 
         try {
             await invoke("remove_mcp_server", { name: serverName });
+            await loadServers();
         } catch (err) {
             console.error("Failed to remove MCP server:", err);
             error = err instanceof Error ? err.message : String(err);
         } finally {
             showDeleteModal = false;
+            loading = false;
         }
     }
 
