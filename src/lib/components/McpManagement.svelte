@@ -3,6 +3,7 @@
     import { onMount } from "svelte";
     import Button from "$lib/components/ui/button/button.svelte";
     import * as Card from "$lib/components/ui/card";
+    import * as Select from "$lib/components/ui/select/index.js";
     import Input from "$lib/components/ui/input/input.svelte";
     import Label from "$lib/components/ui/label/label.svelte";
     import Textarea from "$lib/components/ui/textarea/textarea.svelte";
@@ -21,6 +22,12 @@
     let newServerArgs = $state("");
     let newServerEnvs = $state("");
     let newServerUrl = $state("");
+
+    const protocolOptions = [
+        { value: "stdio", label: "Stdio" },
+        { value: "streamable", label: "Streamable HTTP" },
+        { value: "sse", label: "Server-Sent Events" },
+    ];
 
     async function loadServers() {
         loading = true;
@@ -166,15 +173,24 @@
                     </div>
                     <div class="space-y-2">
                         <Label for="server-protocol">Protocol</Label>
-                        <select
-                            id="server-protocol"
+                        <Select.Root
+                            type="single"
                             bind:value={newServerProtocol}
-                            class="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
                         >
-                            <option value="stdio">Stdio</option>
-                            <option value="streamable">Streamable HTTP</option>
-                            <option value="sse">Server-Sent Events</option>
-                        </select>
+                            <Select.Trigger class="w-full"
+                                >{protocolOptions.find(
+                                    (option) =>
+                                        option.value === newServerProtocol,
+                                )?.label ?? "Select Protocol"}</Select.Trigger
+                            >
+                            <Select.Content>
+                                {#each protocolOptions as option (option.value)}
+                                    <Select.Item value={option.value}
+                                        >{option.label}</Select.Item
+                                    >
+                                {/each}
+                            </Select.Content>
+                        </Select.Root>
                     </div>
                 </div>
 
