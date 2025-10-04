@@ -240,6 +240,18 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         rusqlite::params!["app_path", app_data_dir.to_str()],
     )?;
 
+    // Create tools table, server and name are primary keys
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS tools (
+            server TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            enabled BOOLEAN DEFAULT TRUE,
+            PRIMARY KEY (server, name)
+        )",
+        (),
+    )?;
+
     /* EMBEDDINGS SUPPORT
      * Note: There are no support for foreign keys in sqlite-vec
      * https://github.com/asg017/sqlite-vec/blob/a2dd24f27ec7e4a5743e58f5ab6835deea5db58d/site/features/vec0.md

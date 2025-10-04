@@ -311,6 +311,8 @@ pub fn run() {
             mcp::is_mcp_server_running,
             mcp::get_mcp_server_config,
             mcp::list_mcp_tools,
+            mcp::update_tool_status,
+            mcp::update_tool_status_by_server,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

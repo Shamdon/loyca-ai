@@ -7,9 +7,17 @@ use crate::{
         model::{Function, Message, Tool},
         system_prompts::CHAT_SYSTEM_PROMPT,
     },
-    sql::{self, model::MessageData},
+    sql::{
+        self,
+        model::{MessageData, ToolData},
+    },
 };
 use tauri::{AppHandle, Manager};
+
+fn is_tool_enabled(tool: &rmcp::model::Tool, db_tools: Vec<ToolData>) -> bool {
+    let db_tool = db_tools.iter().find(|t| t.name == tool.name);
+    db_tool.map_or(false, |t| t.enabled)
+}
 
 // Convert rmcp::model::Tool to our local Tool format
 fn convert_mcp_tool(mcp_tool: &rmcp::model::Tool) -> Tool {
@@ -66,9 +74,13 @@ pub async fn call_model(
     let mcp_tools = match mcp_manager.get_all_tools().await {
         Ok(tools_map) => {
             let mut converted_tools = Vec::new();
-            for (_, tools) in tools_map {
+            for (server_name, tools) in tools_map {
+                let db_tools = sql::queries::get_all_tools_by_server(server_name)?;
                 for tool in tools {
-                    converted_tools.push(convert_mcp_tool(&tool));
+                    // only add enabled tools
+                    if is_tool_enabled(&tool, db_tools.clone()) {
+                        converted_tools.push(convert_mcp_tool(&tool));
+                    }
                 }
             }
 

@@ -128,3 +128,11 @@ pub struct WindowFocusData {
     pub llm_category: String,
     pub last_seen: chrono::DateTime<chrono::Utc>,
 }
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct ToolData {
+    pub server: String,
+    pub name: String,
+    pub description: String,
+    pub enabled: bool,
+}

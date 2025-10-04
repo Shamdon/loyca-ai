@@ -95,7 +95,8 @@ export interface McpServerConfig {
 }
 
 export interface McpTool {
+  server: string;
   name: string;
-  description?: string;
-  inputSchema?: any;
+  description: string;
+  enabled: boolean;
 }

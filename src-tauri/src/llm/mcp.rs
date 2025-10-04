@@ -11,6 +11,8 @@ use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 use tokio::sync::RwLock;
 
+use crate::sql;
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct McpServerConfig {
     pub name: String,
@@ -264,10 +266,27 @@ impl McpManager {
     pub async fn load_servers_from_config(&self) -> Result<()> {
         let config_file = self.load_config_file()?;
 
+        let server_in_db = sql::queries::get_all_servers()?;
+
         for (name, entry) in config_file.mcp_servers {
             let server_config = entry.to_config(&name);
             if let Err(e) = self.add_server_without_saving(server_config).await {
                 eprintln!("Failed to load MCP server '{}': {}", name, e);
+            }
+
+            // Update DB reference
+            if server_in_db.contains(&name) {
+                match self.list_tools(&name).await {
+                    Ok(tools) => {
+                        sql::queries::insert_tools(name.to_string(), tools)?;
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to list tools for MCP server '{}': {}", name, e);
+                    }
+                }
+            } else {
+                // Delete server from DB
+                sql::queries::delete_tool_server(name.to_string())?;
             }
         }
 
@@ -444,15 +463,33 @@ pub async fn get_mcp_server_config(
 }
 
 #[tauri::command]
-pub async fn list_mcp_tools(
-    app_handle: AppHandle,
+pub async fn list_mcp_tools(server_name: String) -> Result<Vec<sql::model::ToolData>, String> {
+    match sql::queries::get_all_tools_by_server(server_name) {
+        Ok(tools) => {
+            if tools.is_empty() {
+                Err("No tools found".to_string())
+            } else {
+                Ok(tools)
+            }
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn update_tool_status(
     server_name: String,
-) -> Result<Vec<rmcp::model::Tool>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .list_tools(&server_name)
-        .await
-        .map_err(|e| format!("Failed to list tools for server '{}': {}", server_name, e))
+    tool_name: String,
+    status: bool,
+) -> Result<(), String> {
+    sql::queries::update_tool_status(server_name, tool_name, status)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_tool_status_by_server(server_name: String, status: bool) -> Result<(), String> {
+    sql::queries::update_tool_status_by_server(server_name, status)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -491,9 +528,24 @@ pub async fn add_mcp_server(
 
     let mcp_manager = app_handle.state::<McpManager>();
     mcp_manager
-        .add_server(config)
+        .add_server(config.clone())
         .await
-        .map_err(|e| format!("Failed to add MCP server: {}", e))
+        .map_err(|e| format!("Failed to add MCP server: {}", e))?;
+
+    // Insert tools into the database
+    match mcp_manager.list_tools(&config.name).await {
+        Ok(tools) => {
+            sql::queries::insert_tools(config.name.clone(), tools)?;
+        }
+        Err(e) => {
+            return Err(format!(
+                "Failed to list tools for MCP server '{}': {}",
+                config.name, e
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -502,7 +554,11 @@ pub async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<()
     mcp_manager
         .remove_server(&name)
         .await
-        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))
+        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))?;
+
+    // Remove tools from the database
+    sql::queries::delete_tool_server(name)?;
+    Ok(())
 }
 
 #[tauri::command]
