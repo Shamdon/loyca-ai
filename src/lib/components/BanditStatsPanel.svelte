@@ -72,11 +72,8 @@
     ];
 
     // Chart data for user state fluctuations
-    let chartData = $derived(() => {
-        if (banditStats.length === 0) return [];
-
-        return banditStats
-            .slice(-10) // Show last 10 data points
+    let chartData = $derived(
+        banditStats
             .filter(
                 (stat) =>
                     Date.now() - new Date(stat.created_at).getTime() <
@@ -89,12 +86,8 @@
                 user_action: stat.user_action,
                 stateIndex: Math.max(0, stateOrder.indexOf(stat.user_state)),
                 index: index,
-            }));
-    });
-
-    $effect(() => {
-        $inspect(chartData());
-    });
+            })),
+    );
 
     const chartConfig = {
         state: {
@@ -218,7 +211,7 @@
     </div>
 
     <!-- User State Fluctuation Chart -->
-    {#if totalStats > 0}
+    {#if chartData.length > 0}
         <Card.Root>
             <Card.Header>
                 <Card.Title>User State Fluctuations</Card.Title>
@@ -230,11 +223,10 @@
                 <Chart.Container class="ml-20" config={chartConfig}>
                     <LineChart
                         points={{ r: 4 }}
-                        data={chartData()}
+                        data={chartData}
                         x="date"
                         y="stateIndex"
                         xScale={scaleUtc()}
-                        axis="xy"
                         series={[
                             {
                                 key: "stateIndex",
@@ -257,7 +249,6 @@
                             yAxis: {
                                 format: (v: number) => stateOrder[v] || "",
                                 label: "State",
-                                domain: [0, stateOrder.length - 1],
                                 ticks: stateOrder.length,
                             },
                         }}
@@ -266,7 +257,7 @@
                             <Chart.Tooltip hideLabel>
                                 {#snippet formatter({ item })}
                                     {@const stat =
-                                        chartData()[item.payload.index]}
+                                        chartData[item.payload.index]}
                                     {#if stat}
                                         <div class="flex flex-col space-y-2">
                                             <div
