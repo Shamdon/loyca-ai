@@ -9,6 +9,7 @@ export async function analyzeUserIntention(
       "analyze_user_intention_command",
       {
         timeWindowMinutes: timeWindowMinutes || 15,
+        fromTest: false,
       },
     );
 

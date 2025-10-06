@@ -357,6 +357,7 @@ fn parse_intention_response(response: &str) -> Result<(String, String, String), 
 pub async fn analyze_current_user_intention(
     app_handle: &AppHandle,
     time_window_minutes: Option<u64>,
+    from_test: bool,
 ) -> Result<UserIntentionHistory, String> {
     let window = time_window_minutes.unwrap_or(15);
     let current_time = chrono::Utc::now();
@@ -365,7 +366,11 @@ pub async fn analyze_current_user_intention(
     let intention_data = extract_user_intention_at_time(&app_handle, current_time, window).await?;
 
     // Save to database
-    let id = sql::queries::save_user_intention_history(&intention_data)?;
+    let id = if !from_test {
+        sql::queries::save_user_intention_history(&intention_data)?
+    } else {
+        0
+    };
 
     // Return the saved data with ID
     Ok(UserIntentionHistory {
@@ -379,8 +384,9 @@ pub async fn analyze_current_user_intention(
 pub async fn analyze_user_intention_command(
     app_handle: tauri::AppHandle,
     time_window_minutes: Option<u64>,
+    from_test: bool,
 ) -> Result<UserIntentionHistory, String> {
-    analyze_current_user_intention(&app_handle, time_window_minutes).await
+    analyze_current_user_intention(&app_handle, time_window_minutes, from_test).await
 }
 
 /// Tauri command to get recent user intentions
