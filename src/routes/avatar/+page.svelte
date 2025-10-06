@@ -62,7 +62,7 @@
                     maxHeight,
                 );
 
-                newWidth = 350 + WINDOW_PADDING * 2;
+                newWidth = 400 + WINDOW_PADDING * 2;
                 newHeight =
                     actualHeight + AVATAR_HEIGHT + GAP + WINDOW_PADDING * 2;
             } else {
@@ -382,7 +382,7 @@
         </div>
     {/if}
 
-    {#if (isMessageVisible && isFocused) || true}
+    {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
             bind:withScreenshotsContext
@@ -399,6 +399,7 @@
             {isProcessing}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
+            {chatSessionId}
             {currentTool}
             {isThinking}
         />

@@ -14,6 +14,7 @@
         currentTool = "",
         isProcessing = false,
         isThinking = false,
+        chatSessionId = -1,
     } = $props<{
         parts: MessagePart[];
         error: string;
@@ -22,15 +23,23 @@
         onContentChanged?: () => void;
         currentTool: string | null;
         isThinking: boolean;
+        chatSessionId: number | null;
     }>();
 </script>
 
 <div
-    class="chat-cloud absolute bg-background backdrop-blur-xl rounded-lg border p-4 overflow-y-auto w-[390px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
+    class="chat-cloud absolute bg-background backdrop-blur-xl rounded-lg border p-4 overflow-y-auto w-[450px] max-h-[600px] z-10 right-5 text-sm text-foreground/90 leading-relaxed"
     class:visible
     style="bottom: 120px;"
     data-tauri-drag-region
 >
+    <!-- {#if chatSessionId && chatSessionId >= 0}
+        <p
+            class="sticky top-0 ml-auto w-max translate-x-4 -translate-y-4 text-sm text-foreground/50"
+        >
+            #{chatSessionId}
+        </p>
+    {/if} -->
     {#if error}
         <Alert.Root variant="destructive">
             <Terminal class="h-4 w-4" />
