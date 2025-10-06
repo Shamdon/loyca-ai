@@ -1,4 +1,7 @@
-use crate::sql::{error::DataError, get_conn, model::ToolData};
+use crate::{
+    llm::model::Tool,
+    sql::{error::DataError, get_conn, model::ToolData},
+};
 
 /// Insert a new chat session
 pub fn insert_tools(server: String, tools: Vec<rmcp::model::Tool>) -> Result<i64, DataError> {
@@ -12,6 +15,27 @@ pub fn insert_tools(server: String, tools: Vec<rmcp::model::Tool>) -> Result<i64
                 description
             ) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
             rusqlite::params![&server, &tool.name, &tool.description],
+        )?;
+    }
+
+    let id = conn.last_insert_rowid();
+
+    Ok(id)
+}
+
+pub fn update_local_tools(tools: Vec<Tool>) -> Result<i64, DataError> {
+    let conn = get_conn()?;
+
+    conn.execute("DELETE FROM tools WHERE server = '_local'", ())?;
+
+    for tool in tools {
+        conn.execute(
+            "INSERT INTO tools (
+                server,
+                name,
+                description
+            ) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING",
+            rusqlite::params!["_local", &tool.function.name, &tool.function.description],
         )?;
     }
 
@@ -64,10 +88,10 @@ pub fn delete_tool_server(server_name: String) -> Result<(), DataError> {
     Ok(())
 }
 
-pub fn get_all_tools() -> Result<Vec<ToolData>, DataError> {
+pub fn get_local_tools() -> Result<Vec<ToolData>, DataError> {
     let conn = get_conn()?;
 
-    let mut stmt = conn.prepare("SELECT * FROM tools")?;
+    let mut stmt = conn.prepare("SELECT * FROM tools WHERE server = '_local'")?;
 
     let rows = stmt.query_map([], |row| {
         Ok(ToolData {

@@ -13,6 +13,7 @@ pub struct AppData {
     // from app_transitions
     pub total_focus_time: i64,
     // from latest windows_info
+    pub window_id: Option<u32>,
     pub title: Option<String>,
     pub category: Option<String>,
     pub description: Option<String>,
@@ -20,6 +21,7 @@ pub struct AppData {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct WindowInfoData {
+    pub window_id: u32,
     pub app_pid: u32,
     pub title: String,
     pub process_name: String,
@@ -120,6 +122,7 @@ pub struct MessageData {
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct WindowFocusData {
+    pub window_id: u32,
     pub title: String,
     pub process_name: String,
     pub total_focus_time: i64,

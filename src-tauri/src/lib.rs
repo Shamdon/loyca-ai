@@ -5,6 +5,8 @@ use llm::mcp;
 use ocr::OcrManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::{llm::local_tools::LocalToolRegistry, sql::model::ToolData};
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
@@ -230,6 +232,11 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     Ok(())
 }
 
+#[tauri::command]
+async fn get_local_tools() -> Result<Vec<ToolData>, String> {
+    sql::queries::get_local_tools().map_err(|e| format!("Failed to get local tools: {}", e))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -262,6 +269,9 @@ pub fn run() {
                 }
             });
 
+            // Update Local Tools
+            sql::queries::update_local_tools(LocalToolRegistry::tools())?;
+
             Ok(())
         })
         .manage(EmbeddingManager::new())
@@ -272,6 +282,7 @@ pub fn run() {
             close_app,
             resize_avatar_window,
             add_app_info,
+            get_local_tools,
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,

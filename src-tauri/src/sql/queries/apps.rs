@@ -242,6 +242,7 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
 
     let mut stmt = conn.prepare(
         "SELECT
+            wi.id,
             title,
             a.process_name,
             app_pid,
@@ -261,27 +262,28 @@ pub fn get_window_info_by_pid(pid: u32, limit: u32) -> Result<Vec<WindowInfoData
     )?;
 
     let window_info_data_iter = stmt.query_map([pid, limit], |row| {
-        let created_at_str: String = row.get(8)?;
+        let created_at_str: String = row.get(9)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_data: Option<Vec<u8>> = row.get(4)?;
         let screenshot_url: String = screenshot_data
             .as_ref()
             .and_then(|data| crate::helpers::decompress_string(data).ok())
             .unwrap_or("".to_string());
-        let description_embedding_raw: Vec<_> = row.get(9)?;
+        let description_embedding_raw: Vec<_> = row.get(10)?;
         let description_embedding = description_embedding_raw
             .iter()
             .map(|&e| e as f32)
             .collect();
         Ok(WindowInfoData {
-            title: row.get(0)?,
-            process_name: row.get(1)?,
-            app_pid: row.get(2)?,
+            window_id: row.get(0)?,
+            title: row.get(1)?,
+            process_name: row.get(2)?,
+            app_pid: row.get(3)?,
             screenshot_url,
-            llm_description: row.get(4)?,
-            llm_keywords: row.get(5)?,
-            llm_category: row.get(6)?,
-            focus_time: row.get(7)?,
+            llm_description: row.get(5)?,
+            llm_keywords: row.get(6)?,
+            llm_category: row.get(7)?,
+            focus_time: row.get(8)?,
             created_at,
             description_embedding,
         })
@@ -305,7 +307,8 @@ pub fn get_window_info_by_pid_in_time_range(
 
     let mut stmt = conn.prepare(
         "SELECT
-            title,
+            wi.id,
+            wi.title,
             a.process_name,
             app_pid,
             screenshot_data,
@@ -334,27 +337,28 @@ pub fn get_window_info_by_pid_in_time_range(
             limit.to_string(),
         ],
         |row| {
-            let created_at_str: String = row.get(8)?;
+            let created_at_str: String = row.get(9)?;
             let created_at = convert_date_str_to_utc(&created_at_str)?;
-            let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+            let screenshot_data: Option<Vec<u8>> = row.get(4)?;
             let screenshot_url: String = screenshot_data
                 .as_ref()
                 .and_then(|data| crate::helpers::decompress_string(data).ok())
                 .unwrap_or("".to_string());
-            let description_embedding_raw: Vec<_> = row.get(9)?;
+            let description_embedding_raw: Vec<_> = row.get(10)?;
             let description_embedding = description_embedding_raw
                 .iter()
                 .map(|&e| e as f32)
                 .collect();
             Ok(WindowInfoData {
-                title: row.get(0)?,
-                process_name: row.get(1)?,
-                app_pid: row.get(2)?,
+                window_id: row.get(0)?,
+                title: row.get(1)?,
+                process_name: row.get(2)?,
+                app_pid: row.get(3)?,
                 screenshot_url,
-                llm_description: row.get(4)?,
-                llm_keywords: row.get(5)?,
-                llm_category: row.get(6)?,
-                focus_time: row.get(7)?,
+                llm_description: row.get(5)?,
+                llm_keywords: row.get(6)?,
+                llm_category: row.get(7)?,
+                focus_time: row.get(8)?,
                 created_at,
                 description_embedding,
             })
@@ -397,6 +401,7 @@ pub fn get_apps_in_time_window(
             SELECT *
             FROM (
                 SELECT
+                    wi.id,
                     wi.title,
                     wi.app_pid,
                     wi.llm_description,
@@ -421,6 +426,7 @@ pub fn get_apps_in_time_window(
            	a.created_at,
            	a.updated_at,
             a.is_focused,
+            lm.id,
             lm.title,
             lm.llm_category AS category,
             lm.llm_description AS description
@@ -448,9 +454,10 @@ pub fn get_apps_in_time_window(
             created_at,
             updated_at,
             is_focused: row.get(6)?,
-            title: row.get(7)?,
-            category: row.get(8)?,
-            description: row.get(9)?,
+            window_id: row.get(7)?,
+            title: row.get(8)?,
+            category: row.get(9)?,
+            description: row.get(10)?,
         })
     })?;
 
@@ -536,7 +543,8 @@ pub fn get_window_info_near_time(
 
     let mut stmt = conn.prepare(
         "SELECT
-            title,
+            wi.id,
+            wi.title,
             a.process_name,
             app_pid,
             screenshot_data,
@@ -559,28 +567,29 @@ pub fn get_window_info_near_time(
     let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
 
     let window_info = stmt.query_row([pid.to_string(), start_str, end_str], |row| {
-        let created_at_str: String = row.get(8)?;
+        let created_at_str: String = row.get(9)?;
         let created_at = convert_date_str_to_utc(&created_at_str)?;
-        let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+        let screenshot_data: Option<Vec<u8>> = row.get(4)?;
         let screenshot_url: String = screenshot_data
             .as_ref()
             .and_then(|data| crate::helpers::decompress_string(data).ok())
             .unwrap_or("".to_string());
-        let description_embedding_raw: Vec<_> = row.get(9)?;
+        let description_embedding_raw: Vec<_> = row.get(10)?;
         let description_embedding = description_embedding_raw
             .iter()
             .map(|&e| e as f32)
             .collect();
 
         Ok(WindowInfoData {
-            title: row.get(0)?,
-            process_name: row.get(1)?,
-            app_pid: row.get(2)?,
+            window_id: row.get(0)?,
+            title: row.get(1)?,
+            process_name: row.get(2)?,
+            app_pid: row.get(3)?,
             screenshot_url,
-            llm_description: row.get(4)?,
-            llm_keywords: row.get(5)?,
-            llm_category: row.get(6)?,
-            focus_time: row.get(7)?,
+            llm_description: row.get(5)?,
+            llm_keywords: row.get(6)?,
+            llm_category: row.get(7)?,
+            focus_time: row.get(8)?,
             created_at,
             description_embedding,
         })
@@ -602,7 +611,8 @@ pub fn search_window_info(
 
     let mut stmt = conn.prepare(
         "SELECT
-            title,
+            wi.id,
+            wi.title,
             a.process_name,
             app_pid,
             screenshot_data,
@@ -627,27 +637,28 @@ pub fn search_window_info(
             hours_ago.format("%Y-%m-%d %H:%M:%S").to_string()
         ],
         |row| {
-            let created_at_str: String = row.get(8)?;
+            let created_at_str: String = row.get(9)?;
             let created_at = convert_date_str_to_utc(&created_at_str)?;
-            let screenshot_data: Option<Vec<u8>> = row.get(3)?;
+            let screenshot_data: Option<Vec<u8>> = row.get(4)?;
             let screenshot_url: String = screenshot_data
                 .as_ref()
                 .and_then(|data| crate::helpers::decompress_string(data).ok())
                 .unwrap_or("".to_string());
-            let description_embedding_raw: Vec<_> = row.get(9)?;
+            let description_embedding_raw: Vec<_> = row.get(10)?;
             let description_embedding = description_embedding_raw
                 .iter()
                 .map(|&e| e as f32)
                 .collect();
             Ok(WindowInfoData {
-                title: row.get(0)?,
-                process_name: row.get(1)?,
-                app_pid: row.get(2)?,
+                window_id: row.get(0)?,
+                title: row.get(1)?,
+                process_name: row.get(2)?,
+                app_pid: row.get(3)?,
                 screenshot_url,
-                llm_description: row.get(4)?,
-                llm_keywords: row.get(5)?,
-                llm_category: row.get(6)?,
-                focus_time: row.get(7)?,
+                llm_description: row.get(5)?,
+                llm_keywords: row.get(6)?,
+                llm_category: row.get(7)?,
+                focus_time: row.get(8)?,
                 created_at,
                 description_embedding,
             })
@@ -683,6 +694,7 @@ pub fn get_windows_focus_by_title(
             SELECT *
             FROM (
                 SELECT
+                    wi.id,
                     wi.title,
                     wi.app_pid,
                     wi.llm_description,
@@ -699,6 +711,7 @@ pub fn get_windows_focus_by_title(
             WHERE rn = 1
         )
         SELECT
+            lm.id,
             lm.title,
             a.process_name,
             ts.focus_time AS total_focus_time,
@@ -717,16 +730,17 @@ pub fn get_windows_focus_by_title(
     let end_str = end_time.format("%Y-%m-%d %H:%M:%S").to_string();
 
     let focus_data_iter = stmt.query_map([start_str, end_str], |row| {
-        let last_seen_str: String = row.get(6)?;
+        let last_seen_str: String = row.get(7)?;
         let last_seen = convert_date_str_to_utc(&last_seen_str)?;
 
         Ok(WindowFocusData {
-            title: row.get(0)?,
-            process_name: row.get(1)?,
-            total_focus_time: row.get(2)?,
-            llm_description: row.get(3)?,
-            llm_keywords: row.get(4)?,
-            llm_category: row.get(5)?,
+            window_id: row.get(0)?,
+            title: row.get(1)?,
+            process_name: row.get(2)?,
+            total_focus_time: row.get(3)?,
+            llm_description: row.get(4)?,
+            llm_keywords: row.get(5)?,
+            llm_category: row.get(6)?,
             last_seen,
         })
     })?;
@@ -737,4 +751,27 @@ pub fn get_windows_focus_by_title(
     }
 
     Ok(focus_data)
+}
+
+/// Get screenshot_url based on window id
+pub fn get_screenshot_url(window_id: u32) -> Result<String, DataError> {
+    let conn = get_conn()?;
+
+    let mut stmt = conn.prepare(
+        "SELECT
+            screenshot_data
+         FROM windows_info wi
+         WHERE wi.id = ?1",
+    )?;
+
+    let screenshot_url = stmt.query_row([window_id], |row| {
+        let screenshot_data: Option<Vec<u8>> = row.get(0)?;
+        let screenshot_url: String = screenshot_data
+            .as_ref()
+            .and_then(|data| crate::helpers::decompress_string(data).ok())
+            .unwrap_or("".to_string());
+        Ok(screenshot_url)
+    })?;
+
+    Ok(screenshot_url)
 }

@@ -32,7 +32,7 @@ pub async fn call_model_for_suggestions(
             &bandit_context.app_category,
         );
         prompt = format!(
-                "Hello!\n<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>{}</screenshots>\n\n{}",
+                "Hello!\n<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>\n{}</screenshots>\n\n{}",
                 bandit_context.last_user_intention_str,
                 bandit_context.user_state.clone(),
                 screenshots_context,
@@ -83,7 +83,8 @@ pub fn get_screenshots_context(time_window_minutes: i64) -> (String, String, Vec
 
             // since they are sorted by last_seen, we must take the most recent ones
             for window in window_focus_info.iter().rev().take(3) {
-                let context = format!("<application>\n  <name>{}</name>\n  <usage_time>{} seconds</usage_time>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n",
+                let context = format!("<application>\n  <screenshot_id>{}</screenshot_id>\n  <name>{}</name>\n  <usage_time>{} seconds</usage_time>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n",
+                    &window.window_id,
                     &window.title,
                     window.total_focus_time,
                     &window.llm_description,
@@ -166,7 +167,7 @@ pub fn screenshots_context(time_window_minutes: Option<i64>) -> Result<String, S
         ))
     } else {
         Ok(format!(
-            "<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>{}</screenshots>",
+            "<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>\n{}</screenshots>",
             user_intention,
             user_state,
             screenshots_context.join("\n")

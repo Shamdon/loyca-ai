@@ -9,6 +9,7 @@
     import Textarea from "$lib/components/ui/textarea/textarea.svelte";
     import { Plus } from "lucide-svelte";
     import McpServerCard from "./McpServerCard.svelte";
+    import LocalToolsCard from "./LocalToolsCard.svelte";
 
     let servers = $state<string[]>([]);
     let loading = $state(false);
@@ -255,6 +256,8 @@
             </Card.Content>
         </Card.Root>
     {/if}
+
+    <LocalToolsCard serverName="_local" bind:error {loading} {loadServers} />
 
     {#if loading && servers.length === 0}
         <div class="text-center py-8">

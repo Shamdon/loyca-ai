@@ -144,6 +144,7 @@ pub fn generate_bandit_context(
             total_focus_time: 0,
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            window_id: Some(0),
             title: Some("unknown".to_string()),
             category: Some("unknown".to_string()),
             description: Some("unknown".to_string()),
