@@ -200,6 +200,8 @@ async fn analyze_image(
         *is_analyzing = true;
     }
 
+    let is_loyca_app = window_info.process_name.contains("loyca-ai");
+
     // Ensure we reset the flag when function exits, regardless of success or failure
     let _guard = AnalysisGuard;
     let global_config = sql::get_config()?;
@@ -270,6 +272,11 @@ async fn analyze_image(
         ));
     }
 
+    if is_loyca_app {
+        formated_prompt
+            .push_str("\n\n Note that you are Loyca.ai and the user is configuring you.");
+    }
+
     messages.push(Message::user(
         formated_prompt,
         Some(window_info.screenshot_url.clone()),
@@ -288,7 +295,7 @@ async fn analyze_image(
         helpers::extract_xml_tag_content(&llm_response, "category"),
     ) {
         // Normalize the category to ensure it matches one of the valid labels
-        let category = if window_info.process_name.contains("loyca-ai") {
+        let category = if is_loyca_app {
             "loyca.ai".to_string()
         } else {
             helpers::normalize_category(&category_raw, WINDOW_LABELS)
