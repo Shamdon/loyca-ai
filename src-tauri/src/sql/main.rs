@@ -3,7 +3,7 @@ use crate::{
     sql::{error::DataError, model::GlobalConfig},
 };
 use once_cell::sync::OnceCell;
-use rusqlite::{ffi::sqlite3_auto_extension, Connection, Name};
+use rusqlite::{ffi::sqlite3_auto_extension, Connection};
 use sqlite_vec::sqlite3_vec_init;
 use std::fs;
 use std::sync::mpsc;

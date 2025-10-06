@@ -2,6 +2,7 @@ use chrono::{Duration, Utc};
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use llm::mcp;
+use ocr::OcrManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 mod background_tasks;
@@ -10,6 +11,7 @@ mod contextual_bandit;
 mod embedding;
 mod helpers;
 mod llm;
+mod ocr;
 mod sql;
 mod window_manager;
 
@@ -263,6 +265,7 @@ pub fn run() {
             Ok(())
         })
         .manage(EmbeddingManager::new())
+        .manage(OcrManager::new())
         .invoke_handler(tauri::generate_handler![
             create_avatar_window,
             create_main_window,
@@ -283,6 +286,11 @@ pub fn run() {
             embedding::create_embedding,
             embedding::compute_text_similarity,
             embedding::compute_embedding_similarity,
+            // OCR service
+            ocr::init_ocr_service,
+            ocr::ocr_service_info,
+            ocr::process_image_from_url,
+            ocr::take_screenshot_and_process,
             // window_manager
             window_manager::get_active_window_info,
             // sql

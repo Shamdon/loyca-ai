@@ -7,7 +7,7 @@
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import { onMount } from "svelte";
     import { listen } from "@tauri-apps/api/event";
-    import type { EmbeddingServiceInfo } from "$lib/types";
+    import type { EmbeddingServiceInfo, OcrServiceInfo } from "$lib/types";
     import { invoke } from "@tauri-apps/api/core";
     import { TriangleAlert } from "lucide-svelte";
     import * as Tabs from "$lib/components/ui/tabs/index.js";
@@ -19,6 +19,10 @@
         revision: "Unknown",
         is_ready: false,
         device: "CPU",
+    });
+    let ocrInfo = $state<OcrServiceInfo>({
+        is_ready: false,
+        models_loaded: false,
     });
 
     // Connection validation state
@@ -51,6 +55,12 @@
 
         invoke<EmbeddingServiceInfo>("embedding_service_info").then((info) => {
             featureExtractorInfo = info;
+        });
+
+        invoke("init_ocr_service").then(() => {
+            invoke<OcrServiceInfo>("ocr_service_info").then((info) => {
+                ocrInfo = info;
+            });
         });
     });
 </script>
@@ -258,6 +268,40 @@
                                 class="w-full h-2"
                             />
                         </div>
+                    {/if}
+                </div>
+                <!-- OCR Status -->
+                <div>
+                    <div class="flex justify-between items-center">
+                        <span class="text-sm font-medium">OCR</span>
+                        {#if ocrInfo.is_ready}
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class="h-2 w-2 bg-green-500 rounded-full"
+                                ></div>
+                                <span class="text-sm text-green-600">Ready</span
+                                >
+                            </div>
+                        {:else}
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class="h-2 w-2 bg-yellow-500 rounded-full animate-pulse"
+                                ></div>
+                                <span class="text-sm text-yellow-600"
+                                    >Loading...</span
+                                >
+                            </div>
+                        {/if}
+                    </div>
+                    {#if ocrInfo.is_ready}
+                        <a
+                            href="https://github.com/robertknight/ocrs"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="text-xs text-muted-foreground"
+                        >
+                            {"https://github.com/robertknight/ocrs"}
+                        </a>
                     {/if}
                 </div>
             </div>

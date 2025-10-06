@@ -66,6 +66,11 @@ export interface EmbeddingServiceInfo {
   is_ready: boolean;
 }
 
+export interface OcrServiceInfo {
+  is_ready: boolean;
+  models_loaded: boolean;
+}
+
 export interface EmbeddingRequest {
   text: string;
   normalize?: boolean;

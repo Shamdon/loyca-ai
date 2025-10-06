@@ -2,30 +2,39 @@
     import { Button } from "$lib/components/ui/button";
     import * as Card from "$lib/components/ui/card";
 
-    import { AppWindow, Brain, Camera, LoaderCircleIcon } from "lucide-svelte";
+    import {
+        AppWindow,
+        Brain,
+        Camera,
+        LoaderCircleIcon,
+        TextSelect,
+    } from "lucide-svelte";
     import ResultDisplay from "./ResultDisplay.svelte";
     import type { Screenshot, UserIntentionHistory } from "$lib/types";
     import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import { takeScreenshot } from "$lib/utils/takeScreenshot";
     import { getScreenshotsContext } from "$lib/utils/screenshotsContext";
+    import { getScreenshotOCR } from "$lib/utils/getScreenshotOCR";
 
     let { error = $bindable() } = $props<{
         error?: string;
     }>();
 
-    let currentAction = $state<"screenshot" | "analyze" | "screenshot_context">(
-        "screenshot",
-    );
+    let currentAction = $state<
+        "screenshot" | "analyze" | "screenshot_context" | "ocr"
+    >("screenshot");
     let screenshot = $state<Screenshot | null>(null);
     let userIntention = $state<UserIntentionHistory | null>(null);
     let isAnalyzing = $state(false);
     let screenshotContext = $state<string>("");
+    let ocr = $state<string | null>(null);
 
     async function handleAnalyzeUserIntention() {
         isAnalyzing = true;
         screenshotContext = "";
         screenshot = null;
         userIntention = null;
+        ocr = null;
         error = "";
 
         try {
@@ -44,6 +53,7 @@
         screenshotContext = "";
         screenshot = null;
         userIntention = null;
+        ocr = null;
         error = "";
         const resp = await takeScreenshot(mode);
         screenshot = resp.screenshot;
@@ -56,12 +66,29 @@
         screenshotContext = "";
         screenshot = null;
         userIntention = null;
+        ocr = null;
         error = "";
         const resp = await getScreenshotsContext();
         if (!resp) {
             error = "No screenshot context available";
         } else {
             screenshotContext = resp;
+        }
+        isAnalyzing = false;
+    }
+
+    async function handleGetScreenshotOCR() {
+        isAnalyzing = true;
+        screenshotContext = "";
+        screenshot = null;
+        userIntention = null;
+        ocr = null;
+        error = "";
+        const resp = await getScreenshotOCR();
+        if (!resp) {
+            error = "No OCR available";
+        } else {
+            ocr = resp;
         }
         isAnalyzing = false;
     }
@@ -109,21 +136,35 @@
                 <Brain class="mr-2 h-4 w-4" />
                 Analyze User Intention
             </Button>
+            <Button
+                variant="outline"
+                class="w-full"
+                disabled={isAnalyzing}
+                onclick={() => {
+                    handleGetScreenshotOCR();
+                    currentAction = "ocr";
+                }}
+            >
+                <TextSelect class="mr-2 h-4 w-4" />
+                Active Window OCR
+            </Button>
+            <Button
+                variant="outline"
+                class="w-full"
+                disabled={isAnalyzing}
+                onclick={() => {
+                    handleGetScreenshotContext();
+                    currentAction = "screenshot_context";
+                }}
+            >
+                <AppWindow class="mr-2 h-4 w-4" />
+                Get Screenshots Context
+            </Button>
         </div>
-        <Button
-            variant="outline"
-            class="w-64"
-            disabled={isAnalyzing}
-            onclick={() => {
-                handleGetScreenshotContext();
-                currentAction = "screenshot_context";
-            }}
-        >
-            <AppWindow class="mr-2 h-4 w-4" />
-            Get Screenshots Context
-        </Button>
+
         <ResultDisplay
             {screenshot}
+            {ocr}
             {userIntention}
             {screenshotContext}
             {error}

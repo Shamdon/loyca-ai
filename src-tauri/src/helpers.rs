@@ -38,7 +38,9 @@ pub fn image_to_url(image: ImageBuffer<Rgba<u8>, Vec<u8>>) -> Result<String, Str
 }
 
 /// Converts an image file path to a data URL with automatic resizing and JPEG compression.
-pub fn image_path_to_url(image_path: &str) -> Result<String, String> {
+pub fn image_path_to_image_buffer(
+    image_path: &str,
+) -> Result<ImageBuffer<Rgba<u8>, Vec<u8>>, String> {
     // Read the image file
     let image_data = fs::read(image_path)
         .map_err(|e| format!("Failed to read image file '{}': {}", image_path, e))?;
@@ -48,14 +50,19 @@ pub fn image_path_to_url(image_path: &str) -> Result<String, String> {
         .map_err(|e| format!("Failed to load image from file '{}': {}", image_path, e))?;
 
     // Convert to RGBA format
-    let rgba_image = img.to_rgba8();
+    Ok(img.to_rgba8())
+}
+
+/// Converts an image file path to a data URL with automatic resizing and JPEG compression.
+pub fn image_path_to_url(image_path: &str) -> Result<String, String> {
+    let rgba_image = image_path_to_image_buffer(image_path)?;
 
     // Use the existing image_to_url function to process and convert
     image_to_url(rgba_image)
 }
 
 /// Parses a data URI and loads it into a DynamicImage.
-fn load_image_from_data_url(data_url: &str) -> Result<image::DynamicImage, String> {
+pub fn load_image_from_data_url(data_url: &str) -> Result<image::DynamicImage, String> {
     let base64_data = data_url
         .split(',')
         .nth(1)
