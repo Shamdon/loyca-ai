@@ -64,11 +64,13 @@ pub async fn take_screenshot(
     let data_url = helpers::image_to_url(raw_image)?;
 
     if let Some(window_info) = window_info_opt {
+        let is_loyca_avatar = window_info.title.clone().to_lowercase().contains("avatar")
+            && window_info.process_name.clone().contains("loyca-ai");
         match sql::queries::add_app(
             window_info.pid,
             &window_info.process_name,
             &window_info.title,
-            from_test,
+            from_test || is_loyca_avatar,
         ) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
@@ -84,6 +86,11 @@ pub async fn take_screenshot(
                     created_at: chrono::Utc::now(),
                     description_embedding: vec![0.0; EMBEDDING_SIZE],
                 };
+
+                if is_loyca_avatar {
+                    // Return immediately if it's Loyca.AI avatar
+                    return Ok(window_info_data);
+                }
 
                 match analyze_image(&app_handle, &window_info_data).await {
                     Ok(analysis_result) => {

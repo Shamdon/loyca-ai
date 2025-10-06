@@ -14,13 +14,13 @@ pub fn add_app(
     pid: u32,
     process_name: &str,
     title: &str,
-    from_test: bool,
+    no_insert: bool,
 ) -> Result<u32, DataError> {
     if pid == 0 {
         return Err(DataError::InvalidPid(0));
     }
 
-    if from_test {
+    if no_insert {
         return Ok(1);
     }
 
