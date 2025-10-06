@@ -66,6 +66,11 @@ export interface EmbeddingServiceInfo {
   is_ready: boolean;
 }
 
+export interface OcrServiceInfo {
+  is_ready: boolean;
+  models_loaded: boolean;
+}
+
 export interface EmbeddingRequest {
   text: string;
   normalize?: boolean;
@@ -87,13 +92,16 @@ export interface BanditStat {
 
 export interface McpServerConfig {
   name: string;
-  command: string;
-  args: string[];
+  protocol: "stdio" | "streamable" | "sse";
+  command?: string;
+  args?: string[];
   envs?: Record<string, string>;
+  url?: string;
 }
 
 export interface McpTool {
+  server: string;
   name: string;
-  description?: string;
-  inputSchema?: any;
+  description: string;
+  enabled: boolean;
 }

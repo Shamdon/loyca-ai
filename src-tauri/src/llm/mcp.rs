@@ -11,13 +11,63 @@ use tauri::{AppHandle, Manager};
 use tokio::process::Command;
 use tokio::sync::RwLock;
 
+use crate::sql;
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct McpServerConfig {
     pub name: String,
-    pub command: String,
-    pub args: Vec<String>,
-    #[serde(default)]
-    pub envs: HashMap<String, String>,
+    #[serde(flatten)]
+    pub transport: McpServerTransportConfig,
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(tag = "protocol", rename_all = "lowercase")]
+pub enum McpServerTransportConfig {
+    Streamable {
+        url: String,
+    },
+    Sse {
+        url: String,
+    },
+    Stdio {
+        command: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default)]
+        envs: HashMap<String, String>,
+    },
+}
+
+impl McpServerTransportConfig {
+    pub async fn start(&self) -> Result<RunningService<RoleClient, ()>> {
+        let client = match self {
+            McpServerTransportConfig::Streamable { url } => {
+                let transport =
+                    rmcp::transport::StreamableHttpClientTransport::from_uri(url.to_string());
+                ().serve(transport).await?
+            }
+            McpServerTransportConfig::Sse { url } => {
+                let transport = rmcp::transport::SseClientTransport::start(url.to_owned()).await?;
+                ().serve(transport).await?
+            }
+            McpServerTransportConfig::Stdio {
+                command,
+                args,
+                envs,
+            } => {
+                let transport = rmcp::transport::child_process::TokioChildProcess::new(
+                    Command::new(command).configure(|cmd| {
+                        cmd.args(args)
+                            .envs(envs)
+                            .stderr(Stdio::inherit())
+                            .stdout(Stdio::inherit());
+                    }),
+                )?;
+                ().serve(transport).await?
+            }
+        };
+        Ok(client)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Default)]
@@ -27,68 +77,112 @@ struct McpConfigFile {
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-struct McpServerEntry {
-    command: String,
-    args: Vec<String>,
-    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
-    env: HashMap<String, String>,
+#[serde(tag = "protocol", rename_all = "lowercase")]
+enum McpServerEntry {
+    Streamable {
+        url: String,
+    },
+    Sse {
+        url: String,
+    },
+    Stdio {
+        command: String,
+        #[serde(default)]
+        args: Vec<String>,
+        #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+        env: HashMap<String, String>,
+    },
 }
 
 impl From<&McpServerConfig> for McpServerEntry {
     fn from(config: &McpServerConfig) -> Self {
-        Self {
-            command: config.command.clone(),
-            args: config.args.clone(),
-            env: config.envs.clone(),
+        match &config.transport {
+            McpServerTransportConfig::Streamable { url } => {
+                McpServerEntry::Streamable { url: url.clone() }
+            }
+            McpServerTransportConfig::Sse { url } => McpServerEntry::Sse { url: url.clone() },
+            McpServerTransportConfig::Stdio {
+                command,
+                args,
+                envs,
+            } => McpServerEntry::Stdio {
+                command: command.clone(),
+                args: args.clone(),
+                env: envs.clone(),
+            },
         }
     }
 }
 
 impl McpServerEntry {
     fn to_config(&self, name: &str) -> McpServerConfig {
+        let transport = match self {
+            McpServerEntry::Streamable { url } => {
+                McpServerTransportConfig::Streamable { url: url.clone() }
+            }
+            McpServerEntry::Sse { url } => McpServerTransportConfig::Sse { url: url.clone() },
+            McpServerEntry::Stdio { command, args, env } => McpServerTransportConfig::Stdio {
+                command: command.clone(),
+                args: args.clone(),
+                envs: env.clone(),
+            },
+        };
+
         McpServerConfig {
             name: name.to_string(),
-            command: self.command.clone(),
-            args: self.args.clone(),
-            envs: self.env.clone(),
+            transport,
         }
     }
 }
 
 impl McpServerConfig {
-    /// Creates a new server configuration.
-    pub fn new(
+    /// Creates a new server configuration with stdio transport.
+    pub fn new_stdio(
         name: impl Into<String>,
         command: impl Into<String>,
         args: Vec<impl Into<String>>,
     ) -> Self {
         Self {
             name: name.into(),
-            command: command.into(),
-            args: args.into_iter().map(|s| s.into()).collect(),
-            envs: HashMap::new(),
+            transport: McpServerTransportConfig::Stdio {
+                command: command.into(),
+                args: args.into_iter().map(|s| s.into()).collect(),
+                envs: HashMap::new(),
+            },
         }
     }
 
-    /// Adds environment variables to the configuration.
+    /// Creates a new server configuration with streamable transport.
+    pub fn new_streamable(name: impl Into<String>, url: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            transport: McpServerTransportConfig::Streamable { url: url.into() },
+        }
+    }
+
+    /// Creates a new server configuration with SSE transport.
+    pub fn new_sse(name: impl Into<String>, url: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            transport: McpServerTransportConfig::Sse { url: url.into() },
+        }
+    }
+
+    /// Adds environment variables to the configuration (only for stdio transport).
     pub fn with_envs(mut self, envs: HashMap<String, String>) -> Self {
-        self.envs = envs;
+        if let McpServerTransportConfig::Stdio {
+            envs: ref mut server_envs,
+            ..
+        } = self.transport
+        {
+            *server_envs = envs;
+        }
         self
     }
 
-    /// Starts the server process and establishes an RMCP connection.
+    /// Starts the server and establishes an RMCP connection.
     async fn start(&self) -> Result<RunningService<RoleClient, ()>> {
-        let transport = rmcp::transport::child_process::TokioChildProcess::new(
-            Command::new(&self.command).configure(|cmd| {
-                cmd.args(&self.args)
-                    .envs(&self.envs)
-                    .stderr(Stdio::inherit())
-                    .stdout(Stdio::inherit());
-            }),
-        )?;
-
-        let client = ().serve(transport).await?;
-        Ok(client)
+        self.transport.start().await
     }
 }
 
@@ -172,10 +266,27 @@ impl McpManager {
     pub async fn load_servers_from_config(&self) -> Result<()> {
         let config_file = self.load_config_file()?;
 
+        let server_in_db = sql::queries::get_all_servers()?;
+
         for (name, entry) in config_file.mcp_servers {
             let server_config = entry.to_config(&name);
             if let Err(e) = self.add_server_without_saving(server_config).await {
                 eprintln!("Failed to load MCP server '{}': {}", name, e);
+            }
+
+            // Update DB reference
+            if server_in_db.contains(&name) {
+                match self.list_tools(&name).await {
+                    Ok(tools) => {
+                        sql::queries::insert_tools(name.to_string(), tools)?;
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to list tools for MCP server '{}': {}", name, e);
+                    }
+                }
+            } else {
+                // Delete server from DB
+                sql::queries::delete_tool_server(name.to_string())?;
             }
         }
 
@@ -352,36 +463,89 @@ pub async fn get_mcp_server_config(
 }
 
 #[tauri::command]
-pub async fn list_mcp_tools(
-    app_handle: AppHandle,
+pub async fn list_mcp_tools(server_name: String) -> Result<Vec<sql::model::ToolData>, String> {
+    match sql::queries::get_all_tools_by_server(server_name) {
+        Ok(tools) => {
+            if tools.is_empty() {
+                Err("No tools found".to_string())
+            } else {
+                Ok(tools)
+            }
+        }
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+#[tauri::command]
+pub async fn update_tool_status(
     server_name: String,
-) -> Result<Vec<rmcp::model::Tool>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
-    mcp_manager
-        .list_tools(&server_name)
-        .await
-        .map_err(|e| format!("Failed to list tools for server '{}': {}", server_name, e))
+    tool_name: String,
+    status: bool,
+) -> Result<(), String> {
+    sql::queries::update_tool_status(server_name, tool_name, status)?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn update_tool_status_by_server(server_name: String, status: bool) -> Result<(), String> {
+    sql::queries::update_tool_status_by_server(server_name, status)?;
+    Ok(())
 }
 
 #[tauri::command]
 pub async fn add_mcp_server(
     app_handle: AppHandle,
     name: String,
-    command: String,
-    args: Vec<String>,
+    protocol: String,
+    command: Option<String>,
+    args: Option<Vec<String>>,
     envs: Option<HashMap<String, String>>,
+    url: Option<String>,
 ) -> Result<(), String> {
-    let mut config = McpServerConfig::new(name, command, args);
-
-    if let Some(envs) = envs {
-        config = config.with_envs(envs);
-    }
+    let config = match protocol.as_str() {
+        "stdio" => {
+            let command =
+                command.ok_or_else(|| "Command is required for stdio protocol".to_string())?;
+            let args = args.unwrap_or_default();
+            let mut config = McpServerConfig::new_stdio(name, command, args);
+            if let Some(envs) = envs {
+                config = config.with_envs(envs);
+            }
+            config
+        }
+        "streamable" => {
+            let url = url.ok_or_else(|| "URL is required for streamable protocol".to_string())?;
+            McpServerConfig::new_streamable(name, url)
+        }
+        "sse" => {
+            let url = url.ok_or_else(|| "URL is required for SSE protocol".to_string())?;
+            McpServerConfig::new_sse(name, url)
+        }
+        _ => {
+            return Err(format!("Unknown protocol: {}", protocol));
+        }
+    };
 
     let mcp_manager = app_handle.state::<McpManager>();
     mcp_manager
-        .add_server(config)
+        .add_server(config.clone())
         .await
-        .map_err(|e| format!("Failed to add MCP server: {}", e))
+        .map_err(|e| format!("Failed to add MCP server: {}", e))?;
+
+    // Insert tools into the database
+    match mcp_manager.list_tools(&config.name).await {
+        Ok(tools) => {
+            sql::queries::insert_tools(config.name.clone(), tools)?;
+        }
+        Err(e) => {
+            return Err(format!(
+                "Failed to list tools for MCP server '{}': {}",
+                config.name, e
+            ));
+        }
+    }
+
+    Ok(())
 }
 
 #[tauri::command]
@@ -390,7 +554,11 @@ pub async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<()
     mcp_manager
         .remove_server(&name)
         .await
-        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))
+        .map_err(|e| format!("Failed to remove MCP server '{}': {}", name, e))?;
+
+    // Remove tools from the database
+    sql::queries::delete_tool_server(name)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -428,7 +596,7 @@ mod tests {
         let manager = McpManager::new();
 
         // Create filesystem server config
-        let config = McpServerConfig::new(
+        let config = McpServerConfig::new_stdio(
             "filesystem",
             "npx",
             vec!["-y", "@modelcontextprotocol/server-filesystem", "."],

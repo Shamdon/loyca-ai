@@ -1,7 +1,13 @@
+/**
+ * These local tools are merged with MCP tools
+ * It contains a implementation for semantic search, currently unused
+ * TODO: Improve logic for semantic searchs
+ */
 use crate::{
     constants::{HOURS_AGO, MAX_ROWS},
     embedding::create_embedding_internal,
     llm::model::{Function, Tool},
+    ocr,
     sql::{
         self,
         model::{UserIntentionHistory, WindowInfoData},
@@ -61,6 +67,23 @@ pub async fn semantic_search_window_info(
     }
 }
 
+pub async fn get_ocr(app_handle: &AppHandle, screenshot_id: u32) -> Result<String, String> {
+    match sql::queries::get_screenshot_url(screenshot_id) {
+        Ok(screenshot_url) => {
+            if let Ok(ocr_response) =
+                ocr::process_image_from_url(app_handle.clone(), screenshot_url).await
+            {
+                Ok(ocr_response.lines.join("\n"))
+            } else {
+                Err("Error processing image".to_string())
+            }
+        }
+        Err(err) => Err(format!("Error getting screenshot URL: {}", err)),
+    }
+}
+
+#[allow(dead_code)]
+#[allow(unused_variables)]
 static LOCAL_TOOLS: Lazy<HashMap<&'static str, LocalTool>> = Lazy::new(|| {
     let semantic_search_user_intention_tool = LocalTool {
         meta: Tool {
@@ -130,15 +153,50 @@ static LOCAL_TOOLS: Lazy<HashMap<&'static str, LocalTool>> = Lazy::new(|| {
         },
     };
 
+    let ocr_screenshot_tool = LocalTool {
+        meta: Tool {
+            _type: "function".to_string(),
+            function: Function {
+                name: "ocr_screenshot".to_string(),
+                description: "Performs OCR on an screenshot using the provided screenshot ID."
+                    .to_string(),
+                parameters: json!({
+                    "type": "object",
+                    "properties": {
+                        "screenshot_id": {
+                            "type": "number",
+                            "description": "The ID of the screenshot to perform OCR on."
+                        },
+                    },
+                    "required": ["screenshot_id"]
+                }),
+            },
+        },
+        handler: |args| {
+            if let Some(args) = args {
+                if let Some(screenshot_id) = args.get("screenshot_id").and_then(|v| v.as_u64()) {
+                    json!({
+                        "message": format!("OCR requested for '{}'", screenshot_id),
+                    })
+                } else {
+                    json!({ "error": "Missing required 'screenshot_id' parameter" })
+                }
+            } else {
+                json!({ "error": "No arguments provided" })
+            }
+        },
+    };
+
     HashMap::from([
-        (
-            "semantic_search_user_intention",
-            semantic_search_user_intention_tool,
-        ),
-        (
-            "semantic_search_window_info",
-            semantic_search_window_info_tool,
-        ),
+        // (
+        //     "semantic_search_user_intention",
+        //     semantic_search_user_intention_tool,
+        // ),
+        // (
+        //     "semantic_search_window_info",
+        //     semantic_search_window_info_tool,
+        // ),
+        ("ocr_screenshot", ocr_screenshot_tool),
     ])
 });
 
@@ -147,8 +205,7 @@ pub struct LocalToolRegistry;
 impl LocalToolRegistry {
     /// Returns the metadata for all locally registered tools.
     pub fn tools() -> Vec<Tool> {
-        // LOCAL_TOOLS.values().map(|tool| tool.meta.clone()).collect()
-        vec![]
+        LOCAL_TOOLS.values().map(|tool| tool.meta.clone()).collect()
     }
 
     /// Puts local tools ahead of MCP tools, ensuring locals override name collisions.
@@ -177,7 +234,7 @@ impl LocalToolRegistry {
             .map(|entry| (entry.handler)(arguments))
     }
 
-    /// Attempts to execute an async local tool by name (specifically for semantic search).
+    /// Attempts to execute an async local tool by name.
     pub async fn try_call_async(
         name: &str,
         arguments: Option<&Map<String, Value>>,
@@ -225,9 +282,10 @@ impl LocalToolRegistry {
                                     .iter()
                                     .map(|info| {
                                         format!(
-                                            "{} (category={}): {}",
+                                            "{} (category={}, id={}): {}",
                                             info.created_at,
                                             info.llm_category.clone(),
+                                            info.window_id,
                                             info.llm_description.clone()
                                         )
                                     })
@@ -243,6 +301,22 @@ impl LocalToolRegistry {
                 }
             }
             Some(json!({ "error": "Invalid arguments for semantic_search_window_info" }))
+        } else if name == "ocr_screenshot" {
+            if let Some(args) = arguments {
+                if let Some(screenshot_id) = args.get("screenshot_id").and_then(|v| v.as_u64()) {
+                    match get_ocr(app_handle, screenshot_id as u32).await {
+                        Ok(ocr_response) => {
+                            if ocr_response.is_empty() {
+                                return Some(json!({ "content": "No results found." }));
+                            } else {
+                                return Some(json!({ "content": ocr_response }));
+                            }
+                        }
+                        Err(err) => return Some(json!({ "error": err })),
+                    }
+                }
+            }
+            Some(json!({ "error": "Invalid arguments for screenshot_id" }))
         } else {
             None
         }

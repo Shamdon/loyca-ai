@@ -2,7 +2,11 @@ use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
-use crate::contextual_bandit::{context::UserAction, manager};
+use crate::{
+    constants,
+    contextual_bandit::{context::UserAction, manager},
+    llm::suggestions::call_model_for_suggestions,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct NotificationPayload {
@@ -41,25 +45,32 @@ pub async fn send_notification(app_handle: AppHandle, from_test: bool) -> Result
 
 /// Handle user response to notification
 #[tauri::command]
-pub async fn handle_notification_response(response: NotificationResponse) -> Result<(), String> {
+pub async fn handle_notification_response(
+    app_handle: AppHandle,
+    response: NotificationResponse,
+) -> Result<(), String> {
     #[cfg(debug_assertions)]
     println!(
         "Received notification response: {} - {} at {}",
         response.id, response.action, response.timestamp
     );
 
-    if response.from_test {
-        return Ok(());
-    }
-
     match manager::get_latest_bandit_context() {
         Some(context) => {
-            match response.action.as_str() {
-                "accept" => manager::train_bandit_agent(&context, 1, UserAction::Accept)?,
-                "reject" => manager::train_bandit_agent(&context, 1, UserAction::Reject)?,
-                "omit" => manager::train_bandit_agent(&context, 1, UserAction::Omit)?,
-                _ => (),
-            };
+            if !response.from_test {
+                match response.action.as_str() {
+                    "accept" => manager::train_bandit_agent(&context, 1, UserAction::Accept)?,
+                    "reject" => manager::train_bandit_agent(&context, 1, UserAction::Reject)?,
+                    "omit" => manager::train_bandit_agent(&context, 1, UserAction::Omit)?,
+                    _ => (),
+                };
+            }
+            call_model_for_suggestions(
+                app_handle,
+                context,
+                Some(constants::WINDOW_TIME_MINUTES as i64),
+            )
+            .await?;
             manager::drop_latest_bandit_context();
         }
         None => (),

@@ -185,6 +185,8 @@ impl BanditContext {
             user_intention_embedding,
             hour_of_day: timestamp.hour(),
             day_of_week: timestamp.weekday().num_days_from_monday(),
+            last_user_intention_str: "".to_string(),
+            app_description_str: "".to_string(),
         }
     }
 }

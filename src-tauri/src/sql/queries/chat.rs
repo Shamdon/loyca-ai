@@ -1,7 +1,7 @@
 use crate::sql::{convert_date_str_to_utc, error::DataError, get_conn, model::MessageData};
 
 /// Insert a new chat session
-pub fn insert_chat_session(title: String) -> Result<i64, DataError> {
+pub fn insert_chat_session(title: String, system_prompt: &str) -> Result<i64, DataError> {
     let conn = get_conn()?;
 
     conn.execute(
@@ -12,6 +12,15 @@ pub fn insert_chat_session(title: String) -> Result<i64, DataError> {
     )?;
 
     let id = conn.last_insert_rowid();
+
+    conn.execute(
+        "INSERT INTO chat_messages (
+            session_id,
+            role,
+            content
+        ) VALUES (?1, ?2, ?3)",
+        rusqlite::params![&id, "system", system_prompt],
+    )?;
 
     Ok(id)
 }

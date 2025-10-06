@@ -27,6 +27,8 @@
 
     // Lifecycle and Listeners
     onMount(() => {
+        globalConfig.loadConfig();
+        console.log({ globalConfig });
         invoke("create_avatar_window").catch((error) => {
             console.error("Failed to create avatar window:", error);
         });

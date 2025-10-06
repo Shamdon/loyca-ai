@@ -160,6 +160,22 @@ pub struct StreamChoice {
 pub struct StreamDelta {
     pub content: Option<String>,
     pub tool_calls: Option<Vec<ToolCall>>,
+    pub reasoning_details: Option<Vec<ReasoningDetail>>,
+}
+
+#[derive(Serialize, Deserialize, Debug, Clone)]
+pub struct ReasoningDetail {
+    #[serde(rename = "type")]
+    pub reasoning_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub summary: Option<String>,
+    pub signature: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    pub format: String,
+    pub index: u32,
 }
 
 #[derive(Serialize, Deserialize)]

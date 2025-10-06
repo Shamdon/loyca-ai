@@ -15,6 +15,8 @@
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import DefaultAvatar from "$lib/components/avatar/DefaultAvatar.svelte";
     import { fade } from "svelte/transition";
+    import { getScreenshotsContext } from "$lib/utils/screenshotsContext";
+    import Card from "$lib/components/ui/card/card.svelte";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -35,6 +37,7 @@
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
         null,
     );
+    let withScreenshotsContext = $state(false);
 
     // --- Constants ---
     const AVATAR_HEIGHT = 80;
@@ -59,7 +62,7 @@
                     maxHeight,
                 );
 
-                newWidth = 350 + WINDOW_PADDING * 2;
+                newWidth = 400 + WINDOW_PADDING * 2;
                 newHeight =
                     actualHeight + AVATAR_HEIGHT + GAP + WINDOW_PADDING * 2;
             } else {
@@ -103,6 +106,7 @@
             isCallingModel = false;
             isStreaming = false;
             isThinking = false;
+            withScreenshotsContext = false;
         }
     });
 
@@ -151,16 +155,28 @@
         isCallingModel = true;
         error = "";
         fullMessageContent = "";
+        setTimeout(() => {
+            updateWindowSize();
+        }, 100);
+
+        let extraContext = "";
+
+        if (withScreenshotsContext) {
+            const context = await getScreenshotsContext();
+            extraContext = `${context}\n\n`;
+        }
 
         try {
             chatSessionId = await invoke<number>("call_model", {
-                prompt,
+                prompt: `${extraContext}${prompt}`,
                 stream,
                 sessionId: chatSessionId,
             });
         } catch (err) {
             error = `Call failed: ${err}`;
             isCallingModel = false;
+        } finally {
+            withScreenshotsContext = false;
         }
     }
 
@@ -202,10 +218,6 @@
                     from_test: fromTest,
                 },
             });
-            if (action === "accept") {
-                fullMessageContent = "...";
-                toggleMessage();
-            }
         } catch (err) {
             console.error("Failed to handle notification accept:", err);
         }
@@ -219,6 +231,7 @@
             isStreaming = true;
             // Append to the raw string. The $effect will handle parsing and thinking state.
             fullMessageContent += event.payload;
+            console.log(fullMessageContent);
         });
 
         const unlistenToolCall = await listen<string>("tool-call", (event) => {
@@ -231,7 +244,27 @@
 
         const unlistenErrors = await listen<string>("error", (event) => {
             error = event.payload;
+            isStreaming = false;
+            isCallingModel = false;
+            isThinking = false;
+            setTimeout(() => {
+                updateWindowSize();
+            }, 50);
         });
+
+        const unlistenSuggestion = await listen<number>(
+            "suggestion",
+            (event) => {
+                isCallingModel = true;
+                chatSessionId = event.payload;
+                if (chatSessionId === -1) {
+                    fullMessageContent = "";
+                    setTimeout(() => {
+                        updateWindowSize();
+                    }, 100);
+                }
+            },
+        );
 
         const unlistenCancelled = await listen("call-cancelled", () => {
             error = "";
@@ -298,7 +331,7 @@
     <div
         bind:this={avatarContainer}
         class="absolute -bottom-4 -right-2 scale-[75%] overflow-hidden transition-all duration-300 ease-out z-2"
-        onclick={toggleMessage}
+        onclick={() => (isMessageVisible = !isMessageVisible)}
         role="button"
         tabindex="0"
         onkeydown={(e) => e.key === "Enter" && toggleMessage()}
@@ -352,6 +385,7 @@
     {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
+            bind:withScreenshotsContext
             {isProcessing}
             onSend={() => callModel(true)}
             onStop={stopModel}
@@ -365,6 +399,7 @@
             {isProcessing}
             visible={isMessageVisible}
             onContentChanged={updateWindowSize}
+            {chatSessionId}
             {currentTool}
             {isThinking}
         />

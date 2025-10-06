@@ -71,6 +71,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "resources": ["./assets/screenshot_examples/*"]
+    "resources": ["./assets/screenshot_examples/*", "./assets/ocr/*"]
   }
 }

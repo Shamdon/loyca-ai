@@ -51,6 +51,10 @@ pub struct BanditContext {
     pub hour_of_day: u32,
     // Day of week (0-6)
     pub day_of_week: u32,
+    // Last user intention string
+    pub last_user_intention_str: String,
+    // App description string
+    pub app_description_str: String,
 }
 
 impl BanditContext {

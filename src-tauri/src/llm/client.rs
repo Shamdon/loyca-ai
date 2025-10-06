@@ -1,4 +1,5 @@
 use crate::{
+    helpers::emit_error,
     llm::{
         local_tools::LocalToolRegistry,
         mcp::McpManager,
@@ -156,6 +157,7 @@ impl LLMClient {
         let mut full_content = String::new();
         let mut tool_calls: Vec<crate::llm::model::ToolCall> = Vec::new();
         let mut current_tool_call: Option<crate::llm::model::ToolCall> = None;
+        let mut in_reasoning = false;
 
         loop {
             tokio::select! {
@@ -199,12 +201,45 @@ impl LLMClient {
                         match serde_json::from_str::<StreamChunk>(data) {
                             Ok(chunk_data) => {
                                 if let Some(choice) = chunk_data.choices.first() {
+                                    // Handle reasoning details
+                                    if let Some(reasoning_details) = &choice.delta.reasoning_details {
+                                        for reasoning in reasoning_details {
+                                            if !in_reasoning {
+                                                full_content.push_str("<think>");
+                                                app_handle
+                                                    .emit("call-chunk", "<think>")
+                                                    .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
+                                                in_reasoning = true;
+                                            }
+
+                                            let mut reasoning_text = String::new();
+                                            if let Some(text) = &reasoning.text {
+                                                reasoning_text.push_str(text);
+                                            }
+                                            if let Some(summary) = &reasoning.summary {
+                                                reasoning_text.push_str(summary);
+                                            }
+
+                                            full_content.push_str(&reasoning_text);
+                                            app_handle.emit("call-chunk", reasoning_text).map_err(|e| format!("Failed to emit chunk event: {}", e))?;
+                                        }
+                                    }
+
                                     if let Some(content) = &choice.delta.content {
-                                        full_content.push_str(content);
-                                        // Emit the content piece to the frontend.
-                                        app_handle
-                                            .emit("call-chunk", content.clone())
-                                            .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
+                                        if !content.is_empty() {
+                                            // If we were in reasoning mode and now have content, close reasoning
+                                            if in_reasoning {
+                                                full_content.push_str("</think>\n");
+                                                in_reasoning = false;
+                                                app_handle.emit("call-chunk", "</think>").map_err(|e| format!("Failed to emit chunk event: {}", e))?;
+                                            }
+
+                                            full_content.push_str(content);
+                                            // Emit the content piece to the frontend.
+                                            app_handle
+                                                .emit("call-chunk", content.clone())
+                                                .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
+                                        }
                                     }
 
                                     // Handle tool calls in streaming mode
@@ -243,6 +278,12 @@ impl LLMClient {
                                     }
 
                                     if let Some(finish_reason) = &choice.finish_reason {
+                                        // Close reasoning if we're finishing while in reasoning mode
+                                        if in_reasoning {
+                                            full_content.push_str("</think>\n");
+                                            in_reasoning = false;
+                                        }
+
                                         if finish_reason == "tool_calls" {
                                             // Add any remaining tool call to the list
                                             if let Some(tool_call) = current_tool_call.take() {
@@ -270,11 +311,20 @@ impl LLMClient {
                             Err(e) => {
                                 // Log parsing errors but don't crash. Some lines might be malformed.
                                 eprintln!("Failed to parse stream JSON chunk: {}, data: '{}'", e, data);
+                                emit_error(app_handle, format!("Failed to parse stream JSON chunk: {}, data: {}", e, data).as_str())?;
                             }
                         }
                     }
                 }
             }
+        }
+
+        // Close reasoning if we're finishing while in reasoning mode
+        if in_reasoning {
+            full_content.push_str("</think>\n");
+            app_handle
+                .emit("call-chunk", "</think>")
+                .map_err(|e| format!("Failed to emit chunk event: {}", e))?;
         }
 
         // Add any remaining tool call to the list
@@ -420,17 +470,21 @@ impl LLMClient {
 
                             match mcp_manager.call_tool(tool_name, Some(tool_args)).await {
                                 Ok(tool_response) => {
+                                    // TODO: Handle all possible responses
+                                    // Get only text content for now
+                                    let content = tool_response
+                                        .content
+                                        .iter()
+                                        .filter_map(|s| s.as_text())
+                                        .map(|s| s.text.clone())
+                                        .collect::<Vec<String>>()
+                                        .join("\n");
                                     #[cfg(debug_assertions)]
-                                    println!("tool response: {:?}", tool_response);
+                                    println!("tool response: {}", content.clone());
 
                                     delay_wipe_tool(&app_handle);
-                                    // Convert tool response to string
-                                    let response_content =
-                                        match serde_json::to_string(&tool_response) {
-                                            Ok(json_str) => json_str,
-                                            Err(_) => format!("{:?}", tool_response),
-                                        };
-                                    messages.push(Message::tool(response_content, tool_id.clone()));
+
+                                    messages.push(Message::tool(content, tool_id.clone()));
                                 }
                                 Err(e) => {
                                     let error_content =
@@ -458,7 +512,7 @@ impl LLMClient {
 fn delay_wipe_tool(app_handle: &tauri::AppHandle) {
     let app_handle_clone = app_handle.clone();
     tokio::spawn(async move {
-        tokio::time::sleep(tokio::time::Duration::from_millis(500)).await;
+        tokio::time::sleep(tokio::time::Duration::from_millis(1000)).await;
         let _ = app_handle_clone.emit("tool-call", "");
     });
 }

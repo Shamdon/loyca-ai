@@ -2,24 +2,24 @@
     import type { Screenshot, UserIntentionHistory } from "$lib/types";
     import { getAllWindows, Window } from "@tauri-apps/api/window";
     import { invoke } from "@tauri-apps/api/core";
-    import { takeScreenshot } from "$lib/utils/takeScreenshot";
-    import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
     import Switch from "$lib/components/ui/switch/switch.svelte";
     import ActionPanel from "$lib/components/ActionPanel.svelte";
-    import ResultDisplay from "$lib/components/ResultDisplay.svelte";
     import AlertModal from "$lib/components/AlertModal.svelte";
     import { onMount } from "svelte";
     import { RotateCcw } from "lucide-svelte";
+    import Label from "./ui/label/label.svelte";
+    import Input from "./ui/input/input.svelte";
 
-    let screenshot = $state<Screenshot | null>(null);
-    let userIntention = $state<UserIntentionHistory | null>(null);
-    let isAnalyzing = $state(false);
     let error = $state<string>("");
     let avatarWindow: Window | null = $state(null);
     let avatarWindowDecorations = $state(false);
     let showRestartDialog = $state(false);
     let isRestarting = $state(false);
+    let userStateInput = $state("");
+    let userIntentionInput = $state("");
+    let appDescriptionInput = $state("");
+    let isGeneratingFakeSuggestion = $state(false);
 
     $effect(() => {
         if (avatarWindow) {
@@ -40,32 +40,27 @@
         }
     }
 
-    async function handleAnalyzeUserIntention() {
-        isAnalyzing = true;
-        userIntention = null;
-        screenshot = null;
+    async function handleGenerateFakeSuggestion() {
+        if (!userStateInput.trim() || !userIntentionInput.trim()) {
+            error = "Both userState and userIntention are required";
+            return;
+        }
+
+        isGeneratingFakeSuggestion = true;
         error = "";
 
         try {
-            const result = await analyzeUserIntention(15);
-            userIntention = result;
+            const result = await invoke("generate_fake_suggestion", {
+                userState: userStateInput,
+                userIntention: userIntentionInput,
+                appDescription: appDescriptionInput,
+            });
         } catch (err) {
-            console.error("Failed to analyze user intention:", err);
+            console.error("Failed to generate fake suggestion:", err);
             error = err instanceof Error ? err.message : String(err);
         } finally {
-            isAnalyzing = false;
+            isGeneratingFakeSuggestion = false;
         }
-    }
-
-    async function handleTakeScreenshot(mode: "window" | "fullscreen") {
-        isAnalyzing = true;
-        screenshot = null;
-        userIntention = null;
-        error = "";
-        const resp = await takeScreenshot(mode);
-        screenshot = resp.screenshot;
-        error = resp.error;
-        isAnalyzing = false;
     }
 
     onMount(async () => {
@@ -86,15 +81,63 @@
 
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
         <div class="space-y-6">
-            <ActionPanel
-                onTakeScreenshot={(mode) => handleTakeScreenshot(mode)}
-                onAnalyzeUserIntention={handleAnalyzeUserIntention}
-                {isAnalyzing}
-            />
+            <ActionPanel bind:error />
         </div>
 
         <div class="lg:sticky lg:top-8">
-            <ResultDisplay {screenshot} {userIntention} {error} />
+            <!-- Generate Fake Suggestion -->
+            <div class="p-4 rounded-lg border bg-white space-y-4">
+                <div class="space-y-1">
+                    <h4 class="text-sm font-medium">
+                        Generate Fake Suggestion
+                    </h4>
+                    <p class="text-sm text-muted-foreground">
+                        Test the suggestion generator with custom state and user
+                        intention
+                    </p>
+                </div>
+                <div class="space-y-3">
+                    <div class="space-y-2">
+                        <Label for="user-state">User State</Label>
+                        <Input
+                            id="user-state"
+                            bind:value={userStateInput}
+                            placeholder="e.g., focused"
+                        />
+                    </div>
+
+                    <div class="space-y-2">
+                        <Label for="user-intention">User Intent</Label>
+                        <Input
+                            id="user-intention"
+                            bind:value={userIntentionInput}
+                            placeholder="e.g., Creating a web page"
+                        />
+                    </div>
+
+                    <div class="space-y-2">
+                        <Label for="user-screenshot"
+                            >Screenshot description</Label
+                        >
+                        <Input
+                            id="user-screenshot"
+                            bind:value={appDescriptionInput}
+                            placeholder="e.g., A screenshot of a web page"
+                        />
+                    </div>
+                    <Button
+                        onclick={handleGenerateFakeSuggestion}
+                        disabled={isGeneratingFakeSuggestion ||
+                            !userStateInput.trim() ||
+                            !userIntentionInput.trim()}
+                        class="w-full"
+                    >
+                        {isGeneratingFakeSuggestion
+                            ? "Generating..."
+                            : "Generate Fake Suggestion"}
+                    </Button>
+                </div>
+            </div>
         </div>
         <img
             src="/loyca/surprised_big.png"
@@ -122,7 +165,6 @@
             </div>
             <Switch bind:checked={avatarWindowDecorations} />
         </div>
-
         <!-- Restart bandit button -->
         <div
             class="z-30 flex items-center justify-between p-4 rounded-lg border bg-white"

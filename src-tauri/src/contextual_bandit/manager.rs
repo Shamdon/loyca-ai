@@ -105,6 +105,8 @@ pub fn initialize_bandit_agent() -> Result<(), String> {
         user_intention_embedding: vec![0.0; crate::constants::EMBEDDING_SIZE],
         hour_of_day: 12,
         day_of_week: 1,
+        last_user_intention_str: String::new(),
+        app_description_str: "unknown".to_string(),
     };
 
     let feature_dim = dummy_context.feature_dim(true); // Use embedding
@@ -142,8 +144,10 @@ pub fn generate_bandit_context(
             total_focus_time: 0,
             created_at: Utc::now(),
             updated_at: Utc::now(),
+            window_id: Some(0),
             title: Some("unknown".to_string()),
             category: Some("unknown".to_string()),
+            description: Some("unknown".to_string()),
             is_focused: true,
         });
 
@@ -238,6 +242,12 @@ pub fn generate_bandit_context(
         vec![]
     };
 
+    let app_description_str = if current_app.description.is_some() {
+        current_app.description.unwrap()
+    } else {
+        "unknown".to_string()
+    };
+
     let context = BanditContext {
         user_state: user_intention.llm_user_state.clone(),
         app_category: current_category,
@@ -252,6 +262,8 @@ pub fn generate_bandit_context(
         user_intention_embedding: user_intention.user_intention_embedding.clone(),
         hour_of_day: user_intention.created_at.hour(),
         day_of_week: user_intention.created_at.weekday().num_days_from_monday(),
+        last_user_intention_str: user_intention.llm_user_intention.clone(),
+        app_description_str,
     };
 
     // Store the latest context

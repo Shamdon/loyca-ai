@@ -2,7 +2,7 @@
     import { type Screenshot, type UserIntentionHistory } from "$lib/types";
     import * as Card from "$lib/components/ui/card";
     import * as Alert from "$lib/components/ui/alert";
-    import * as Button from "$lib/components/ui/button";
+    import { Button } from "$lib/components/ui/button";
     import {
         Terminal,
         Brain,
@@ -14,9 +14,11 @@
     } from "lucide-svelte";
     import { invoke } from "@tauri-apps/api/core";
 
-    let { screenshot, userIntention, error } = $props<{
+    let { screenshot, userIntention, screenshotContext, ocr, error } = $props<{
         screenshot: Screenshot | null;
         userIntention: UserIntentionHistory | null;
+        screenshotContext: string | null;
+        ocr: string | null;
         error?: string;
     }>();
 
@@ -48,7 +50,7 @@
     }
 </script>
 
-<Card.Root class="min-h-[300px]">
+<Card.Root class="min-h-[300px] w-full">
     <Card.Header>
         <Card.Title>Result</Card.Title>
         <Card.Description>
@@ -80,6 +82,7 @@
                         alt="Screenshot preview"
                         class="max-h-64 w-full rounded-md border object-contain"
                     />
+
                     <div class="text-center text-sm text-muted-foreground">
                         <p>
                             {screenshot.title} ({screenshot.process_name})
@@ -121,6 +124,30 @@
                     >
                         {screenshot.llm_category}
                     </div>
+                </div>
+            </div>
+        {:else if ocr}
+            <div class="space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-sm">
+                    <Target class="h-4 w-4" />
+                    OCR Result:
+                </div>
+                <div
+                    class="text-sm text-muted-foreground p-3 bg-muted rounded-md break-keep whitespace-break-spaces"
+                >
+                    {ocr}
+                </div>
+            </div>
+        {:else if screenshotContext}
+            <div class="space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-sm">
+                    <Target class="h-4 w-4" />
+                    Context (for Suggestions):
+                </div>
+                <div
+                    class="text-sm text-muted-foreground p-3 bg-muted rounded-md break-keep whitespace-break-spaces"
+                >
+                    {screenshotContext}
                 </div>
             </div>
         {:else if userIntention}

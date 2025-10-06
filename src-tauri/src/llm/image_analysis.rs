@@ -70,6 +70,7 @@ pub async fn take_screenshot(
         ) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
+                    window_id: 0,
                     title: window_info.title.clone(),
                     process_name: window_info.process_name.clone(),
                     app_pid: window_info.pid,

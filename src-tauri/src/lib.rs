@@ -2,14 +2,18 @@ use chrono::{Duration, Utc};
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use llm::mcp;
+use ocr::OcrManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+
+use crate::{llm::local_tools::LocalToolRegistry, sql::model::ToolData};
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
 mod embedding;
 mod helpers;
 mod llm;
+mod ocr;
 mod sql;
 mod window_manager;
 
@@ -228,6 +232,11 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     Ok(())
 }
 
+#[tauri::command]
+async fn get_local_tools() -> Result<Vec<ToolData>, String> {
+    sql::queries::get_local_tools().map_err(|e| format!("Failed to get local tools: {}", e))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -260,27 +269,39 @@ pub fn run() {
                 }
             });
 
+            // Update Local Tools
+            sql::queries::update_local_tools(LocalToolRegistry::tools())?;
+
             Ok(())
         })
         .manage(EmbeddingManager::new())
+        .manage(OcrManager::new())
         .invoke_handler(tauri::generate_handler![
             create_avatar_window,
             create_main_window,
             close_app,
             resize_avatar_window,
             add_app_info,
+            get_local_tools,
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,
             llm::chat::validate_connection,
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
+            llm::suggestions::generate_fake_suggestion,
+            llm::suggestions::screenshots_context,
             // Embedding service
             embedding::init_embedding_service,
             embedding::embedding_service_info,
             embedding::create_embedding,
             embedding::compute_text_similarity,
             embedding::compute_embedding_similarity,
+            // OCR service
+            ocr::init_ocr_service,
+            ocr::ocr_service_info,
+            ocr::process_image_from_url,
+            ocr::take_screenshot_and_process,
             // window_manager
             window_manager::get_active_window_info,
             // sql
@@ -310,6 +331,8 @@ pub fn run() {
             mcp::is_mcp_server_running,
             mcp::get_mcp_server_config,
             mcp::list_mcp_tools,
+            mcp::update_tool_status,
+            mcp::update_tool_status_by_server,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

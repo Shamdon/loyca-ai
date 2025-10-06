@@ -240,6 +240,18 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
         rusqlite::params!["app_path", app_data_dir.to_str()],
     )?;
 
+    // Create tools table, server and name are primary keys
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS tools (
+            server TEXT NOT NULL,
+            name TEXT NOT NULL,
+            description TEXT NOT NULL,
+            enabled BOOLEAN DEFAULT TRUE,
+            PRIMARY KEY (server, name)
+        )",
+        (),
+    )?;
+
     /* EMBEDDINGS SUPPORT
      * Note: There are no support for foreign keys in sqlite-vec
      * https://github.com/asg017/sqlite-vec/blob/a2dd24f27ec7e4a5743e58f5ab6835deea5db58d/site/features/vec0.md
@@ -280,9 +292,16 @@ fn setup_database(conn: &Connection, app_data_dir: &Path) -> Result<(), DataErro
 pub fn get_config() -> Result<GlobalConfig, DataError> {
     let conn = get_conn()?;
 
-    // Get all config values in a single query
-    let mut stmt = conn.prepare("SELECT key, value FROM kv_store")?;
-    let config_iter = stmt.query_map([], |row| {
+    let valid_keys = GlobalConfig::valid_keys();
+    let placeholders = valid_keys.iter().map(|_| "?").collect::<Vec<_>>().join(",");
+    let query = format!(
+        "SELECT key, value FROM kv_store WHERE key IN ({})",
+        placeholders
+    );
+
+    // Get only valid config values in a single query
+    let mut stmt = conn.prepare(&query)?;
+    let config_iter = stmt.query_map(rusqlite::params_from_iter(valid_keys.iter()), |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
 
@@ -292,28 +311,34 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         config_map.insert(key, value);
     }
 
-    let get_value =
-        |key: &str, default: String| -> String { config_map.get(key).cloned().unwrap_or(default) };
+    let get_value = |key: &str, default: &str| -> String {
+        let value = config_map.get(key).cloned().unwrap_or(default.to_string());
+        if value.is_empty() {
+            default.to_string()
+        } else {
+            value
+        }
+    };
 
     Ok(GlobalConfig {
-        use_same_model: get_value("use_same_model", "true".to_string()),
-        vision_api_key: get_value("vision_api_key", "None".to_string()),
-        vision_base_url: get_value("vision_base_url", constants::VISION_BASE_URL.to_string()),
-        vision_model: get_value("vision_model", constants::VISION_MODEL_NAME.to_string()),
-        chat_api_key: get_value("chat_api_key", "None".to_string()),
-        chat_base_url: get_value("chat_base_url", constants::CHAT_BASE_URL.to_string()),
-        chat_model: get_value("chat_model", constants::CHAT_MODEL_NAME.to_string()),
-        enable_background_tasks: get_value("enable_background_tasks", "false".to_string()),
+        use_same_model: get_value("use_same_model", "true"),
+        vision_api_key: get_value("vision_api_key", "None"),
+        vision_base_url: get_value("vision_base_url", &constants::VISION_BASE_URL),
+        vision_model: get_value("vision_model", &constants::VISION_MODEL_NAME),
+        chat_api_key: get_value("chat_api_key", "None"),
+        chat_base_url: get_value("chat_base_url", &constants::CHAT_BASE_URL),
+        chat_model: get_value("chat_model", &constants::CHAT_MODEL_NAME),
+        enable_background_tasks: get_value("enable_background_tasks", "false"),
         screenshot_delay: get_value(
             "screenshot_delay",
-            constants::SCREENSHOT_DELAY_SECONDS.to_string(),
+            &constants::SCREENSHOT_DELAY_SECONDS.to_string(),
         ),
         user_intention_delay: get_value(
             "user_intention_delay",
-            constants::USER_INTENTION_DELAY_MINUTES.to_string(),
+            &constants::USER_INTENTION_DELAY_MINUTES.to_string(),
         ),
-        window_time_minutes: get_value("window_time", constants::WINDOW_TIME_MINUTES.to_string()),
-        app_path: get_value("app_path", String::new()),
+        window_time_minutes: get_value("window_time", &constants::WINDOW_TIME_MINUTES.to_string()),
+        app_path: get_value("app_path", ""),
     })
 }
 
