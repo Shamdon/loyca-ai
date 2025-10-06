@@ -6,7 +6,7 @@
     import Button from "$lib/components/ui/button/button.svelte";
     import CloseAppButton from "$lib/components/CloseAppButton.svelte";
     import WindowInfoPanel from "$lib/components/WindowInfoPanel.svelte";
-    import McpManagement from "$lib/components/McpManagement.svelte";
+    import ToolsManagement from "$lib/components/ToolsManagement.svelte";
     import DeveloperSection from "$lib/components/DeveloperSection.svelte";
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import {
@@ -18,8 +18,12 @@
         AppWindowIcon,
         Bot,
         BotOff,
+        Wrench,
+        MessageSquareTextIcon,
+        Bird,
     } from "lucide-svelte";
     import AssistantEnabledIcon from "$lib/components/AssistantEnabledIcon.svelte";
+    import UnderConstructionSection from "$lib/components/UnderConstructionSection.svelte";
 
     let activeSection = $state("configuration");
     let showCloseModal = $state(false);
@@ -71,7 +75,7 @@
                             : ""}
                         onclick={() => (activeSection = "testing")}
                     >
-                        <TestTube class="w-4 h-4 mr-2" />
+                        <TestTube class="w-4 h-4 mr-1" />
 
                         Developer
                     </Button>
@@ -84,7 +88,7 @@
                             : ""}
                         onclick={() => (activeSection = "configuration")}
                     >
-                        <Settings class="w-4 h-4 mr-2" />
+                        <Settings class="w-4 h-4 mr-1" />
                         Configuration
                     </Button>
                 </li>
@@ -97,7 +101,7 @@
                             : ""}
                         onclick={() => (activeSection = "window-info")}
                     >
-                        <AppWindowIcon class="w-4 h-4 mr-2" />
+                        <AppWindowIcon class="w-4 h-4 mr-1" />
                         Window Info
                     </Button>
                 </li>
@@ -109,20 +113,47 @@
                             : ""}
                         onclick={() => (activeSection = "bandit")}
                     >
-                        <TrendingUp class="w-4 h-4 mr-2" />
-                        Bandit Stats
+                        <TrendingUp class="w-4 h-4 mr-1" />
+                        Assistant Stats
                     </Button>
                 </li>
                 <li>
                     <Button
                         variant="sidebar"
                         class={activeSection === "mcp"
-                            ? "bg-gray-200 font-bold"
-                            : ""}
+                            ? "bg-gray-200 font-bold relative"
+                            : "relative"}
                         onclick={() => (activeSection = "mcp")}
                     >
-                        <Server class="w-4 h-4 mr-2" />
-                        MCP Servers
+                        <div class="mr-4">
+                            <Server class="absolute top-2 left-2 size-4" />
+                            <Wrench class="absolute top-3 left-4 size-4" />
+                        </div>
+                        MCP/Tools
+                    </Button>
+                </li>
+                <li>
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "chat-history"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
+                        onclick={() => (activeSection = "chat-history")}
+                    >
+                        <MessageSquareTextIcon class="w-4 h-4 mr-1" />
+                        Chat History
+                    </Button>
+                </li>
+                <li>
+                    <Button
+                        variant="sidebar"
+                        class={activeSection === "avatar-customization"
+                            ? "bg-gray-200 font-bold"
+                            : ""}
+                        onclick={() => (activeSection = "avatar-customization")}
+                    >
+                        <Bird class="w-4 h-4 mr-1" />
+                        Avatar
                     </Button>
                 </li>
             </ul>
@@ -138,7 +169,7 @@
                     onOpenChange={(open) => (showCloseModal = open)}
                 />
 
-                <div class="max-w-4xl mx-auto space-y-8">
+                <div class="max-w-4xl mx-auto space-y-4">
                     <div>
                         <h2 class="text-3xl font-bold tracking-tight mb-2">
                             Configuration
@@ -162,7 +193,21 @@
                 </div>
             {:else if activeSection === "mcp"}
                 <div class="max-w-6xl mx-auto space-y-8">
-                    <McpManagement />
+                    <ToolsManagement />
+                </div>
+            {:else if activeSection === "chat-history"}
+                <div class="max-w-6xl mx-auto space-y-8">
+                    <UnderConstructionSection
+                        title="Chat History"
+                        subtitle="Manage your chats and go back to old conversations."
+                    />
+                </div>
+            {:else if activeSection === "avatar-customization"}
+                <div class="max-w-6xl mx-auto space-y-8">
+                    <UnderConstructionSection
+                        title="Avatar Customization"
+                        subtitle="Customize your avatar and make it unique."
+                    />
                 </div>
             {/if}
         </div>

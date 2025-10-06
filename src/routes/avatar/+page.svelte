@@ -382,7 +382,7 @@
         </div>
     {/if}
 
-    {#if isMessageVisible && isFocused}
+    {#if (isMessageVisible && isFocused) || true}
         <SendMessage
             bind:customPrompt
             bind:withScreenshotsContext
