@@ -3,6 +3,7 @@ use tauri::{AppHandle, Emitter};
 use uuid::Uuid;
 
 use crate::{
+    constants,
     contextual_bandit::{context::UserAction, manager},
     llm::suggestions::call_model_for_suggestions,
 };
@@ -64,7 +65,12 @@ pub async fn handle_notification_response(
                     _ => (),
                 };
             }
-            call_model_for_suggestions(app_handle, context).await?;
+            call_model_for_suggestions(
+                app_handle,
+                context,
+                Some(constants::WINDOW_TIME_MINUTES as i64),
+            )
+            .await?;
             manager::drop_latest_bandit_context();
         }
         None => (),
