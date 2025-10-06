@@ -108,8 +108,12 @@ async fn start_automatic_screenshots(
         loop {
             interval.tick().await;
 
-            match image_analysis::take_screenshot(app_handle_clone.clone(), "window".to_string())
-                .await
+            match image_analysis::take_screenshot(
+                app_handle_clone.clone(),
+                "window".to_string(),
+                false, // is not testing
+            )
+            .await
             {
                 Ok(_window_info) => {
                     #[cfg(debug_assertions)]

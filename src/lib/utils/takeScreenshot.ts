@@ -9,6 +9,7 @@ export async function takeScreenshot(
 
     const screenshot = await invoke<Screenshot>("take_screenshot", {
       screenType: type,
+      fromTest: true,
     });
     const imagePath = `Screenshot (${type})`;
 

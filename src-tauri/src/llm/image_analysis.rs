@@ -25,6 +25,7 @@ struct AnalysisResult {
 pub async fn take_screenshot(
     app_handle: AppHandle,
     screen_type: String,
+    from_test: bool,
 ) -> Result<WindowInfoData, String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
@@ -67,6 +68,7 @@ pub async fn take_screenshot(
             window_info.pid,
             &window_info.process_name,
             &window_info.title,
+            from_test,
         ) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
@@ -103,7 +105,10 @@ pub async fn take_screenshot(
                         updated_window_info.llm_keywords = analysis_result.keywords;
                         updated_window_info.llm_category = analysis_result.category;
                         updated_window_info.description_embedding = description_embedding;
-                        sql::queries::update_llm_window_info(updated_window_info.clone()).unwrap();
+                        if !from_test {
+                            sql::queries::update_llm_window_info(updated_window_info.clone())
+                                .unwrap();
+                        }
 
                         return Ok(updated_window_info);
                     }

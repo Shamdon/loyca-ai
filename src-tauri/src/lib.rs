@@ -18,31 +18,6 @@ mod sql;
 mod window_manager;
 
 #[tauri::command]
-async fn add_app_info() -> Result<String, String> {
-    let window_info = window_manager::get_active_window_info()
-        .map_err(|e| format!("Failed to get active window info: {}", e))?;
-
-    match sql::queries::add_app(
-        window_info.pid,
-        &window_info.process_name,
-        &window_info.title,
-    ) {
-        Ok(id) => {
-            #[cfg(debug_assertions)]
-            println!("Debug: Added app info for pid {}", window_info.pid);
-            Ok(id.to_string())
-        }
-
-        Err(e) => {
-            #[cfg(debug_assertions)]
-            println!("Failed to add app info: {}", e);
-
-            return Err(format!("Failed to add app info: {}", e));
-        }
-    }
-}
-
-#[tauri::command]
 async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
     let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
     let screen = screens.first().ok_or("No screens found")?;
@@ -232,11 +207,6 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     Ok(())
 }
 
-#[tauri::command]
-async fn get_local_tools() -> Result<Vec<ToolData>, String> {
-    sql::queries::get_local_tools().map_err(|e| format!("Failed to get local tools: {}", e))
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -281,8 +251,6 @@ pub fn run() {
             create_main_window,
             close_app,
             resize_avatar_window,
-            add_app_info,
-            get_local_tools,
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,
