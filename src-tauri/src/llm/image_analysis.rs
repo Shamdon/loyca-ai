@@ -1,5 +1,6 @@
 use crate::constants::{
-    EMBEDDING_SIZE, IMAGE_SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
+    AFK_IMAGE_SIMILARITY_THRESHOLD, EMBEDDING_SIZE, IMAGE_SIMILARITY_THRESHOLD,
+    TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
 };
 use crate::embedding::create_embedding_internal;
 use crate::llm::client::LLMClient;
@@ -224,6 +225,13 @@ async fn analyze_image(
                 &latest_window_info.screenshot_url,
             )
             .unwrap_or(0.0);
+
+            if similarity > AFK_IMAGE_SIMILARITY_THRESHOLD {
+                return Err(format!(
+                    "Avoiding reprocessing (similarity: {:.2} > {:.2})",
+                    similarity, AFK_IMAGE_SIMILARITY_THRESHOLD
+                ));
+            }
 
             if similarity > IMAGE_SIMILARITY_THRESHOLD {
                 let time_difference =

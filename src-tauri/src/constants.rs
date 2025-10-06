@@ -41,6 +41,7 @@ pub const USER_STATES: &[&str] = &[
 // For image analysis
 pub const SCREENSHOT_DELAY_SECONDS: u32 = 10;
 pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
+pub const AFK_IMAGE_SIMILARITY_THRESHOLD: f64 = 0.95;
 pub const TIME_DIFFERENCE_THRESHOLD: f32 = 120.0;
 
 // For user intention
