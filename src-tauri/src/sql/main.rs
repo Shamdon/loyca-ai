@@ -3,7 +3,7 @@ use crate::{
     sql::{error::DataError, model::GlobalConfig},
 };
 use once_cell::sync::OnceCell;
-use rusqlite::{ffi::sqlite3_auto_extension, Connection};
+use rusqlite::{ffi::sqlite3_auto_extension, Connection, Name};
 use sqlite_vec::sqlite3_vec_init;
 use std::fs;
 use std::sync::mpsc;
@@ -311,28 +311,34 @@ pub fn get_config() -> Result<GlobalConfig, DataError> {
         config_map.insert(key, value);
     }
 
-    let get_value =
-        |key: &str, default: String| -> String { config_map.get(key).cloned().unwrap_or(default) };
+    let get_value = |key: &str, default: &str| -> String {
+        let value = config_map.get(key).cloned().unwrap_or(default.to_string());
+        if value.is_empty() {
+            default.to_string()
+        } else {
+            value
+        }
+    };
 
     Ok(GlobalConfig {
-        use_same_model: get_value("use_same_model", "true".to_string()),
-        vision_api_key: get_value("vision_api_key", "None".to_string()),
-        vision_base_url: get_value("vision_base_url", constants::VISION_BASE_URL.to_string()),
-        vision_model: get_value("vision_model", constants::VISION_MODEL_NAME.to_string()),
-        chat_api_key: get_value("chat_api_key", "None".to_string()),
-        chat_base_url: get_value("chat_base_url", constants::CHAT_BASE_URL.to_string()),
-        chat_model: get_value("chat_model", constants::CHAT_MODEL_NAME.to_string()),
-        enable_background_tasks: get_value("enable_background_tasks", "false".to_string()),
+        use_same_model: get_value("use_same_model", "true"),
+        vision_api_key: get_value("vision_api_key", "None"),
+        vision_base_url: get_value("vision_base_url", &constants::VISION_BASE_URL),
+        vision_model: get_value("vision_model", &constants::VISION_MODEL_NAME),
+        chat_api_key: get_value("chat_api_key", "None"),
+        chat_base_url: get_value("chat_base_url", &constants::CHAT_BASE_URL),
+        chat_model: get_value("chat_model", &constants::CHAT_MODEL_NAME),
+        enable_background_tasks: get_value("enable_background_tasks", "false"),
         screenshot_delay: get_value(
             "screenshot_delay",
-            constants::SCREENSHOT_DELAY_SECONDS.to_string(),
+            &constants::SCREENSHOT_DELAY_SECONDS.to_string(),
         ),
         user_intention_delay: get_value(
             "user_intention_delay",
-            constants::USER_INTENTION_DELAY_MINUTES.to_string(),
+            &constants::USER_INTENTION_DELAY_MINUTES.to_string(),
         ),
-        window_time_minutes: get_value("window_time", constants::WINDOW_TIME_MINUTES.to_string()),
-        app_path: get_value("app_path", String::new()),
+        window_time_minutes: get_value("window_time", &constants::WINDOW_TIME_MINUTES.to_string()),
+        app_path: get_value("app_path", ""),
     })
 }
 

@@ -14,9 +14,10 @@
     } from "lucide-svelte";
     import { invoke } from "@tauri-apps/api/core";
 
-    let { screenshot, userIntention, error } = $props<{
+    let { screenshot, userIntention, screenshotContext, error } = $props<{
         screenshot: Screenshot | null;
         userIntention: UserIntentionHistory | null;
+        screenshotContext: string | null;
         error?: string;
     }>();
 
@@ -48,7 +49,7 @@
     }
 </script>
 
-<Card.Root class="min-h-[300px]">
+<Card.Root class="min-h-[300px] w-full">
     <Card.Header>
         <Card.Title>Result</Card.Title>
         <Card.Description>
@@ -121,6 +122,18 @@
                     >
                         {screenshot.llm_category}
                     </div>
+                </div>
+            </div>
+        {:else if screenshotContext}
+            <div class="space-y-2">
+                <div class="flex items-center gap-2 font-semibold text-sm">
+                    <Target class="h-4 w-4" />
+                    Context (for Suggestions):
+                </div>
+                <div
+                    class="text-sm text-muted-foreground p-3 bg-muted rounded-md break-keep whitespace-break-spaces"
+                >
+                    {screenshotContext}
                 </div>
             </div>
         {:else if userIntention}

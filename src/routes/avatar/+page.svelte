@@ -15,6 +15,8 @@
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import DefaultAvatar from "$lib/components/avatar/DefaultAvatar.svelte";
     import { fade } from "svelte/transition";
+    import { getScreenshotsContext } from "$lib/utils/screenshotsContext";
+    import Card from "$lib/components/ui/card/card.svelte";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -35,6 +37,7 @@
     let currentNotification = $state<{ id: string; fromTest: boolean } | null>(
         null,
     );
+    let withScreenshotsContext = $state(false);
 
     // --- Constants ---
     const AVATAR_HEIGHT = 80;
@@ -103,6 +106,7 @@
             isCallingModel = false;
             isStreaming = false;
             isThinking = false;
+            withScreenshotsContext = false;
         }
     });
 
@@ -155,15 +159,24 @@
             updateWindowSize();
         }, 100);
 
+        let extraContext = "";
+
+        if (withScreenshotsContext) {
+            const context = await getScreenshotsContext();
+            extraContext = `${context}\n\n`;
+        }
+
         try {
             chatSessionId = await invoke<number>("call_model", {
-                prompt,
+                prompt: `${extraContext}${prompt}`,
                 stream,
                 sessionId: chatSessionId,
             });
         } catch (err) {
             error = `Call failed: ${err}`;
             isCallingModel = false;
+        } finally {
+            withScreenshotsContext = false;
         }
     }
 
@@ -369,9 +382,10 @@
         </div>
     {/if}
 
-    {#if isMessageVisible && isFocused}
+    {#if (isMessageVisible && isFocused) || true}
         <SendMessage
             bind:customPrompt
+            bind:withScreenshotsContext
             {isProcessing}
             onSend={() => callModel(true)}
             onStop={stopModel}

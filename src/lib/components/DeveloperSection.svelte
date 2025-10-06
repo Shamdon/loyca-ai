@@ -2,21 +2,15 @@
     import type { Screenshot, UserIntentionHistory } from "$lib/types";
     import { getAllWindows, Window } from "@tauri-apps/api/window";
     import { invoke } from "@tauri-apps/api/core";
-    import { takeScreenshot } from "$lib/utils/takeScreenshot";
-    import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
     import Button from "$lib/components/ui/button/button.svelte";
     import Switch from "$lib/components/ui/switch/switch.svelte";
     import ActionPanel from "$lib/components/ActionPanel.svelte";
-    import ResultDisplay from "$lib/components/ResultDisplay.svelte";
     import AlertModal from "$lib/components/AlertModal.svelte";
     import { onMount } from "svelte";
     import { RotateCcw } from "lucide-svelte";
     import Label from "./ui/label/label.svelte";
     import Input from "./ui/input/input.svelte";
 
-    let screenshot = $state<Screenshot | null>(null);
-    let userIntention = $state<UserIntentionHistory | null>(null);
-    let isAnalyzing = $state(false);
     let error = $state<string>("");
     let avatarWindow: Window | null = $state(null);
     let avatarWindowDecorations = $state(false);
@@ -44,34 +38,6 @@
         } finally {
             isRestarting = false;
         }
-    }
-
-    async function handleAnalyzeUserIntention() {
-        isAnalyzing = true;
-        userIntention = null;
-        screenshot = null;
-        error = "";
-
-        try {
-            const result = await analyzeUserIntention(15);
-            userIntention = result;
-        } catch (err) {
-            console.error("Failed to analyze user intention:", err);
-            error = err instanceof Error ? err.message : String(err);
-        } finally {
-            isAnalyzing = false;
-        }
-    }
-
-    async function handleTakeScreenshot(mode: "window" | "fullscreen") {
-        isAnalyzing = true;
-        screenshot = null;
-        userIntention = null;
-        error = "";
-        const resp = await takeScreenshot(mode);
-        screenshot = resp.screenshot;
-        error = resp.error;
-        isAnalyzing = false;
     }
 
     async function handleGenerateFakeSuggestion() {
@@ -115,14 +81,7 @@
 
     <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
         <div class="space-y-6">
-            <ActionPanel
-                onTakeScreenshot={(mode) => handleTakeScreenshot(mode)}
-                onAnalyzeUserIntention={handleAnalyzeUserIntention}
-                {isAnalyzing}
-                {screenshot}
-                {userIntention}
-                {error}
-            />
+            <ActionPanel bind:error />
         </div>
 
         <div class="lg:sticky lg:top-8">

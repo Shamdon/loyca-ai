@@ -1,7 +1,10 @@
+use std::collections::HashSet;
+
 use chrono::{Datelike, Timelike, Utc};
 use tauri::{AppHandle, Emitter};
 
 use crate::{
+    constants,
     contextual_bandit::context::BanditContext,
     llm::{chat::call_model, system_prompts::SUGGESTIONS_SYSTEM_PROMPT},
     sql,
@@ -12,25 +15,30 @@ pub async fn call_model_for_suggestions(
     bandit_context: BanditContext,
     time_window_minutes: Option<i64>,
 ) -> Result<i64, String> {
-    let mut screenshots_context = Vec::new();
+    let mut prompt = String::new();
 
     if let Some(time_window_minutes) = time_window_minutes {
-        screenshots_context.extend(get_screenshots_context(time_window_minutes));
+        let (user_intention, user_state, screenshots_context) =
+            get_screenshots_context(time_window_minutes);
+        prompt.push_str(&format!("Hello!\n<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>{}</screenshots>\n\n{}",
+            user_intention,
+            user_state.clone(),
+            screenshots_context.join("\n"),
+            get_guidelines_by_state(user_state)
+        ));
     } else {
-        let context = format!("<application>\n  <description>{}</description>\n  <category>{}</category>\n</application>",
+        let screenshots_context = format!("<application>\n  <description>{}</description>\n  <category>{}</category>\n</application>",
             &bandit_context.app_description_str,
             &bandit_context.app_category,
         );
-        screenshots_context.push(context);
+        prompt = format!(
+                "Hello!\n<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>{}</screenshots>\n\n{}",
+                bandit_context.last_user_intention_str,
+                bandit_context.user_state.clone(),
+                screenshots_context,
+                get_guidelines_by_state(bandit_context.user_state)
+            );
     }
-
-    let prompt = format!(
-            "Hello!\n<intention>{}</intention>\n<user_state>{}</user_state>\n<screenshots>{}</screenshots>\n\n{}",
-            bandit_context.last_user_intention_str,
-            bandit_context.user_state.clone(),
-            screenshots_context.join("\n"),
-            get_guidelines_by_state(bandit_context.user_state)
-        );
 
     app_handle
         .emit("suggestion", -1)
@@ -52,13 +60,15 @@ pub async fn call_model_for_suggestions(
     Ok(session_id)
 }
 
-pub fn get_screenshots_context(time_window_minutes: i64) -> Vec<String> {
+/// Retrieve user intention, state, and screenshots context
+pub fn get_screenshots_context(time_window_minutes: i64) -> (String, String, Vec<String>) {
     // Calculate time window
     let current_time = chrono::Utc::now();
     let start_time = current_time - chrono::Duration::minutes(time_window_minutes);
     let end_time = current_time + chrono::Duration::minutes(5); // Small buffer for current activity
 
     let mut screenshots_context = Vec::new();
+    let mut all_titles_set = HashSet::new();
 
     match sql::queries::get_windows_focus_by_title(start_time, end_time) {
         Ok(mut window_focus_info) => {
@@ -73,19 +83,53 @@ pub fn get_screenshots_context(time_window_minutes: i64) -> Vec<String> {
 
             // since they are sorted by last_seen, we must take the most recent ones
             for window in window_focus_info.iter().rev().take(3) {
-                let context = format!("<application>\n  <name>{}</name>\n  <usage_time>{} seconds</usage_time>\n  <description>{}</description>\n  <category>{}</category>\n</application>",
+                let context = format!("<application>\n  <name>{}</name>\n  <usage_time>{} seconds</usage_time>\n  <description>{}</description>\n  <category>{}</category>\n</application>\n",
                     &window.title,
                     window.total_focus_time,
                     &window.llm_description,
                     &window.llm_category,
                 );
+                all_titles_set.insert(window.title.clone());
+
                 screenshots_context.push(context);
             }
         }
         Err(_) => {}
     }
 
-    return screenshots_context;
+    if let Ok(app) = sql::queries::get_currently_focused_app(None) {
+        if app.focus_time >= 10 {
+            match sql::queries::get_window_info_near_time(app.pid, app.updated_at, 5) {
+                Ok(window_info) => {
+                    if !all_titles_set.contains(&window_info.title) {
+                        let transition_context = format!(
+                        "<current_application>\n  <name>{}</name>\n  <usage_time>{} seconds</usage_time>\n  <description>{}</description>\n  <category>{}</category>\n</current_application>\n",
+                        &window_info.title,
+                        app.focus_time,
+                        &window_info.llm_description,
+                        &window_info.llm_category
+                    );
+                        screenshots_context.push(transition_context);
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+    }
+
+    let mut user_intention = String::new();
+    let mut user_state = String::new();
+
+    if let Ok(last_user_intention) =
+        sql::queries::get_recent_user_intentions(1, time_window_minutes)
+    {
+        if !last_user_intention.is_empty() {
+            user_intention = last_user_intention[0].llm_user_intention.clone();
+            user_state = last_user_intention[0].llm_user_state.clone();
+        }
+    };
+
+    return (user_intention, user_state, screenshots_context);
 }
 
 fn get_guidelines_by_state(user_state: String) -> &'static str {
@@ -98,6 +142,35 @@ fn get_guidelines_by_state(user_state: String) -> &'static str {
         "communicating" => "Please be a collaborative partner. Offer me to draft a reply, summarize the key points of the conversation, or create a follow-up task based on the discussion.",
         "entertaining" => "Please be light and positive. Share a related fun fact or a relevant recommendation. If appropriate, you might gently offer to remind me of pending work tasks when I'm ready to switch back.",
         _ => "Please provide my a suggestion based on my current state and intention.",
+    }
+}
+
+/// Get screenshots context
+#[tauri::command]
+pub fn screenshots_context(time_window_minutes: Option<i64>) -> Result<String, String> {
+    let (user_intention, user_state, screenshots_context) =
+        if let Some(time_window_minutes) = time_window_minutes {
+            get_screenshots_context(time_window_minutes)
+        } else {
+            get_screenshots_context(constants::WINDOW_TIME_MINUTES as i64)
+        };
+
+    if screenshots_context.is_empty() {
+        return Ok(String::new());
+    }
+
+    if user_intention.is_empty() {
+        Ok(format!(
+            "<screenshots>{}</screenshots>",
+            screenshots_context.join("\n")
+        ))
+    } else {
+        Ok(format!(
+            "<predicted_intention>{}</predicted_intention>\n<user_state>{}</user_state>\n<screenshots>{}</screenshots>",
+            user_intention,
+            user_state,
+            screenshots_context.join("\n")
+        ))
     }
 }
 
