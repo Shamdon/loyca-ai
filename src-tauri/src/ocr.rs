@@ -1,7 +1,9 @@
 use screenshots::Screen;
 use std::error::Error;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::RwLock;
+use tokio::time::timeout;
 
 use ocrs::{ImageSource, OcrEngine, OcrEngineParams};
 use rten::Model;
@@ -102,15 +104,22 @@ impl OcrService {
         &self,
         image_url: &str,
     ) -> Result<OcrResponse, Box<dyn Error>> {
-        let img = helpers::load_image_from_data_url(image_url)?;
+        let process_future = async {
+            let img = helpers::load_image_from_data_url(image_url)?;
 
-        let rgba_img = img.to_rgba8();
-        let request = OcrRequest {
-            image_data: rgba_img.as_raw().to_vec(),
-            image_dimensions: rgba_img.dimensions(),
+            let rgba_img = img.to_rgba8();
+            let request = OcrRequest {
+                image_data: rgba_img.as_raw().to_vec(),
+                image_dimensions: rgba_img.dimensions(),
+            };
+
+            self.process_image(request).await
         };
 
-        self.process_image(request).await
+        match timeout(Duration::from_secs(15), process_future).await {
+            Ok(result) => result,
+            Err(_) => Err("OCR processing timed out after 15 seconds".into()),
+        }
     }
 
     pub fn get_service_info(&self) -> OcrServiceInfo {
@@ -146,11 +155,18 @@ impl OcrManager {
     }
 
     pub async fn process_image_from_url(&self, image_url: &str) -> Result<OcrResponse, String> {
-        let service = self.service.read().await;
-        service
-            .process_image_from_url(image_url)
-            .await
-            .map_err(|e| format!("OCR processing failed: {}", e))
+        let process_future = async {
+            let service = self.service.read().await;
+            service
+                .process_image_from_url(image_url)
+                .await
+                .map_err(|e| format!("OCR processing failed: {}", e))
+        };
+
+        match timeout(Duration::from_secs(15), process_future).await {
+            Ok(result) => result,
+            Err(_) => Err("OCR processing timed out after 15 seconds".to_string()),
+        }
     }
 }
 
