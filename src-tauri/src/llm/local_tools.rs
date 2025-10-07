@@ -1,7 +1,7 @@
 /**
  * These local tools are merged with MCP tools
  * It contains a implementation for semantic search, currently unused
- * TODO: Improve logic for semantic searchs
+ * TODO: Improve logic for semantic searches
  */
 use crate::{
     constants::{HOURS_AGO, MAX_ROWS},
@@ -23,7 +23,7 @@ type ToolHandler = fn(Option<&Map<String, Value>>) -> Value;
 #[derive(Clone)]
 #[allow(dead_code)]
 struct LocalTool {
-    meta: Tool,
+    function: Function,
     handler: ToolHandler,
 }
 
@@ -48,14 +48,14 @@ pub async fn semantic_search_user_intention(
     }
 }
 
-pub async fn semantic_search_window_info(
+pub async fn semantic_search_screenshots(
     app_handle: &AppHandle,
     query: &str,
     hours_ago: u32,
-) -> Result<Vec<WindowInfoData>, String> {
+) -> Result<HashMap<String, Vec<WindowInfoData>>, String> {
     match create_embedding_internal(app_handle, query.to_string(), true).await {
         Ok(query_embedding) => {
-            sql::queries::search_window_info(query_embedding, MAX_ROWS, hours_ago)
+            sql::queries::search_window_info_by_process_name(query_embedding, MAX_ROWS, hours_ago)
                 .map_err(|err| format!("Error searching window info: {}", err))
         }
 
@@ -86,105 +86,62 @@ pub async fn get_ocr(app_handle: &AppHandle, screenshot_id: u32) -> Result<Strin
 #[allow(unused_variables)]
 static LOCAL_TOOLS: Lazy<HashMap<&'static str, LocalTool>> = Lazy::new(|| {
     let semantic_search_user_intention_tool = LocalTool {
-        meta: Tool {
-            _type: "function".to_string(),
-            function: Function {
-                name: "semantic_search_user_intention".to_string(),
-                description: "Performs semantic search on user intentions.".to_string(),
-                parameters: json!({
-                    "type": "object",
-                    "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "The search query to find similar user intentions"
-                        },
+        function: Function {
+            name: "semantic_search_user_intention".to_string(),
+            description: "Performs semantic search on user intentions.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The search query to find similar user intentions"
                     },
-                    "required": ["query"]
-                }),
-            },
+                },
+                "required": ["query"]
+            }),
         },
-        handler: |args| {
-            if let Some(args) = args {
-                if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
-                    // Note: This is a placeholder return since we can't do async in sync handler
-                    // The actual implementation need to be handled in the client
-                    json!({
-                        "message": format!("Semantic search requested for '{}'", query),
-                    })
-                } else {
-                    json!({ "error": "Missing required 'query' parameter" })
-                }
-            } else {
-                json!({ "error": "No arguments provided" })
-            }
-        },
+        // We handle this with try_async_call instead
+        handler: |args| Value::Null,
     };
 
-    let semantic_search_window_info_tool = LocalTool {
-        meta: Tool {
-            _type: "function".to_string(),
-            function: Function {
-                name: "semantic_search_window_info".to_string(),
-                description: "Performs semantic search on window information.".to_string(),
-                parameters: json!({
-                    "type": "object",
-                    "properties": {
-                        "query": {
-                            "type": "string",
-                            "description": "The search query to find similar window information"
-                        },
+    let semantic_search_screenshots_tool = LocalTool {
+        function: Function {
+            name: "semantic_search_screenshots".to_string(),
+            description: "Performs semantic search on screenshots descriptions.".to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "The search query to find similar screenshots descriptions"
                     },
-                    "required": ["query"]
-                }),
-            },
+                },
+                "required": ["query"]
+            }),
         },
-        handler: |args| {
-            if let Some(args) = args {
-                if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
-                    json!({
-                        "message": format!("Semantic search requested for '{}'", query),
-                    })
-                } else {
-                    json!({ "error": "Missing required 'query' parameter" })
-                }
-            } else {
-                json!({ "error": "No arguments provided" })
-            }
-        },
+        // We handle this with try_async_call instead
+        handler: |args| Value::Null,
     };
 
     let ocr_screenshot_tool = LocalTool {
-        meta: Tool {
-            _type: "function".to_string(),
-            function: Function {
-                name: "ocr_screenshot".to_string(),
-                description: "Performs OCR on an screenshot using the provided screenshot ID."
-                    .to_string(),
-                parameters: json!({
-                    "type": "object",
-                    "properties": {
-                        "screenshot_id": {
-                            "type": "number",
-                            "description": "The ID of the screenshot to perform OCR on."
-                        },
+        function: Function {
+            name: "ocr_screenshot".to_string(),
+            description: "Performs OCR on an screenshot using the provided screenshot ID."
+                .to_string(),
+            parameters: json!({
+                "type": "object",
+                "properties": {
+                    "screenshot_id": {
+                        "type": "number",
+                        "description": "The ID of the screenshot to perform OCR on."
                     },
-                    "required": ["screenshot_id"]
-                }),
-            },
+                },
+                "required": ["screenshot_id"]
+            }),
         },
-        handler: |args| {
-            if let Some(args) = args {
-                if let Some(screenshot_id) = args.get("screenshot_id").and_then(|v| v.as_u64()) {
-                    json!({
-                        "message": format!("OCR requested for '{}'", screenshot_id),
-                    })
-                } else {
-                    json!({ "error": "Missing required 'screenshot_id' parameter" })
-                }
-            } else {
-                json!({ "error": "No arguments provided" })
-            }
-        },
+
+        // We handle this with try_async_call instead
+        handler: |args| Value::Null,
     };
 
     HashMap::from([
@@ -192,10 +149,10 @@ static LOCAL_TOOLS: Lazy<HashMap<&'static str, LocalTool>> = Lazy::new(|| {
         //     "semantic_search_user_intention",
         //     semantic_search_user_intention_tool,
         // ),
-        // (
-        //     "semantic_search_window_info",
-        //     semantic_search_window_info_tool,
-        // ),
+        (
+            "semantic_search_screenshots",
+            semantic_search_screenshots_tool,
+        ),
         ("ocr_screenshot", ocr_screenshot_tool),
     ])
 });
@@ -205,7 +162,13 @@ pub struct LocalToolRegistry;
 impl LocalToolRegistry {
     /// Returns the metadata for all locally registered tools.
     pub fn tools() -> Vec<Tool> {
-        LOCAL_TOOLS.values().map(|tool| tool.meta.clone()).collect()
+        LOCAL_TOOLS
+            .values()
+            .map(|tool| Tool {
+                _type: "function".to_string(),
+                function: tool.function.clone(),
+            })
+            .collect()
     }
 
     /// Puts local tools ahead of MCP tools, ensuring locals override name collisions.
@@ -240,85 +203,121 @@ impl LocalToolRegistry {
         arguments: Option<&Map<String, Value>>,
         app_handle: &AppHandle,
     ) -> Option<Value> {
-        if name == "semantic_search_user_intention" {
-            if let Some(args) = arguments {
-                if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
-                    match semantic_search_user_intention(app_handle, query, HOURS_AGO).await {
-                        Ok(user_intentions) => {
-                            if user_intentions.is_empty() {
-                                return Some(json!({ "content": "No results found." }));
-                            } else {
-                                let to_return = user_intentions
-                                    .iter()
-                                    .map(|info| {
-                                        format!(
-                                            "{} (user state={}): {}",
-                                            info.created_at,
-                                            info.llm_user_state,
-                                            info.llm_user_intention
-                                        )
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join("\n\n");
-                                return Some(
-                                    json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() }),
-                                );
+        match name {
+            "semantic_search_user_intention" => {
+                if let Some(args) = arguments {
+                    if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
+                        match semantic_search_user_intention(app_handle, query, HOURS_AGO).await {
+                            Ok(user_intentions) => {
+                                if user_intentions.is_empty() {
+                                    return Some(json!({ "content": "No results found." }));
+                                } else {
+                                    let to_return = user_intentions
+                                        .iter()
+                                        .map(|info| {
+                                            format!(
+                                                "{} (user state={}): {}",
+                                                info.created_at,
+                                                info.llm_user_state,
+                                                info.llm_user_intention
+                                            )
+                                        })
+                                        .collect::<Vec<_>>()
+                                        .join("\n\n");
+                                    return Some(
+                                        json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() }),
+                                    );
+                                }
                             }
+                            Err(err) => return Some(json!({ "error": err })),
                         }
-                        Err(err) => return Some(json!({ "error": err })),
                     }
                 }
+                Some(json!({ "error": "Invalid arguments for semantic_search_user_intention" }))
             }
-            Some(json!({ "error": "Invalid arguments for semantic_search_user_intention" }))
-        } else if name == "semantic_search_window_info" {
-            if let Some(args) = arguments {
-                if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
-                    match semantic_search_window_info(app_handle, query, HOURS_AGO).await {
-                        Ok(window_infos) => {
-                            if window_infos.is_empty() {
-                                return Some(json!({ "content": "No results found." }));
-                            } else {
-                                let to_return = window_infos
-                                    .iter()
-                                    .map(|info| {
-                                        format!(
-                                            "{} (category={}, id={}): {}",
-                                            info.created_at,
-                                            info.llm_category.clone(),
-                                            info.window_id,
-                                            info.llm_description.clone()
-                                        )
-                                    })
-                                    .collect::<Vec<_>>()
-                                    .join("\n\n");
-                                return Some(
-                                    json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() }),
-                                );
+            "semantic_search_screenshots" => {
+                if let Some(args) = arguments {
+                    if let Some(query) = args.get("query").and_then(|v| v.as_str()) {
+                        match semantic_search_screenshots(app_handle, query, HOURS_AGO).await {
+                            Ok(process_window_infos) => {
+                                if process_window_infos.is_empty() {
+                                    return Some(json!({ "content": "No results found." }));
+                                } else {
+                                    let mut to_return = Vec::new();
+                                    let now = chrono::Utc::now();
+                                    for (process_name, window_infos) in process_window_infos {
+                                        let context = window_infos
+                                            .iter()
+                                            .map(|info| {
+                                                let minutes_ago =
+                                                    (now - info.created_at).num_minutes();
+                                                format!(
+                                                    "{} minutes ago (category={}, id={}): {}",
+                                                    minutes_ago,
+                                                    info.llm_category.clone(),
+                                                    info.window_id,
+                                                    info.llm_description.clone()
+                                                )
+                                            })
+                                            .collect::<Vec<_>>()
+                                            .join("\n");
+                                        to_return.push(format!(
+                                            "<process={}>\n{}\n</process>",
+                                            process_name, context
+                                        ));
+                                    }
+                                    return Some(
+                                        json!({ "content": serde_json::to_string_pretty(&to_return).unwrap() }),
+                                    );
+                                }
                             }
+                            Err(err) => return Some(json!({ "error": err })),
                         }
-                        Err(err) => return Some(json!({ "error": err })),
                     }
                 }
+                Some(json!({ "error": "Invalid arguments for semantic_search_window_info" }))
             }
-            Some(json!({ "error": "Invalid arguments for semantic_search_window_info" }))
-        } else if name == "ocr_screenshot" {
-            if let Some(args) = arguments {
-                if let Some(screenshot_id) = args.get("screenshot_id").and_then(|v| v.as_u64()) {
-                    match get_ocr(app_handle, screenshot_id as u32).await {
-                        Ok(ocr_response) => {
-                            if ocr_response.is_empty() {
-                                return Some(json!({ "content": "No results found." }));
-                            } else {
-                                return Some(json!({ "content": ocr_response }));
+            "ocr_screenshot" => {
+                if let Some(args) = arguments {
+                    if let Some(screenshot_id) = args.get("screenshot_id").and_then(|v| v.as_u64())
+                    {
+                        match get_ocr(app_handle, screenshot_id as u32).await {
+                            Ok(ocr_response) => {
+                                if ocr_response.is_empty() {
+                                    return Some(json!({ "content": "No results found." }));
+                                } else {
+                                    return Some(json!({ "content": ocr_response }));
+                                }
                             }
+                            Err(err) => return Some(json!({ "error": err })),
                         }
-                        Err(err) => return Some(json!({ "error": err })),
                     }
                 }
+                Some(json!({ "error": "Invalid arguments for screenshot_id" }))
             }
-            Some(json!({ "error": "Invalid arguments for screenshot_id" }))
-        } else {
-            None
+            _ => None,
+        }
+    }
+}
+
+#[tauri::command]
+pub async fn semantic_search_window_info(
+    app_handle: AppHandle,
+    query: &str,
+    hours_ago: u32,
+) -> Result<Vec<WindowInfoData>, String> {
+    match create_embedding_internal(&app_handle, query.to_string(), true).await {
+        Ok(query_embedding) => {
+            sql::queries::search_window_info(query_embedding, MAX_ROWS, hours_ago)
+                .map_err(|err| format!("Error searching user intentions: {}", err))
+        }
+        Err(err) => {
+            #[cfg(debug_assertions)]
+            println!(
+                "Error creating embedding for user intention search: {}",
+                err
+            );
+            Err(err.to_string())
         }
     }
 }

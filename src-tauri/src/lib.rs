@@ -1,4 +1,3 @@
-use chrono::{Duration, Utc};
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use llm::mcp;
@@ -6,7 +5,7 @@ use ocr::OcrManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{llm::local_tools::LocalToolRegistry, sql::model::ToolData};
+use crate::llm::local_tools::LocalToolRegistry;
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
@@ -16,31 +15,6 @@ mod llm;
 mod ocr;
 mod sql;
 mod window_manager;
-
-#[tauri::command]
-async fn add_app_info() -> Result<String, String> {
-    let window_info = window_manager::get_active_window_info()
-        .map_err(|e| format!("Failed to get active window info: {}", e))?;
-
-    match sql::queries::add_app(
-        window_info.pid,
-        &window_info.process_name,
-        &window_info.title,
-    ) {
-        Ok(id) => {
-            #[cfg(debug_assertions)]
-            println!("Debug: Added app info for pid {}", window_info.pid);
-            Ok(id.to_string())
-        }
-
-        Err(e) => {
-            #[cfg(debug_assertions)]
-            println!("Failed to add app info: {}", e);
-
-            return Err(format!("Failed to add app info: {}", e));
-        }
-    }
-}
 
 #[tauri::command]
 async fn create_avatar_window(app_handle: AppHandle) -> Result<(), String> {
@@ -134,6 +108,17 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn close_avatar_window(app_handle: AppHandle) -> Result<(), String> {
+    // Close avatar window if it exists
+    if let Some(avatar_window) = app_handle.get_webview_window("avatar") {
+        avatar_window
+            .close()
+            .map_err(|e| format!("Failed to close avatar window: {}", e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Result<(), String> {
     let scale_factor = window.scale_factor().map_err(|e| e.to_string())?;
 
@@ -164,55 +149,6 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 }
 
 #[tauri::command]
-async fn get_global_config() -> Result<sql::model::GlobalConfig, String> {
-    let config = sql::get_config()?;
-    Ok(config)
-}
-
-#[tauri::command]
-async fn get_window_info_by_pid(
-    pid: u32,
-    limit: u32,
-) -> Result<Vec<sql::model::WindowInfoData>, String> {
-    sql::queries::get_window_info_by_pid(pid, limit)
-        .map_err(|e| format!("Failed to get window info: {}", e))
-}
-
-#[tauri::command]
-async fn get_all_apps() -> Result<Vec<sql::model::AppData>, String> {
-    let end_time = Utc::now();
-    let start_time = end_time - Duration::days(30);
-    sql::queries::get_apps_in_time_window(None, start_time, end_time)
-        .map_err(|e| format!("Failed to get all apps: {}", e))
-}
-
-#[tauri::command]
-async fn get_apps_by_time_range(hours: i64) -> Result<Vec<sql::model::AppData>, String> {
-    let end_time = Utc::now();
-    let start_time = end_time - Duration::hours(hours);
-    sql::queries::get_apps_in_time_window(None, start_time, end_time)
-        .map_err(|e| format!("Failed to get apps by time range: {}", e))
-}
-
-#[tauri::command]
-async fn get_window_info_by_pid_and_time(
-    pid: u32,
-    limit: u32,
-    hours: Option<i64>,
-) -> Result<Vec<sql::model::WindowInfoData>, String> {
-    match hours {
-        Some(h) => {
-            let end_time = Utc::now();
-            let start_time = end_time - Duration::hours(h);
-            sql::queries::get_window_info_by_pid_in_time_range(pid, limit, start_time, end_time)
-                .map_err(|e| format!("Failed to get window info by time range: {}", e))
-        }
-        None => sql::queries::get_window_info_by_pid(pid, limit)
-            .map_err(|e| format!("Failed to get window info: {}", e)),
-    }
-}
-
-#[tauri::command]
 async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Result<(), String> {
     sql::set_config_value(key, value)?;
     if key == "screenshot_delay"
@@ -223,18 +159,13 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     }
 
     if key == "enable_background_tasks" && value == "true" {
-        sql::queries::delete_app_transitions().ok(); // clear all transitions
+        sql::queries::unfocus_current_app().ok(); // unfocus current app
     }
 
     app_handle
         .emit("set-config-value", ())
         .map_err(|e| format!("Failed to emit set-config-value event: {}", e))?;
     Ok(())
-}
-
-#[tauri::command]
-async fn get_local_tools() -> Result<Vec<ToolData>, String> {
-    sql::queries::get_local_tools().map_err(|e| format!("Failed to get local tools: {}", e))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -281,16 +212,19 @@ pub fn run() {
             create_main_window,
             close_app,
             resize_avatar_window,
-            add_app_info,
-            get_local_tools,
+            close_avatar_window,
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,
             llm::chat::validate_connection,
+            // Testing purposes
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
+            llm::user_intention::get_user_intentions_command,
             llm::suggestions::generate_fake_suggestion,
             llm::suggestions::screenshots_context,
+            // Semantic Search
+            llm::local_tools::semantic_search_window_info,
             // Embedding service
             embedding::init_embedding_service,
             embedding::embedding_service_info,
@@ -305,14 +239,12 @@ pub fn run() {
             // window_manager
             window_manager::get_active_window_info,
             // sql
-            get_global_config,
             set_config_value,
-            get_window_info_by_pid,
-            get_window_info_by_pid_and_time,
-            get_all_apps,
-            get_apps_by_time_range,
-            // getters
-            llm::user_intention::get_user_intentions_command,
+            sql::get_global_config,
+            sql::get_window_info_by_pid,
+            sql::get_window_info_by_pid_and_time,
+            sql::get_all_apps,
+            sql::get_apps_by_time_range,
             // background tasks
             background_tasks::init_background_task_manager,
             background_tasks::stop_all_background_tasks,

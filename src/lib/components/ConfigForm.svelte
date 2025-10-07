@@ -66,12 +66,6 @@
 </script>
 
 <Card.Root>
-    <Card.Header>
-        <Card.Title class="text-xl">Configuration</Card.Title>
-        <Card.Description
-            >Set up your AI provider and model details.</Card.Description
-        >
-    </Card.Header>
     <Card.Content class="space-y-4">
         <div class="grid w-full items-center gap-1.5">
             <div class="flex items-center space-x-2">

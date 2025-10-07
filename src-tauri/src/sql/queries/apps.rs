@@ -1,3 +1,5 @@
+use std::collections::HashMap;
+
 use crate::sql::{
     convert_date_str_to_utc,
     error::DataError,
@@ -10,9 +12,18 @@ use rusqlite::{params, Connection};
 use zerocopy::IntoBytes;
 
 /// Add a new app record to the database
-pub fn add_app(pid: u32, process_name: &str, title: &str) -> Result<u32, DataError> {
+pub fn add_app(
+    pid: u32,
+    process_name: &str,
+    title: &str,
+    no_insert: bool,
+) -> Result<u32, DataError> {
     if pid == 0 {
         return Err(DataError::InvalidPid(0));
+    }
+
+    if no_insert {
+        return Ok(1);
     }
 
     let conn = get_conn()?;
@@ -216,12 +227,9 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
     Ok(())
 }
 
-/// Delete all rows created before time seconds
-pub fn delete_app_transitions() -> Result<(), DataError> {
+/// Unfocus the current app
+pub fn unfocus_current_app() -> Result<(), DataError> {
     let conn = get_conn()?;
-
-    // delete all rows from app_transitions table
-    conn.execute("DELETE FROM app_transitions", ())?;
 
     conn.execute(
         "UPDATE apps
@@ -668,6 +676,118 @@ pub fn search_window_info(
     let mut window_info_data = Vec::new();
     for window_info in window_info_data_iter {
         window_info_data.push(window_info?);
+    }
+
+    Ok(window_info_data)
+}
+
+/// Semantic search over window info, grouped by process_name
+///
+/// After running the cosine similarity, it returns the top-3 with
+/// the smallest cosine distance for each process_name.
+pub fn search_window_info_by_process_name(
+    query_embedding: Vec<f32>,
+    limit: u32,
+    hours_ago: u32,
+) -> Result<HashMap<String, Vec<WindowInfoData>>, DataError> {
+    let conn = get_conn()?;
+
+    let now = chrono::Utc::now();
+    let hours_ago = now - chrono::Duration::hours(hours_ago as i64);
+
+    let mut stmt = conn.prepare(
+        "WITH results AS (
+            SELECT
+                wi.id,
+                wi.title,
+                a.process_name,
+                wi.app_pid,
+                wi.screenshot_data,
+                wi.llm_description,
+                wi.llm_keywords,
+                wi.llm_category,
+                a.focus_time,
+                wi.created_at,
+                wie.description_embedding,
+                wie.distance
+            FROM windows_info_embeddings wie
+            INNER JOIN windows_info wi ON wi.id = wie.window_id
+            JOIN apps a ON wi.app_pid = a.pid
+            WHERE wie.description_embedding MATCH ?1
+              AND k = ?2
+              AND wi.created_at > ?3
+        ),
+        ranked AS (
+            SELECT
+                *,
+                ROW_NUMBER() OVER (PARTITION BY process_name ORDER BY distance ASC) AS rn
+            FROM results
+        )
+        SELECT
+            id,
+            title,
+            process_name,
+            app_pid,
+            screenshot_data,
+            llm_description,
+            llm_keywords,
+            llm_category,
+            focus_time,
+            created_at,
+            description_embedding,
+            distance
+        FROM ranked
+        WHERE rn <= 3
+        ORDER BY distance ASC;
+",
+    )?;
+
+    let window_info_data_iter = stmt.query_map(
+        params![
+            query_embedding.as_bytes(),
+            limit,
+            hours_ago.format("%Y-%m-%d %H:%M:%S").to_string()
+        ],
+        |row| {
+            let created_at_str: String = row.get(9)?;
+            let created_at = convert_date_str_to_utc(&created_at_str)?;
+            let screenshot_data: Option<Vec<u8>> = row.get(4)?;
+            let screenshot_url: String = screenshot_data
+                .as_ref()
+                .and_then(|data| crate::helpers::decompress_string(data).ok())
+                .unwrap_or("".to_string());
+            let description_embedding_raw: Vec<_> = row.get(10)?;
+            let description_embedding = description_embedding_raw
+                .iter()
+                .map(|&e| e as f32)
+                .collect();
+            Ok(WindowInfoData {
+                window_id: row.get(0)?,
+                title: row.get(1)?,
+                process_name: row.get(2)?,
+                app_pid: row.get(3)?,
+                screenshot_url,
+                llm_description: row.get(5)?,
+                llm_keywords: row.get(6)?,
+                llm_category: row.get(7)?,
+                focus_time: row.get(8)?,
+                created_at,
+                description_embedding,
+            })
+        },
+    )?;
+
+    let mut window_info_data: HashMap<String, Vec<WindowInfoData>> = HashMap::new();
+    for window_info in window_info_data_iter {
+        let window_info = window_info?;
+        if window_info_data.contains_key(&window_info.process_name) {
+            window_info_data
+                .get_mut(&window_info.process_name)
+                .unwrap()
+                .push(window_info);
+        } else {
+            window_info_data.insert(window_info.process_name.clone(), vec![window_info]);
+        }
     }
 
     Ok(window_info_data)

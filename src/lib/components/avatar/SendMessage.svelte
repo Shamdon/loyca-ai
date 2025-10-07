@@ -42,33 +42,33 @@
                 }
             }}
         />
-        <Tooltip.Provider>
-            <Tooltip.Root>
-                <Tooltip.Trigger>
-                    <Button
-                        variant="ghost"
-                        size="none"
-                        disabled={isProcessing}
-                        onclick={() =>
-                            (withScreenshotsContext = !withScreenshotsContext)}
-                        class="absolute right-11 bottom-0 z-1 size-6"
-                    >
+
+        <Button
+            variant="ghost"
+            size="none"
+            disabled={isProcessing}
+            onclick={() => (withScreenshotsContext = !withScreenshotsContext)}
+            class="absolute right-11 bottom-0 z-1 size-6"
+        >
+            <Tooltip.Provider>
+                <Tooltip.Root>
+                    <Tooltip.Trigger>
                         <Focus
                             class={`h-4 w-4 ${withScreenshotsContext ? "text-red-600/80 animate-pulse" : "text-gray-600"}`}
                         />
-                    </Button>
-                </Tooltip.Trigger>
-                <Tooltip.Content align="start">
-                    <p class="text-xs w-48">
-                        {#if withScreenshotsContext}
-                            Include user's activity in the message
-                        {:else}
-                            No activity context is included
-                        {/if}
-                    </p>
-                </Tooltip.Content>
-            </Tooltip.Root>
-        </Tooltip.Provider>
+                    </Tooltip.Trigger>
+                    <Tooltip.Content>
+                        <p class="text-xs">
+                            {#if withScreenshotsContext}
+                                Include user's activity in the message
+                            {:else}
+                                No activity context is included
+                            {/if}
+                        </p>
+                    </Tooltip.Content>
+                </Tooltip.Root>
+            </Tooltip.Provider>
+        </Button>
 
         {#if isProcessing}
             <Button

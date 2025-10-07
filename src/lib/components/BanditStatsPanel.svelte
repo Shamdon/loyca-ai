@@ -141,10 +141,11 @@
     <div class="flex items-center justify-between">
         <div>
             <h2 class="text-3xl font-bold tracking-tight mb-2">
-                Bandit Statistics
+                Assistant Statistics
             </h2>
             <p class="text-muted-foreground">
-                Performance metrics and history of the contextual bandit
+                Performance metrics and history of the assistant (contextual
+                bandit)
             </p>
             <AutoRefresh {refreshInterval} bind:autoRefresh />
         </div>
@@ -388,8 +389,8 @@
             <Brain class="w-12 h-12 mx-auto mb-4 text-muted-foreground" />
             <h4 class="text-lg font-semibold mb-2">No Statistics Available</h4>
             <p class="text-muted-foreground">
-                The contextual bandit hasn't made any decisions yet. Statistics
-                will appear here once the bandit starts making decisions.
+                The assistant hasn't made any decisions yet. Statistics will
+                appear here once the bandit starts making decisions.
             </p>
         </Card.Root>
     {/if}

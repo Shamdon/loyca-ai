@@ -1,5 +1,4 @@
 <script lang="ts">
-    import type { Screenshot, UserIntentionHistory } from "$lib/types";
     import { getAllWindows, Window } from "@tauri-apps/api/window";
     import { invoke } from "@tauri-apps/api/core";
     import Button from "$lib/components/ui/button/button.svelte";
@@ -7,7 +6,7 @@
     import ActionPanel from "$lib/components/ActionPanel.svelte";
     import AlertModal from "$lib/components/AlertModal.svelte";
     import { onMount } from "svelte";
-    import { RotateCcw } from "lucide-svelte";
+    import { Bird, RotateCcw } from "lucide-svelte";
     import Label from "./ui/label/label.svelte";
     import Input from "./ui/input/input.svelte";
 
@@ -20,6 +19,7 @@
     let userIntentionInput = $state("");
     let appDescriptionInput = $state("");
     let isGeneratingFakeSuggestion = $state(false);
+    let isAvatarRestarting = $state(false);
 
     $effect(() => {
         if (avatarWindow) {
@@ -61,6 +61,19 @@
         } finally {
             isGeneratingFakeSuggestion = false;
         }
+    }
+
+    async function handleRestartAvatar() {
+        isAvatarRestarting = true;
+        invoke("close_avatar_window").then(() =>
+            setTimeout(
+                () =>
+                    invoke("create_avatar_window").then(
+                        () => (isAvatarRestarting = false),
+                    ),
+                1000,
+            ),
+        );
     }
 
     onMount(async () => {
@@ -194,5 +207,27 @@
             buttonLabel="Restart"
             onOpenChange={(open) => (showRestartDialog = open)}
         />
+
+        <!-- Restart avatar window -->
+        <div
+            class="z-30 flex items-center justify-between p-4 rounded-lg border bg-white"
+        >
+            <div class="space-y-1">
+                <h4 class="text-sm font-medium">Restart Avatar</h4>
+                <p class="text-sm text-muted-foreground">
+                    Reload the avatar display
+                </p>
+            </div>
+            <Button
+                variant="default"
+                disabled={isAvatarRestarting}
+                onclick={() => handleRestartAvatar()}
+            >
+                <Bird
+                    class={`w-4 h-4 mr-2 ${isAvatarRestarting ? "animate-spin" : ""}`}
+                />
+                Restart Avatar
+            </Button>
+        </div>
     </div>
 </div>

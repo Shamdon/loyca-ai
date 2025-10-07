@@ -88,28 +88,6 @@ pub fn delete_tool_server(server_name: String) -> Result<(), DataError> {
     Ok(())
 }
 
-pub fn get_local_tools() -> Result<Vec<ToolData>, DataError> {
-    let conn = get_conn()?;
-
-    let mut stmt = conn.prepare("SELECT * FROM tools WHERE server = '_local'")?;
-
-    let rows = stmt.query_map([], |row| {
-        Ok(ToolData {
-            server: row.get(0)?,
-            name: row.get(1)?,
-            description: row.get(2)?,
-            enabled: row.get(3)?,
-        })
-    })?;
-
-    let mut tools = Vec::new();
-    for row in rows {
-        tools.push(row?);
-    }
-
-    Ok(tools)
-}
-
 pub fn get_all_tools_by_server(server: String) -> Result<Vec<ToolData>, DataError> {
     let conn = get_conn()?;
 

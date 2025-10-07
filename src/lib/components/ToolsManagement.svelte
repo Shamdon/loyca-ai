@@ -134,9 +134,7 @@
 <div class="space-y-6">
     <div class="flex items-center justify-between">
         <div>
-            <h2 class="text-3xl font-bold tracking-tight mb-2">
-                MCP Server Management
-            </h2>
+            <h2 class="text-3xl font-bold tracking-tight mb-2">MCP Servers</h2>
             <p class="text-muted-foreground">
                 Manage Model Context Protocol servers and their tools
             </p>
@@ -257,8 +255,6 @@
         </Card.Root>
     {/if}
 
-    <LocalToolsCard serverName="_local" bind:error {loading} {loadServers} />
-
     {#if loading && servers.length === 0}
         <div class="text-center py-8">
             <p class="text-muted-foreground">Loading servers...</p>
@@ -284,5 +280,14 @@
         <Button variant="outline" onclick={loadServers} disabled={loading}>
             {loading ? "Refreshing..." : "Refresh"}
         </Button>
+    </div>
+
+    <div class="border-b border-gray-200 my-4"></div>
+    <div class="flex flex-col gap-y-2">
+        <div>
+            <h2 class="text-3xl font-bold tracking-tight mb-2">Local Tools</h2>
+            <p class="text-muted-foreground">Manage Loyca.ai internal tools</p>
+        </div>
+        <LocalToolsCard bind:error {loading} {loadServers} />
     </div>
 </div>

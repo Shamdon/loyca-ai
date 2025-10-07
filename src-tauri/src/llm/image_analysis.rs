@@ -1,5 +1,6 @@
 use crate::constants::{
-    EMBEDDING_SIZE, IMAGE_SIMILARITY_THRESHOLD, TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
+    AFK_IMAGE_SIMILARITY_THRESHOLD, EMBEDDING_SIZE, IMAGE_SIMILARITY_THRESHOLD,
+    TIME_DIFFERENCE_THRESHOLD, WINDOW_LABELS,
 };
 use crate::embedding::create_embedding_internal;
 use crate::llm::client::LLMClient;
@@ -25,6 +26,7 @@ struct AnalysisResult {
 pub async fn take_screenshot(
     app_handle: AppHandle,
     screen_type: String,
+    from_test: bool,
 ) -> Result<WindowInfoData, String> {
     #[cfg(target_os = "linux")]
     let _guard = window_manager::linux::ScreenshotGuard::new()
@@ -63,10 +65,13 @@ pub async fn take_screenshot(
     let data_url = helpers::image_to_url(raw_image)?;
 
     if let Some(window_info) = window_info_opt {
+        let is_loyca_avatar = window_info.title.clone().to_lowercase().contains("avatar")
+            && window_info.process_name.clone().contains("loyca-ai");
         match sql::queries::add_app(
             window_info.pid,
             &window_info.process_name,
             &window_info.title,
+            from_test || is_loyca_avatar,
         ) {
             Ok(_) => {
                 let window_info_data = WindowInfoData {
@@ -82,6 +87,11 @@ pub async fn take_screenshot(
                     created_at: chrono::Utc::now(),
                     description_embedding: vec![0.0; EMBEDDING_SIZE],
                 };
+
+                if is_loyca_avatar {
+                    // Return immediately if it's Loyca.AI avatar
+                    return Ok(window_info_data);
+                }
 
                 match analyze_image(&app_handle, &window_info_data).await {
                     Ok(analysis_result) => {
@@ -103,7 +113,10 @@ pub async fn take_screenshot(
                         updated_window_info.llm_keywords = analysis_result.keywords;
                         updated_window_info.llm_category = analysis_result.category;
                         updated_window_info.description_embedding = description_embedding;
-                        sql::queries::update_llm_window_info(updated_window_info.clone()).unwrap();
+                        if !from_test {
+                            sql::queries::update_llm_window_info(updated_window_info.clone())
+                                .unwrap();
+                        }
 
                         return Ok(updated_window_info);
                     }
@@ -187,6 +200,8 @@ async fn analyze_image(
         *is_analyzing = true;
     }
 
+    let is_loyca_app = window_info.process_name.contains("loyca-ai");
+
     // Ensure we reset the flag when function exits, regardless of success or failure
     let _guard = AnalysisGuard;
     let global_config = sql::get_config()?;
@@ -212,6 +227,13 @@ async fn analyze_image(
                 &latest_window_info.screenshot_url,
             )
             .unwrap_or(0.0);
+
+            if similarity > AFK_IMAGE_SIMILARITY_THRESHOLD {
+                return Err(format!(
+                    "Avoiding reprocessing (similarity: {:.2} > {:.2})",
+                    similarity, AFK_IMAGE_SIMILARITY_THRESHOLD
+                ));
+            }
 
             if similarity > IMAGE_SIMILARITY_THRESHOLD {
                 let time_difference =
@@ -250,6 +272,11 @@ async fn analyze_image(
         ));
     }
 
+    if is_loyca_app {
+        formated_prompt
+            .push_str("\n\n Note that you are Loyca.ai and the user is configuring you.");
+    }
+
     messages.push(Message::user(
         formated_prompt,
         Some(window_info.screenshot_url.clone()),
@@ -268,7 +295,7 @@ async fn analyze_image(
         helpers::extract_xml_tag_content(&llm_response, "category"),
     ) {
         // Normalize the category to ensure it matches one of the valid labels
-        let category = if window_info.process_name.contains("loyca-ai") {
+        let category = if is_loyca_app {
             "loyca.ai".to_string()
         } else {
             helpers::normalize_category(&category_raw, WINDOW_LABELS)

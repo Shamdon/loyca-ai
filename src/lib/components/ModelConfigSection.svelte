@@ -35,8 +35,8 @@
     const typeDescription = useSameModel
         ? "Configure the model for screenshot, user intention analysis, chat, and suggestions"
         : type === "vision"
-          ? "Configure the vision model for screenshot and user intention analysis"
-          : "Configure the chat model for suggestions and chat";
+          ? "Configure the vision model for screenshot  analysis"
+          : "Configure the chat model for user intention analysis, suggestions, and chat";
 
     let connectionError: string | null = $state("");
 
@@ -173,7 +173,7 @@
                 class="pl-16"
             />
         </div>
-        <div class="flex flex-row gap-x-2 px-20 text-xs underline">
+        <div class="flex flex-row gap-x-2 px-none lg:px-20 text-xs underline">
             {#each Object.entries(providers) as [key, value]}
                 <div class="grid w-full items-center gap-1">
                     <button

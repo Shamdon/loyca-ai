@@ -41,6 +41,7 @@ pub const USER_STATES: &[&str] = &[
 // For image analysis
 pub const SCREENSHOT_DELAY_SECONDS: u32 = 10;
 pub const IMAGE_SIMILARITY_THRESHOLD: f64 = 0.8;
+pub const AFK_IMAGE_SIMILARITY_THRESHOLD: f64 = 0.95;
 pub const TIME_DIFFERENCE_THRESHOLD: f32 = 120.0;
 
 // For user intention
@@ -53,7 +54,7 @@ pub const EMBEDDING_MODEL_ID: &str = "sentence-transformers/all-MiniLM-L6-v2";
 pub const EMBEDDING_MODEL_REVISION: &str = "refs/pr/21";
 pub const EMBEDDING_SIZE: usize = 384;
 pub const MAX_ROWS: u32 = 10; // max rows in semantic search
-pub const HOURS_AGO: u32 = 1; // semantic search
+pub const HOURS_AGO: u32 = 6; // semantic search
 
 // Context Bandit Model name
 pub const BANDIT_MODEL_PATH: &str = "context_bandit_model";

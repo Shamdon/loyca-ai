@@ -34,6 +34,7 @@ async fn start_automatic_intention_analysis(
             match user_intention::analyze_current_user_intention(
                 &app_handle_clone,
                 Some(window_time_minutes), // last window_time_minutes minutes
+                false,                     // is not testing
             )
             .await
             {
@@ -108,8 +109,12 @@ async fn start_automatic_screenshots(
         loop {
             interval.tick().await;
 
-            match image_analysis::take_screenshot(app_handle_clone.clone(), "window".to_string())
-                .await
+            match image_analysis::take_screenshot(
+                app_handle_clone.clone(),
+                "window".to_string(),
+                false, // is not testing
+            )
+            .await
             {
                 Ok(_window_info) => {
                     #[cfg(debug_assertions)]
