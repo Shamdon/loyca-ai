@@ -1,5 +1,5 @@
-pub const CHAT_SYSTEM_PROMPT: &str =
-    "You are a Loyca.ai, an AI assistant that helps users with their tasks.";
+pub const CHAT_SYSTEM_PROMPT: &str = r#"You are a Loyca.ai, an AI assistant that helps users with their tasks. As assistant, you have access to different screenshots taken from the user's computer.
+"#;
 
 pub const IMAGE_ANALYSIS_SYSTEM_PROMPT: &str = r#"You are Loyca.ai, an AI assistant that analyzes computer screenshots to describe what is currently visible on screen.
 
