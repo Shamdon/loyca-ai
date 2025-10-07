@@ -88,11 +88,13 @@ mod windows {
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
-    use core_foundation::array::CFArrayRef;
+
     use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
     use core_foundation::dictionary::{CFDictionaryGetValue, CFDictionaryRef};
     use core_foundation::number::{CFNumberGetValue, CFNumberRef, CFNumberType};
-    use core_foundation::string::{kCFStringEncodingUTF8, CFStringGetCString, CFStringRef};
+    use core_foundation::string::{
+        kCFStringEncodingUTF8, CFString, CFStringGetCString, CFStringRef,
+    };
     use core_graphics::display::{CGDirectDisplayID, CGDisplayCreateImage, CGMainDisplayID};
     use core_graphics::geometry::{CGPoint, CGRect, CGSize};
     use core_graphics::image::{CGImageAlphaInfo, CGImageRef};
@@ -101,6 +103,8 @@ mod macos {
         kCGWindowListOptionOnScreenOnly, CGWindowID, CGWindowListCopyWindowProcessInfo,
         CGWindowListCreateImage,
     };
+    use once_cell::sync::Lazy;
+
     use std::ffi::CStr;
     use std::mem;
     use std::ptr;
@@ -113,6 +117,13 @@ mod macos {
         static kCGWindowBounds: CFStringRef;
         static kCGWindowLayer: CFStringRef;
     }
+
+    static BOUNDS_KEY_X: Lazy<CFString> = Lazy::new(|| CFString::from_static_string("X"));
+    static BOUNDS_KEY_Y: Lazy<CFString> = Lazy::new(|| CFString::from_static_string("Y"));
+    static BOUNDS_KEY_WIDTH: Lazy<CFString> =
+        Lazy::new(|| CFString::from_static_string("Width"));
+    static BOUNDS_KEY_HEIGHT: Lazy<CFString> =
+        Lazy::new(|| CFString::from_static_string("Height"));
 
     pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
         unsafe {
@@ -162,11 +173,25 @@ mod macos {
                         let bounds_ref =
                             CFDictionaryGetValue(window_dict, kCGWindowBounds as *const _);
                         let (x, y, width, height) = if !bounds_ref.is_null() {
-                            // Parse CGRect from dictionary
-                            // This is simplified - in practice, you'd need to properly parse the CGRect
-                            (0, 0, 800, 600) // Fallback values
+                            let bounds_dict = bounds_ref as CFDictionaryRef;
+
+                            let x =
+                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_X).unwrap_or(0.0);
+                            let y =
+                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_Y).unwrap_or(0.0);
+                            let width =
+                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_WIDTH).unwrap_or(0.0);
+                            let height =
+                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_HEIGHT).unwrap_or(0.0);
+
+                            (
+                                x.round() as i32,
+                                y.round() as i32,
+                                width.max(0.0).round() as u32,
+                                height.max(0.0).round() as u32,
+                            )
                         } else {
-                            (0, 0, 800, 600)
+                            (0, 0, 0, 0)
                         };
 
                         CFRelease(window_list as CFTypeRef);
@@ -208,12 +233,23 @@ mod macos {
         }
     }
 
-    pub fn capture_active_window() -> Result<image::RgbaImage, String> {
-        // This is a simplified implementation
-        // For a full implementation, you'd need to:
-        // 1. Get the active window ID
-        // 2. Use CGWindowListCreateImage to capture just that window
-        Err("macOS window capture not fully implemented yet".to_string())
+    unsafe fn get_cf_number_value(dict: CFDictionaryRef, key: &CFString) -> Option<f64> {
+        let value_ref =
+            CFDictionaryGetValue(dict, key.as_concrete_TypeRef() as *const _);
+        if value_ref.is_null() {
+            return None;
+        }
+
+        let mut value: f64 = 0.0;
+        if CFNumberGetValue(
+            value_ref as CFNumberRef,
+            CFNumberType::kCFNumberDoubleType,
+            &mut value as *mut f64 as *mut _,
+        ) {
+            Some(value)
+        } else {
+            None
+        }
     }
 }
 
