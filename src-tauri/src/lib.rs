@@ -1,4 +1,3 @@
-use chrono::{Duration, Utc};
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
 use llm::mcp;
@@ -6,7 +5,7 @@ use ocr::OcrManager;
 use screenshots::Screen;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::{llm::local_tools::LocalToolRegistry, sql::model::ToolData};
+use crate::llm::local_tools::LocalToolRegistry;
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
@@ -139,55 +138,6 @@ fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Resul
 }
 
 #[tauri::command]
-async fn get_global_config() -> Result<sql::model::GlobalConfig, String> {
-    let config = sql::get_config()?;
-    Ok(config)
-}
-
-#[tauri::command]
-async fn get_window_info_by_pid(
-    pid: u32,
-    limit: u32,
-) -> Result<Vec<sql::model::WindowInfoData>, String> {
-    sql::queries::get_window_info_by_pid(pid, limit)
-        .map_err(|e| format!("Failed to get window info: {}", e))
-}
-
-#[tauri::command]
-async fn get_all_apps() -> Result<Vec<sql::model::AppData>, String> {
-    let end_time = Utc::now();
-    let start_time = end_time - Duration::days(30);
-    sql::queries::get_apps_in_time_window(None, start_time, end_time)
-        .map_err(|e| format!("Failed to get all apps: {}", e))
-}
-
-#[tauri::command]
-async fn get_apps_by_time_range(hours: i64) -> Result<Vec<sql::model::AppData>, String> {
-    let end_time = Utc::now();
-    let start_time = end_time - Duration::hours(hours);
-    sql::queries::get_apps_in_time_window(None, start_time, end_time)
-        .map_err(|e| format!("Failed to get apps by time range: {}", e))
-}
-
-#[tauri::command]
-async fn get_window_info_by_pid_and_time(
-    pid: u32,
-    limit: u32,
-    hours: Option<i64>,
-) -> Result<Vec<sql::model::WindowInfoData>, String> {
-    match hours {
-        Some(h) => {
-            let end_time = Utc::now();
-            let start_time = end_time - Duration::hours(h);
-            sql::queries::get_window_info_by_pid_in_time_range(pid, limit, start_time, end_time)
-                .map_err(|e| format!("Failed to get window info by time range: {}", e))
-        }
-        None => sql::queries::get_window_info_by_pid(pid, limit)
-            .map_err(|e| format!("Failed to get window info: {}", e)),
-    }
-}
-
-#[tauri::command]
 async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Result<(), String> {
     sql::set_config_value(key, value)?;
     if key == "screenshot_delay"
@@ -255,10 +205,14 @@ pub fn run() {
             llm::chat::call_model,
             llm::chat::stop_model,
             llm::chat::validate_connection,
+            // Testing purposes
             llm::image_analysis::take_screenshot,
             llm::user_intention::analyze_user_intention_command,
+            llm::user_intention::get_user_intentions_command,
             llm::suggestions::generate_fake_suggestion,
             llm::suggestions::screenshots_context,
+            // Semantic Search
+            llm::local_tools::semantic_search_window_info,
             // Embedding service
             embedding::init_embedding_service,
             embedding::embedding_service_info,
@@ -273,14 +227,12 @@ pub fn run() {
             // window_manager
             window_manager::get_active_window_info,
             // sql
-            get_global_config,
             set_config_value,
-            get_window_info_by_pid,
-            get_window_info_by_pid_and_time,
-            get_all_apps,
-            get_apps_by_time_range,
-            // getters
-            llm::user_intention::get_user_intentions_command,
+            sql::get_global_config,
+            sql::get_window_info_by_pid,
+            sql::get_window_info_by_pid_and_time,
+            sql::get_all_apps,
+            sql::get_apps_by_time_range,
             // background tasks
             background_tasks::init_background_task_manager,
             background_tasks::stop_all_background_tasks,
