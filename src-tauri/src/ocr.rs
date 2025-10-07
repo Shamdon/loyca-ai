@@ -10,7 +10,6 @@ use rten_tensor::prelude::*;
 use tauri::{AppHandle, Manager};
 
 use crate::helpers;
-#[cfg(target_os = "linux")]
 use crate::window_manager;
 
 #[derive(Debug, Clone)]
