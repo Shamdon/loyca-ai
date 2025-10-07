@@ -103,7 +103,6 @@ mod macos {
     use std::ffi::CStr;
 
     extern "C" {
-        static kCGWindowNumber: CFStringRef;
         static kCGWindowOwnerPID: CFStringRef;
         static kCGWindowOwnerName: CFStringRef;
         static kCGWindowName: CFStringRef;
