@@ -124,11 +124,19 @@ impl LLMClient {
             tools: self.tools.clone(),
         };
 
-        let response = self
+        let mut request_builder = self
             .client
             .post(&full_url)
             .header("Content-Type", "application/json")
-            .header("Authorization", format!("Bearer {}", self.api_key))
+            .header("Authorization", format!("Bearer {}", self.api_key));
+
+        if self.base_url.contains("openrouter.ai") {
+            request_builder = request_builder
+                .header("HTTP-Referer", "https://github.com/Vokturz/loyca-ai")
+                .header("X-Title", "Loyca.ai");
+        }
+
+        let response = request_builder
             .json(&request_body)
             .send()
             .await
