@@ -68,6 +68,7 @@ winapi = { version = "0.3", features = [
 ] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
 core-graphics = "0.23"
 core-foundation = "0.9"
 
