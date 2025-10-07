@@ -227,12 +227,9 @@ pub fn delete_windows_info_older_than(seconds: i64) -> Result<(), DataError> {
     Ok(())
 }
 
-/// Delete all rows created before time seconds
-pub fn delete_app_transitions() -> Result<(), DataError> {
+/// Unfocus the current app
+pub fn unfocus_current_app() -> Result<(), DataError> {
     let conn = get_conn()?;
-
-    // delete all rows from app_transitions table
-    conn.execute("DELETE FROM app_transitions", ())?;
 
     conn.execute(
         "UPDATE apps

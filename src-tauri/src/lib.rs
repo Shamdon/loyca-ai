@@ -148,7 +148,7 @@ async fn set_config_value(app_handle: AppHandle, key: &str, value: &str) -> Resu
     }
 
     if key == "enable_background_tasks" && value == "true" {
-        sql::queries::delete_app_transitions().ok(); // clear all transitions
+        sql::queries::unfocus_current_app().ok(); // unfocus current app
     }
 
     app_handle
