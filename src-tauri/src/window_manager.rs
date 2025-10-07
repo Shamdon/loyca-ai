@@ -91,23 +91,16 @@ mod macos {
 
     use core_foundation::base::{CFRelease, CFTypeRef, TCFType};
     use core_foundation::dictionary::{CFDictionaryGetValue, CFDictionaryRef};
-    use core_foundation::number::{CFNumberGetValue, CFNumberRef, CFNumberType};
+    use core_foundation::number::{CFNumberGetValue, CFNumberRef};
     use core_foundation::string::{
         kCFStringEncodingUTF8, CFString, CFStringGetCString, CFStringRef,
     };
-    use core_graphics::display::{CGDirectDisplayID, CGDisplayCreateImage, CGMainDisplayID};
-    use core_graphics::geometry::{CGPoint, CGRect, CGSize};
-    use core_graphics::image::{CGImageAlphaInfo, CGImageRef};
     use core_graphics::window::{
-        kCGWindowImageDefault, kCGWindowListExcludeDesktopElements,
-        kCGWindowListOptionOnScreenOnly, CGWindowID, CGWindowListCopyWindowProcessInfo,
-        CGWindowListCreateImage,
+        kCGWindowListExcludeDesktopElements, kCGWindowListOptionOnScreenOnly,
+        CGWindowListCopyWindowInfo,
     };
 
-
     use std::ffi::CStr;
-    use std::mem;
-    use std::ptr;
 
     extern "C" {
         static kCGWindowNumber: CFStringRef;
@@ -125,7 +118,7 @@ mod macos {
 
     pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
         unsafe {
-            let window_list = CGWindowListCopyWindowProcessInfo(
+            let window_list = CGWindowListCopyWindowInfo(
                 kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements,
                 0,
             );
@@ -173,10 +166,8 @@ mod macos {
                         let (x, y, width, height) = if !bounds_ref.is_null() {
                             let bounds_dict = bounds_ref as CFDictionaryRef;
 
-                            let x =
-                                get_cf_number_value(bounds_dict, BOUNDS_KEY_X).unwrap_or(0.0);
-                            let y =
-                                get_cf_number_value(bounds_dict, BOUNDS_KEY_Y).unwrap_or(0.0);
+                            let x = get_cf_number_value(bounds_dict, BOUNDS_KEY_X).unwrap_or(0.0);
+                            let y = get_cf_number_value(bounds_dict, BOUNDS_KEY_Y).unwrap_or(0.0);
                             let width =
                                 get_cf_number_value(bounds_dict, BOUNDS_KEY_WIDTH).unwrap_or(0.0);
                             let height =
@@ -223,7 +214,8 @@ mod macos {
             buffer.as_mut_ptr(),
             buffer.len() as _,
             kCFStringEncodingUTF8,
-        ) != 0 {
+        ) != 0
+        {
             let c_str = CStr::from_ptr(buffer.as_ptr());
             c_str.to_string_lossy().to_string().into()
         } else {
@@ -233,8 +225,7 @@ mod macos {
 
     unsafe fn get_cf_number_value(dict: CFDictionaryRef, key: &str) -> Option<f64> {
         let cf_key = CFString::new(key);
-        let value_ref =
-            CFDictionaryGetValue(dict, cf_key.as_concrete_TypeRef() as *const _);
+        let value_ref = CFDictionaryGetValue(dict, cf_key.as_concrete_TypeRef() as *const _);
         if value_ref.is_null() {
             return None;
         }
