@@ -15,8 +15,7 @@
     import { globalConfig } from "$lib/stores/globalConfig.svelte";
     import DefaultAvatar from "$lib/components/avatar/DefaultAvatar.svelte";
     import { fade } from "svelte/transition";
-    import { getScreenshotsContext } from "$lib/utils/screenshotsContext";
-    import Card from "$lib/components/ui/card/card.svelte";
+    import { getScreenshotsContext } from "$lib/utils/commands";
 
     // --- State ---
     let chatCloud = $state<HTMLDivElement | null>(null);
@@ -382,7 +381,7 @@
         </div>
     {/if}
 
-    {#if (isMessageVisible && isFocused) || true}
+    {#if isMessageVisible && isFocused}
         <SendMessage
             bind:customPrompt
             bind:withScreenshotsContext

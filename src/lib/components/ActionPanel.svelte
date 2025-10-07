@@ -11,10 +11,12 @@
     } from "lucide-svelte";
     import ResultDisplay from "./ResultDisplay.svelte";
     import type { Screenshot, UserIntentionHistory } from "$lib/types";
-    import { analyzeUserIntention } from "$lib/utils/analyzeUserIntention";
-    import { takeScreenshot } from "$lib/utils/takeScreenshot";
-    import { getScreenshotsContext } from "$lib/utils/screenshotsContext";
-    import { getScreenshotOCR } from "$lib/utils/getScreenshotOCR";
+    import {
+        analyzeUserIntention,
+        takeScreenshot,
+        getScreenshotsContext,
+        getScreenshotOCR,
+    } from "$lib/utils/commands";
 
     let { error = $bindable() } = $props<{
         error?: string;

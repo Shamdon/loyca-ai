@@ -108,6 +108,17 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn close_avatar_window(app_handle: AppHandle) -> Result<(), String> {
+    // Close avatar window if it exists
+    if let Some(avatar_window) = app_handle.get_webview_window("avatar") {
+        avatar_window
+            .close()
+            .map_err(|e| format!("Failed to close avatar window: {}", e))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn resize_avatar_window(width: f64, height: f64, window: tauri::Window) -> Result<(), String> {
     let scale_factor = window.scale_factor().map_err(|e| e.to_string())?;
 
@@ -201,6 +212,7 @@ pub fn run() {
             create_main_window,
             close_app,
             resize_avatar_window,
+            close_avatar_window,
             // LLM chat
             llm::chat::call_model,
             llm::chat::stop_model,
