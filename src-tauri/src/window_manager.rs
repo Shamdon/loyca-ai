@@ -103,7 +103,7 @@ mod macos {
         kCGWindowListOptionOnScreenOnly, CGWindowID, CGWindowListCopyWindowProcessInfo,
         CGWindowListCreateImage,
     };
-    use once_cell::sync::Lazy;
+
 
     use std::ffi::CStr;
     use std::mem;
@@ -118,12 +118,10 @@ mod macos {
         static kCGWindowLayer: CFStringRef;
     }
 
-    static BOUNDS_KEY_X: Lazy<CFString> = Lazy::new(|| CFString::from_static_string("X"));
-    static BOUNDS_KEY_Y: Lazy<CFString> = Lazy::new(|| CFString::from_static_string("Y"));
-    static BOUNDS_KEY_WIDTH: Lazy<CFString> =
-        Lazy::new(|| CFString::from_static_string("Width"));
-    static BOUNDS_KEY_HEIGHT: Lazy<CFString> =
-        Lazy::new(|| CFString::from_static_string("Height"));
+    const BOUNDS_KEY_X: &str = "X";
+    const BOUNDS_KEY_Y: &str = "Y";
+    const BOUNDS_KEY_WIDTH: &str = "Width";
+    const BOUNDS_KEY_HEIGHT: &str = "Height";
 
     pub fn get_active_window_info() -> Result<WindowProcessInfo, String> {
         unsafe {
@@ -148,7 +146,7 @@ mod macos {
                     let mut layer: i32 = 0;
                     if CFNumberGetValue(
                         layer_ref as CFNumberRef,
-                        CFNumberType::kCFNumberIntType,
+                        core_foundation::number::kCFNumberSInt32Type,
                         &mut layer as *mut i32 as *mut _,
                     ) && layer == 0
                     {
@@ -164,7 +162,7 @@ mod macos {
                         if !pid_ref.is_null() {
                             CFNumberGetValue(
                                 pid_ref as CFNumberRef,
-                                CFNumberType::kCFNumberIntType,
+                                core_foundation::number::kCFNumberSInt32Type,
                                 &mut pid as *mut u32 as *mut _,
                             );
                         }
@@ -176,13 +174,13 @@ mod macos {
                             let bounds_dict = bounds_ref as CFDictionaryRef;
 
                             let x =
-                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_X).unwrap_or(0.0);
+                                get_cf_number_value(bounds_dict, BOUNDS_KEY_X).unwrap_or(0.0);
                             let y =
-                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_Y).unwrap_or(0.0);
+                                get_cf_number_value(bounds_dict, BOUNDS_KEY_Y).unwrap_or(0.0);
                             let width =
-                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_WIDTH).unwrap_or(0.0);
+                                get_cf_number_value(bounds_dict, BOUNDS_KEY_WIDTH).unwrap_or(0.0);
                             let height =
-                                get_cf_number_value(bounds_dict, &BOUNDS_KEY_HEIGHT).unwrap_or(0.0);
+                                get_cf_number_value(bounds_dict, BOUNDS_KEY_HEIGHT).unwrap_or(0.0);
 
                             (
                                 x.round() as i32,
@@ -225,7 +223,7 @@ mod macos {
             buffer.as_mut_ptr(),
             buffer.len() as _,
             kCFStringEncodingUTF8,
-        ) {
+        ) != 0 {
             let c_str = CStr::from_ptr(buffer.as_ptr());
             c_str.to_string_lossy().to_string().into()
         } else {
@@ -233,9 +231,10 @@ mod macos {
         }
     }
 
-    unsafe fn get_cf_number_value(dict: CFDictionaryRef, key: &CFString) -> Option<f64> {
+    unsafe fn get_cf_number_value(dict: CFDictionaryRef, key: &str) -> Option<f64> {
+        let cf_key = CFString::new(key);
         let value_ref =
-            CFDictionaryGetValue(dict, key.as_concrete_TypeRef() as *const _);
+            CFDictionaryGetValue(dict, cf_key.as_concrete_TypeRef() as *const _);
         if value_ref.is_null() {
             return None;
         }
@@ -243,7 +242,7 @@ mod macos {
         let mut value: f64 = 0.0;
         if CFNumberGetValue(
             value_ref as CFNumberRef,
-            CFNumberType::kCFNumberDoubleType,
+            core_foundation::number::kCFNumberFloat64Type,
             &mut value as *mut f64 as *mut _,
         ) {
             Some(value)
