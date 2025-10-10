@@ -268,7 +268,7 @@
         </div>
     {:else}
         <div class="grid gap-6">
-            {#each servers as serverName}
+            {#each servers as serverName (serverName)}
                 <McpServerCard
                     {serverName}
                     bind:error
