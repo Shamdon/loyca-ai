@@ -96,28 +96,21 @@
         <div class="w-full flex flex-row items-center justify-between">
             <div class="space-y-1">
                 <div class="flex items-center gap-3">
-                    <h4 class="text-lg font-medium">As MCP Server</h4>
-                    {#if mcpServerStatus && !mcpServerLoading}
-                        <div class="flex items-center gap-2">
-                            <div
-                                class={`w-2 h-2 rounded-full ${
-                                    mcpServerStatus.running
-                                        ? "bg-green-500"
-                                        : "bg-red-500"
-                                }`}
-                            ></div>
-                            <span
-                                class={`px-2 py-1 rounded-full text-xs font-medium ${
-                                    mcpServerStatus.running
-                                        ? "bg-green-100 text-green-800"
-                                        : "bg-red-100 text-red-800"
-                                }`}
-                            >
-                                {mcpServerStatus.running
-                                    ? "Running"
-                                    : "Stopped"}
-                            </span>
-                        </div>
+                    <h4 class="font-medium">As MCP Server</h4>
+                    <InfoTooltip
+                        content="Start a Streamable HTTP server that exposes Loyca tools
+                        connected to the database to external MCP clients."
+                    />
+                    {#if mcpServerStatus}
+                        <div
+                            class={`w-2 h-2 rounded-full ${
+                                mcpServerStatus.running
+                                    ? mcpServerLoading
+                                        ? "bg-amber-500"
+                                        : "bg-green-500"
+                                    : "bg-red-500"
+                            }`}
+                        ></div>
                     {/if}
                 </div>
                 <span
@@ -126,10 +119,7 @@
                     Expose a Loyca.ai MCP server via HTTP
                 </span>
             </div>
-            <InfoTooltip
-                content="Start a Streamable HTTP server that exposes Loyca tools
-                connected to the database to external MCP clients."
-            />
+
             {#if mcpServerStatus?.running}
                 <Button
                     onclick={stopMcpServer}
