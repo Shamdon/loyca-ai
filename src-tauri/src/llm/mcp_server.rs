@@ -23,7 +23,7 @@ const BIND_ADDRESS: &str = "127.0.0.1:8000";
 pub struct McpServerManager {
     app_handle: AppHandle,
     server_handle: Arc<RwLock<Option<tokio::task::JoinHandle<()>>>>,
-    cancellation_token: CancellationToken,
+    cancellation_token: Arc<RwLock<CancellationToken>>,
     is_running: Arc<RwLock<bool>>,
 }
 
@@ -32,7 +32,7 @@ impl McpServerManager {
         Self {
             app_handle,
             server_handle: Arc::new(RwLock::new(None)),
-            cancellation_token: CancellationToken::new(),
+            cancellation_token: Arc::new(RwLock::new(CancellationToken::new())),
             is_running: Arc::new(RwLock::new(false)),
         }
     }
@@ -50,10 +50,16 @@ impl McpServerManager {
         }
 
         // Create a new cancellation token for this server instance
-        let cancellation_token = CancellationToken::new();
+        let new_token = CancellationToken::new();
+
+        // Update the manager's cancellation token
+        {
+            let mut token_guard = self.cancellation_token.write().await;
+            *token_guard = new_token.clone();
+        }
 
         let app_handle = self.app_handle.clone();
-        let token = cancellation_token.clone();
+        let token = new_token.clone();
         let is_running = self.is_running.clone();
 
         let handle = tokio::spawn(async move {
@@ -62,6 +68,7 @@ impl McpServerManager {
             }
             // Mark as not running when task completes
             *is_running.write().await = false;
+            tracing::info!("MCP Server task completed and marked as not running");
         });
 
         // Store the handle and mark as running
@@ -74,20 +81,41 @@ impl McpServerManager {
 
     /// Stop the MCP server
     pub async fn stop(&self) -> anyhow::Result<()> {
-        if !*self.is_running.read().await {
+        // Check if server is running
+        let was_running = {
+            let running_guard = self.is_running.read().await;
+            *running_guard
+        };
+
+        if !was_running {
             return Err(anyhow::anyhow!("MCP Server is not running"));
         }
 
-        // Signal cancellation
-        self.cancellation_token.cancel();
+        tracing::info!("Stopping MCP Server...");
 
-        // Wait for the server task to complete
-        if let Some(handle) = self.server_handle.write().await.take() {
-            if let Err(e) = handle.await {
-                tracing::error!("Error waiting for MCP server to stop: {}", e);
+        // Signal cancellation first
+        {
+            let token_guard = self.cancellation_token.read().await;
+            token_guard.cancel();
+        }
+
+        // Wait for the server task to complete with timeout
+        let handle_option = self.server_handle.write().await.take();
+        if let Some(handle) = handle_option {
+            // Use tokio::time::timeout to avoid hanging indefinitely
+            match tokio::time::timeout(std::time::Duration::from_secs(10), handle).await {
+                Ok(join_result) => {
+                    if let Err(e) = join_result {
+                        tracing::error!("Error in MCP server task: {}", e);
+                    }
+                }
+                Err(_) => {
+                    tracing::warn!("MCP server stop timed out, but continuing...");
+                }
             }
         }
 
+        // Ensure is_running is set to false
         *self.is_running.write().await = false;
         tracing::info!("MCP Server stopped");
         Ok(())
@@ -133,6 +161,7 @@ impl McpServerManager {
 pub struct SemanticSearchArgs {
     /// The search query to find similar content
     pub query: String,
+    /// The number of hours ago to search for content
     pub hours_ago: Option<u32>,
 }
 

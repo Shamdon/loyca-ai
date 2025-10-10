@@ -60,7 +60,12 @@ impl LLMClient {
         temperature: f32,
         use_vision: bool,
     ) -> Self {
-        let merged_tools = LocalToolRegistry::merge_with_mcp(tools);
+        // Enable tools only if streaming is enabled
+        let merged_tools = if stream {
+            LocalToolRegistry::merge_with_mcp(tools)
+        } else {
+            vec![]
+        };
 
         if use_vision {
             Self {

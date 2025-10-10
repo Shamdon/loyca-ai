@@ -169,6 +169,8 @@
         try {
             const result = await invoke<string>("stop_mcp_server");
             console.log(result);
+            // Wait a bit for the server to fully stop before checking status
+            await new Promise((resolve) => setTimeout(resolve, 1000));
             await loadMcpServerStatus();
         } catch (err) {
             console.error("Failed to stop MCP server:", err);
