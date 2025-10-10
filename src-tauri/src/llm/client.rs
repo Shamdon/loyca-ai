@@ -2,7 +2,7 @@ use crate::{
     helpers::emit_error,
     llm::{
         local_tools::LocalToolRegistry,
-        mcp::McpManager,
+        mcp_client::McpManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
     sql::model::GlobalConfig,

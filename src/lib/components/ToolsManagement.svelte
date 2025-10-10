@@ -7,13 +7,25 @@
     import Input from "$lib/components/ui/input/input.svelte";
     import Label from "$lib/components/ui/label/label.svelte";
     import Textarea from "$lib/components/ui/textarea/textarea.svelte";
-    import { Plus } from "lucide-svelte";
+    import { Plus, Server, Play, Square, Info } from "lucide-svelte";
+    import * as Tooltip from "$lib/components/ui/tooltip/index.js";
     import McpServerCard from "./McpServerCard.svelte";
     import LocalToolsCard from "./LocalToolsCard.svelte";
 
     let servers = $state<string[]>([]);
     let loading = $state(false);
     let error = $state("");
+
+    // MCP Server state
+    let mcpServerStatus = $state<{
+        running: boolean;
+        bind_address: string;
+        server_info: {
+            name: string;
+            version: string;
+        };
+    } | null>(null);
+    let mcpServerLoading = $state(false);
 
     // Form state for adding new server
     let showAddForm = $state(false);
@@ -126,17 +138,218 @@
             .join("\n");
     }
 
+    async function loadMcpServerStatus() {
+        mcpServerLoading = true;
+        try {
+            mcpServerStatus = await invoke("get_mcp_server_status");
+        } catch (err) {
+            console.error("Failed to get MCP server status:", err);
+            mcpServerStatus = null;
+        } finally {
+            mcpServerLoading = false;
+        }
+    }
+
+    async function startMcpServer() {
+        mcpServerLoading = true;
+        try {
+            const result = await invoke<string>("start_mcp_server");
+            console.log(result);
+            await loadMcpServerStatus();
+        } catch (err) {
+            console.error("Failed to start MCP server:", err);
+            error = err instanceof Error ? err.message : String(err);
+        } finally {
+            mcpServerLoading = false;
+        }
+    }
+
+    async function stopMcpServer() {
+        mcpServerLoading = true;
+        try {
+            const result = await invoke<string>("stop_mcp_server");
+            console.log(result);
+            await loadMcpServerStatus();
+        } catch (err) {
+            console.error("Failed to stop MCP server:", err);
+            error = err instanceof Error ? err.message : String(err);
+        } finally {
+            mcpServerLoading = false;
+        }
+    }
+
     onMount(() => {
         loadServers();
+        loadMcpServerStatus();
     });
 </script>
 
 <div class="space-y-6">
+    <!-- MCP Server Section -->
+    <div
+        class="space-y-4 p-4 bg-gradient-to-r from-blue-50 to-indigo-50 border border-blue-200 rounded-lg"
+    >
+        <div class="flex items-center justify-between">
+            <div class="flex items-center gap-2">
+                <div>
+                    <h2
+                        class="text-3xl font-bold tracking-tight mb-2 text-blue-900"
+                    >
+                        MCP Server
+                    </h2>
+                    <p class="text-blue-700 font-medium">
+                        Loyca.ai MCP Server - Exposes local tools via HTTP
+                    </p>
+                </div>
+                <Tooltip.Provider>
+                    <Tooltip.Root>
+                        <Tooltip.Trigger>
+                            <Info class="w-4 h-4 text-blue-600" />
+                        </Tooltip.Trigger>
+                        <Tooltip.Content>
+                            <p class="max-w-xs">
+                                This is Loyca's built-in MCP server that exposes
+                                local tools (semantic search, OCR) to external
+                                MCP clients via HTTP.
+                            </p>
+                        </Tooltip.Content>
+                    </Tooltip.Root>
+                </Tooltip.Provider>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <Button
+                    variant="outline"
+                    onclick={loadMcpServerStatus}
+                    disabled={mcpServerLoading}
+                    size="sm"
+                >
+                    {mcpServerLoading ? "Refreshing..." : "Refresh"}
+                </Button>
+                {#if mcpServerStatus?.running}
+                    <Button
+                        onclick={stopMcpServer}
+                        disabled={mcpServerLoading}
+                        variant="destructive"
+                        class="flex items-center gap-2"
+                    >
+                        <Square class="w-4 h-4" />
+                        {mcpServerLoading ? "Stopping..." : "Stop Server"}
+                    </Button>
+                {:else}
+                    <Button
+                        onclick={startMcpServer}
+                        disabled={mcpServerLoading}
+                        class="flex items-center gap-2"
+                    >
+                        <Play class="w-4 h-4" />
+                        {mcpServerLoading ? "Starting..." : "Start Server"}
+                    </Button>
+                {/if}
+            </div>
+        </div>
+
+        <Card.Root class="border-blue-300 bg-white/70">
+            <Card.Header>
+                <Card.Title class="flex items-center gap-2 text-blue-900">
+                    <Server class="w-5 h-5 text-blue-600" />
+                    Server Status
+                </Card.Title>
+            </Card.Header>
+            <Card.Content>
+                {#if mcpServerLoading}
+                    <div class="flex items-center gap-2 text-muted-foreground">
+                        <div
+                            class="animate-spin rounded-full h-4 w-4 border-b-2 border-primary"
+                        ></div>
+                        Loading...
+                    </div>
+                {:else if mcpServerStatus}
+                    <div class="space-y-3">
+                        <div class="flex items-center justify-between">
+                            <span class="font-medium">Status:</span>
+                            <div class="flex items-center gap-2">
+                                <div
+                                    class={`w-2 h-2 rounded-full ${
+                                        mcpServerStatus.running
+                                            ? "bg-green-500"
+                                            : "bg-red-500"
+                                    }`}
+                                ></div>
+                                <span
+                                    class={`px-2 py-1 rounded-full text-xs font-medium ${
+                                        mcpServerStatus.running
+                                            ? "bg-green-100 text-green-800"
+                                            : "bg-red-100 text-red-800"
+                                    }`}
+                                >
+                                    {mcpServerStatus.running
+                                        ? "Running"
+                                        : "Stopped"}
+                                </span>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="font-medium">Address:</span>
+                            <span
+                                class="font-mono text-sm bg-gray-100 px-2 py-1 rounded"
+                            >
+                                {mcpServerStatus.bind_address}
+                            </span>
+                        </div>
+                        <div class="flex items-center justify-between">
+                            <span class="font-medium">Version:</span>
+                            <span>{mcpServerStatus.server_info.version}</span>
+                        </div>
+                        {#if mcpServerStatus.running}
+                            <div
+                                class="mt-4 p-3 bg-gradient-to-r from-green-50 to-blue-50 border border-green-200 rounded-lg"
+                            >
+                                <p class="text-sm text-green-800 font-medium">
+                                    <strong>🚀 Server is running!</strong>
+                                </p>
+                                <p class="text-sm text-blue-800 mt-2">
+                                    <strong>Connection URL:</strong>
+                                    <code
+                                        class="bg-white px-2 py-1 rounded border font-mono text-xs"
+                                        >http://{mcpServerStatus.bind_address}/mcp</code
+                                    >
+                                </p>
+                                <p class="text-xs text-blue-600 mt-2">
+                                    💡 Use this URL to connect MCP clients and
+                                    access Loyca's semantic search and OCR tools
+                                </p>
+                            </div>
+                        {:else}
+                            <div
+                                class="mt-4 p-3 bg-orange-50 border border-orange-200 rounded-lg"
+                            >
+                                <p class="text-sm text-orange-800">
+                                    🛑 Server is stopped - click "Start Server"
+                                    to begin accepting MCP connections
+                                </p>
+                            </div>
+                        {/if}
+                    </div>
+                {:else}
+                    <div class="text-muted-foreground">
+                        Unable to get server status
+                    </div>
+                {/if}
+            </Card.Content>
+        </Card.Root>
+    </div>
+
+    <div class="border-t border-gray-200 my-6"></div>
+
+    <!-- MCP Client Servers Section -->
     <div class="flex items-center justify-between">
         <div>
-            <h2 class="text-3xl font-bold tracking-tight mb-2">MCP Servers</h2>
+            <h2 class="text-3xl font-bold tracking-tight mb-2">
+                MCP Client Servers
+            </h2>
             <p class="text-muted-foreground">
-                Manage Model Context Protocol servers and their tools
+                Manage external Model Context Protocol servers and their tools
             </p>
         </div>
 
@@ -282,7 +495,7 @@
         </Button>
     </div>
 
-    <div class="border-b border-gray-200 my-4"></div>
+    <div class="border-t border-gray-200 my-6"></div>
     <div class="flex flex-col gap-y-2">
         <div>
             <h2 class="text-3xl font-bold tracking-tight mb-2">Local Tools</h2>

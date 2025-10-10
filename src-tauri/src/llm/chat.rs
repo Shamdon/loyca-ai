@@ -3,7 +3,7 @@ use crate::{
     helpers::emit_error,
     llm::{
         client::{LLMClient, CANCELLATION_TOKEN},
-        mcp::McpManager,
+        mcp_client::McpManager,
         model::{Function, Message, Tool},
         system_prompts::CHAT_SYSTEM_PROMPT,
     },

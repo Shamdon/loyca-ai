@@ -1,8 +1,9 @@
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
-use llm::mcp;
+use llm::{mcp_client, mcp_server};
 use ocr::OcrManager;
 use screenshots::Screen;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
 use crate::llm::local_tools::LocalToolRegistry;
@@ -99,7 +100,7 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
     }
 
     // Shutdown all MCP clients
-    let mcp_manager = app_handle.state::<mcp::McpManager>();
+    let mcp_manager = app_handle.state::<mcp_client::McpManager>();
     mcp_manager.shutdown_all().await;
 
     cb_manager::save_bandit_agent()?;
@@ -187,10 +188,15 @@ pub fn run() {
             // Get app data directory for MCP config and initialize manager
             let app_data_dir = app.path().app_data_dir().unwrap();
             let config_path = app_data_dir.join("mcp_config.json");
-            let mcp_manager = mcp::McpManager::with_config_path(config_path);
+            let mcp_manager = mcp_client::McpManager::with_config_path(config_path);
 
-            // Store the manager in app state
+            // Store the MCP client manager in app state
             app.manage(mcp_manager.clone());
+
+            // Initialize MCP server manager
+            let mcp_server_manager =
+                Arc::new(mcp_server::McpServerManager::new(app.handle().clone()));
+            app.manage(mcp_server_manager.clone());
 
             // Initialize MCP manager and load servers from config
             tauri::async_runtime::spawn(async move {
@@ -256,15 +262,19 @@ pub fn run() {
             cb_manager::restart_contextual_bandit,
             notifications::send_notification,
             notifications::handle_notification_response,
-            // MCP
-            mcp::add_mcp_server,
-            mcp::remove_mcp_server,
-            mcp::list_mcp_servers,
-            mcp::is_mcp_server_running,
-            mcp::get_mcp_server_config,
-            mcp::list_mcp_tools,
-            mcp::update_tool_status,
-            mcp::update_tool_status_by_server,
+            // MCP Client
+            mcp_client::add_mcp_server,
+            mcp_client::remove_mcp_server,
+            mcp_client::list_mcp_servers,
+            mcp_client::is_mcp_server_running,
+            mcp_client::get_mcp_server_config,
+            mcp_client::list_mcp_tools,
+            mcp_client::update_tool_status,
+            mcp_client::update_tool_status_by_server,
+            // MCP Server
+            mcp_server::start_mcp_server,
+            mcp_server::stop_mcp_server,
+            mcp_server::get_mcp_server_status,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
