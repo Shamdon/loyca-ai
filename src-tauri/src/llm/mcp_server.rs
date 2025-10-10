@@ -133,8 +133,6 @@ impl McpServerManager {
 pub struct SemanticSearchArgs {
     /// The search query to find similar content
     pub query: String,
-    /// Number of hours to look back (optional, defaults to system default)
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub hours_ago: Option<u32>,
 }
 
@@ -142,15 +140,6 @@ pub struct SemanticSearchArgs {
 pub struct OcrArgs {
     /// The ID of the screenshot to perform OCR on
     pub screenshot_id: u32,
-}
-
-#[derive(Debug, serde::Serialize, serde::Deserialize, schemars::JsonSchema)]
-pub struct SearchAnalysisArgs {
-    /// The search query to analyze
-    pub query: String,
-    /// Type of search: 'screenshots', 'intentions', or 'both'
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub search_type: Option<String>,
 }
 
 /// Main server implementation that integrates local tools
@@ -262,25 +251,6 @@ impl LoycaServer {
             )),
         }
     }
-
-    #[tool(description = "Get server status and available tools information")]
-    async fn get_server_status(&self) -> Result<CallToolResult, McpError> {
-        let mut state = self.state.lock().await;
-        state.request_count += 1;
-
-        let local_tools = LocalToolRegistry::tools();
-        let status = json!({
-            "status": "running",
-            "request_count": state.request_count,
-            "available_tools": local_tools.len(),
-            "tools": local_tools.iter().map(|t| &t.function.name).collect::<Vec<_>>(),
-            "bind_address": BIND_ADDRESS
-        });
-
-        Ok(CallToolResult::success(vec![Content::text(
-            serde_json::to_string_pretty(&status).unwrap(),
-        )]))
-    }
 }
 
 #[tool_handler]
@@ -302,7 +272,7 @@ impl ServerHandler for LoycaServer {
                 icons: None,
             },
             instructions: Some(format!(
-                "Loyca MCP Server provides semantic search and OCR capabilities for activity history. Available tools: {}. Use semantic_search_screenshots for visual content, ocr_screenshot for text extraction, and get_server_status for server info.",
+                "Loyca MCP Server provides semantic search and OCR capabilities for activity history. Available tools: {}. Use semantic_search_screenshots for visual content, and ocr_screenshot for text extraction.",
                 local_tools.iter().map(|t| t.function.name.as_str()).collect::<Vec<_>>().join(", ")
             )),
         }
