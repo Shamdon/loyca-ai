@@ -2,7 +2,7 @@ use crate::{
     helpers::emit_error,
     llm::{
         local_tools::LocalToolRegistry,
-        mcp_client::McpManager,
+        mcp_client::McpClientManager,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
     sql::model::GlobalConfig,
@@ -375,7 +375,7 @@ impl LLMClient {
     ) -> Result<(String, bool), String> {
         let mut final_content = String::new();
         let mut was_interrupted = false;
-        let mcp_manager = app_handle.state::<McpManager>();
+        let mcp_manager = app_handle.state::<McpClientManager>();
 
         // Create cancellation token only for streaming case
         let cancellation_token = if self.stream {

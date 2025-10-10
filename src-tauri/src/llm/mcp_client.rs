@@ -193,14 +193,14 @@ struct ManagedServer {
 
 /// Manages a collection of running MCP servers.
 ///
-/// `McpManager` is a thread-safe, cloneable handle to the shared state of the servers.
+/// `McpClientManager` is a thread-safe, cloneable handle to the shared state of the servers.
 #[derive(Clone)]
-pub struct McpManager {
+pub struct McpClientManager {
     servers: Arc<RwLock<HashMap<String, ManagedServer>>>,
     config_path: PathBuf,
 }
 
-impl McpManager {
+impl McpClientManager {
     #[cfg(test)]
     pub fn new() -> Self {
         Self {
@@ -458,7 +458,7 @@ pub async fn get_mcp_server_config(
     app_handle: AppHandle,
     name: String,
 ) -> Result<Option<McpServerConfig>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<McpClientManager>();
     Ok(mcp_manager.get_server_config(&name).await)
 }
 
@@ -526,7 +526,7 @@ pub async fn add_mcp_server(
         }
     };
 
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<McpClientManager>();
     mcp_manager
         .add_server(config.clone())
         .await
@@ -550,7 +550,7 @@ pub async fn add_mcp_server(
 
 #[tauri::command]
 pub async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<(), String> {
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<McpClientManager>();
     mcp_manager
         .remove_server(&name)
         .await
@@ -563,13 +563,13 @@ pub async fn remove_mcp_server(app_handle: AppHandle, name: String) -> Result<()
 
 #[tauri::command]
 pub async fn list_mcp_servers(app_handle: AppHandle) -> Result<Vec<String>, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<McpClientManager>();
     Ok(mcp_manager.list_servers().await)
 }
 
 #[tauri::command]
 pub async fn is_mcp_server_running(app_handle: AppHandle, name: String) -> Result<bool, String> {
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<McpClientManager>();
     Ok(mcp_manager.is_server_running(&name).await)
 }
 
@@ -593,7 +593,7 @@ mod tests {
 
         println!("🚀 Starting MCP client manager test");
 
-        let manager = McpManager::new();
+        let manager = McpClientManager::new();
 
         // Create filesystem server config
         let config = McpServerConfig::new_stdio(

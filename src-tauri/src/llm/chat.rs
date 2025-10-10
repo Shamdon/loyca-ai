@@ -3,7 +3,7 @@ use crate::{
     helpers::emit_error,
     llm::{
         client::{LLMClient, CANCELLATION_TOKEN},
-        mcp_client::McpManager,
+        mcp_client::McpClientManager,
         model::{Function, Message, Tool},
         system_prompts::CHAT_SYSTEM_PROMPT,
     },
@@ -70,7 +70,7 @@ pub async fn call_model(
     messages.push(Message::user(prompt.clone(), None));
 
     // Get all MCP tools and convert them to the expected format
-    let mcp_manager = app_handle.state::<McpManager>();
+    let mcp_manager = app_handle.state::<McpClientManager>();
     let mcp_tools = match mcp_manager.get_all_tools().await {
         Ok(tools_map) => {
             let mut converted_tools = Vec::new();

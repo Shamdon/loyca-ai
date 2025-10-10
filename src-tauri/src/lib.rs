@@ -100,7 +100,7 @@ async fn close_app(app_handle: AppHandle) -> Result<(), String> {
     }
 
     // Shutdown all MCP clients
-    let mcp_manager = app_handle.state::<mcp_client::McpManager>();
+    let mcp_manager = app_handle.state::<mcp_client::McpClientManager>();
     mcp_manager.shutdown_all().await;
 
     cb_manager::save_bandit_agent()?;
@@ -188,7 +188,7 @@ pub fn run() {
             // Get app data directory for MCP config and initialize manager
             let app_data_dir = app.path().app_data_dir().unwrap();
             let config_path = app_data_dir.join("mcp_config.json");
-            let mcp_manager = mcp_client::McpManager::with_config_path(config_path);
+            let mcp_manager = mcp_client::McpClientManager::with_config_path(config_path);
 
             // Store the MCP client manager in app state
             app.manage(mcp_manager.clone());
