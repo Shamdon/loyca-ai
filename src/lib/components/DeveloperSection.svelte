@@ -92,12 +92,12 @@
         </p>
     </div>
 
-    <div class="grid grid-cols-1 gap-8 lg:grid-cols-2 lg:items-start">
+    <div class="grid grid-cols-1 gap-2 lg:grid-cols-2 lg:items-start">
         <div class="space-y-6">
             <ActionPanel bind:error />
         </div>
 
-        <div class="lg:sticky lg:top-8">
+        <div class="lg:mt-8">
             <!-- Generate Fake Suggestion -->
             <div class="p-4 rounded-lg border bg-white space-y-4">
                 <div class="space-y-1">
