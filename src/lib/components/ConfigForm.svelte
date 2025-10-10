@@ -12,6 +12,8 @@
     import { TriangleAlert } from "lucide-svelte";
     import * as Tabs from "$lib/components/ui/tabs/index.js";
     import ModelConfigSection from "./ModelConfigSection.svelte";
+    import AsMcpServer from "./AsMcpServer.svelte";
+    import InfoTooltip from "./InfoTooltip.svelte";
 
     let featureExtractorProgress = $state(0);
     let featureExtractorInfo = $state<EmbeddingServiceInfo>({
@@ -81,6 +83,9 @@
                 <Label for="use-same-model"
                     >Use the same model for everything</Label
                 >
+                <InfoTooltip
+                    content="Loyca.ai requires a vision model for screenshot analysis and any other LLM for text analysis."
+                />
             </div>
         </div>
         {#if globalConfig.use_same_model}
@@ -216,6 +221,9 @@
                         {globalConfig.user_intention_delay} min
                     </div>
                 </div>
+                <AsMcpServer
+                    assistantEnabled={globalConfig.enable_background_tasks}
+                />
             </div>
         </Card.Root>
     </Card.Content>
