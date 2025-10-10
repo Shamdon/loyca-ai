@@ -60,8 +60,8 @@ async fn create_main_window(app_handle: AppHandle) -> Result<(), String> {
     let screens = Screen::all().map_err(|e| format!("Failed to get screens: {}", e))?;
     let screen = screens.first().ok_or("No screens found")?;
 
-    let window_width = 800.0;
-    let window_height = 1000.0;
+    let window_width = 1200.0;
+    let window_height = 900.0;
 
     // Center the window
     let x_position = (screen.display_info.width as f64 - window_width) / 2.0;
