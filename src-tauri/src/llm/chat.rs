@@ -4,6 +4,7 @@ use crate::{
     llm::{
         client::{LLMClient, CANCELLATION_TOKEN},
         mcp_client::McpClientManager,
+        mcp_server::LoycaServer,
         model::{Function, Message, Tool},
         system_prompts::CHAT_SYSTEM_PROMPT,
     },
@@ -70,6 +71,7 @@ pub async fn call_model(
     messages.push(Message::user(prompt.clone(), None));
 
     // Get all MCP tools and convert them to the expected format
+    let loyca_server = LoycaServer::new(app_handle.clone());
     let mcp_manager = app_handle.state::<McpClientManager>();
     let mcp_tools = match mcp_manager.get_all_tools().await {
         Ok(tools_map) => {
@@ -92,12 +94,14 @@ pub async fn call_model(
         }
     };
 
+    let all_mcp_tools = loyca_server.merge_with_tools(mcp_tools);
+
     let use_vision = global_config.use_same_model == "true";
 
     let llm_client = LLMClient::from_config(
         global_config,
         stream.unwrap_or(true),
-        mcp_tools,
+        all_mcp_tools,
         0.7, // temperature
         use_vision,
     );

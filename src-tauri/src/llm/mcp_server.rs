@@ -1,4 +1,11 @@
-use crate::llm::local_tools::LocalToolRegistry;
+/**
+ * This implement the local tools as a MCP server, and it includes
+ * a tool to get the actual context of the user
+ *
+ */
+use crate::constants::HOURS_AGO;
+use crate::llm;
+use crate::sql;
 use anyhow;
 use rmcp::transport::streamable_http_server::{
     session::local::LocalSessionManager, StreamableHttpService,
@@ -10,12 +17,12 @@ use rmcp::{
     service::RequestContext,
     tool, tool_handler, tool_router, ErrorData as McpError, RoleServer, ServerHandler,
 };
-use serde_json::{json, Map, Value};
+use serde_json::{json, Value};
+use std::collections::HashSet;
 use std::sync::Arc;
 use tauri::{AppHandle, Manager};
 use tokio::sync::{Mutex, RwLock};
 use tokio_util::sync::CancellationToken;
-use tracing_subscriber::{layer::SubscriberExt, util::SubscriberInitExt};
 
 const BIND_ADDRESS: &str = "127.0.0.1:8000";
 
@@ -126,16 +133,6 @@ impl McpServerManager {
         app_handle: AppHandle,
         cancellation_token: CancellationToken,
     ) -> anyhow::Result<()> {
-        // Initialize tracing if not already done
-        tracing_subscriber::registry()
-            .with(
-                tracing_subscriber::EnvFilter::try_from_default_env()
-                    .unwrap_or_else(|_| "debug".to_string().into()),
-            )
-            .with(tracing_subscriber::fmt::layer())
-            .try_init()
-            .ok(); // Ignore error if already initialized
-
         let service = StreamableHttpService::new(
             move || Ok(LoycaServer::new(app_handle.clone())),
             LocalSessionManager::default().into(),
@@ -161,7 +158,7 @@ impl McpServerManager {
 pub struct SemanticSearchArgs {
     /// The search query to find similar content
     pub query: String,
-    /// The number of hours ago to search for content
+    /// The number of hours ago to search for content. If not provided, defaults to HOURS_AGO hours.
     pub hours_ago: Option<u32>,
 }
 
@@ -171,7 +168,12 @@ pub struct OcrArgs {
     pub screenshot_id: u32,
 }
 
-/// Main server implementation that integrates local tools
+#[derive(Debug, serde::Deserialize, schemars::JsonSchema)]
+pub struct UserContextArgs {
+    /// The number of hours ago to search for content. If not provided, defaults to 1 hour.
+    pub hours_ago: Option<i64>,
+}
+
 #[derive(Clone)]
 pub struct LoycaServer {
     app_handle: AppHandle,
@@ -196,6 +198,20 @@ impl LoycaServer {
         }
     }
 
+    #[tool(description = "Extract the user's context from their recent activity")]
+    async fn get_user_context(
+        &self,
+        Parameters(args): Parameters<UserContextArgs>,
+    ) -> Result<CallToolResult, McpError> {
+        match llm::suggestions::screenshots_context(args.hours_ago) {
+            Ok(content) => Ok(CallToolResult::success(vec![Content::text(content)])),
+            Err(_) => Err(McpError::internal_error(
+                "tool_not_found",
+                Some(json!({ "tool": "get_user_context" })),
+            )),
+        }
+    }
+
     #[tool(
         description = "Perform semantic search on screenshot descriptions to find relevant visual content"
     )]
@@ -203,80 +219,182 @@ impl LoycaServer {
         &self,
         Parameters(args): Parameters<SemanticSearchArgs>,
     ) -> Result<CallToolResult, McpError> {
-        let _hours_ago = args.hours_ago.unwrap_or(24); // Default to 24 hours
+        let hours_ago = args.hours_ago.unwrap_or(HOURS_AGO);
 
-        match LocalToolRegistry::try_call_async(
-            "semantic_search_screenshots",
-            Some(&{
-                let mut map = Map::new();
-                map.insert("query".to_string(), Value::String(args.query));
-                map
-            }),
+        match llm::local_tools::semantic_search_screenshots(
             &self.app_handle,
+            &args.query,
+            hours_ago,
         )
         .await
         {
-            Some(result) => {
-                if let Some(error) = result.get("error") {
-                    return Err(McpError::internal_error(
-                        "search_failed",
-                        Some(json!({ "error": error })),
-                    ));
+            Ok(process_window_infos) => {
+                if process_window_infos.is_empty() {
+                    Ok(CallToolResult::error(vec![Content::text(
+                        "No relevant screenshots found.",
+                    )]))
+                } else {
+                    let mut to_return = Vec::new();
+                    let now = chrono::Utc::now();
+                    for (process_name, window_infos) in process_window_infos {
+                        let context = window_infos
+                            .iter()
+                            .map(|info| {
+                                let minutes_ago = (now - info.created_at).num_minutes();
+                                format!(
+                                    "{} minutes ago (category={}, id={}): {}",
+                                    minutes_ago,
+                                    info.llm_category.clone(),
+                                    info.window_id,
+                                    info.llm_description.clone()
+                                )
+                            })
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        to_return.push(format!(
+                            "<process={}>\n{}\n</process>",
+                            process_name, context
+                        ));
+                    }
+                    Ok(CallToolResult::success(vec![Content::text(
+                        to_return.join("\n"),
+                    )]))
                 }
-
-                let content = result
-                    .get("content")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("No results found");
-
-                Ok(CallToolResult::success(vec![Content::text(content)]))
             }
-            None => Err(McpError::internal_error(
+            Err(_) => Err(McpError::internal_error(
                 "tool_not_found",
                 Some(json!({ "tool": "semantic_search_screenshots" })),
             )),
         }
     }
 
-    #[tool(
-        description = "Perform OCR (Optical Character Recognition) on a screenshot using its ID"
-    )]
+    #[tool(description = "Perform OCR on a screenshot using its ID")]
     async fn ocr_screenshot(
         &self,
         Parameters(args): Parameters<OcrArgs>,
     ) -> Result<CallToolResult, McpError> {
-        match LocalToolRegistry::try_call_async(
-            "ocr_screenshot",
-            Some(&{
-                let mut map = Map::new();
-                map.insert(
-                    "screenshot_id".to_string(),
-                    Value::Number(args.screenshot_id.into()),
-                );
-                map
-            }),
-            &self.app_handle,
-        )
-        .await
-        {
-            Some(result) => {
-                if let Some(error) = result.get("error") {
-                    return Err(McpError::internal_error(
-                        "ocr_failed",
-                        Some(json!({ "error": error })),
-                    ));
+        match llm::local_tools::get_ocr(&self.app_handle, args.screenshot_id).await {
+            Ok(ocr_response) => {
+                if ocr_response.is_empty() {
+                    Ok(CallToolResult::error(vec![Content::text(
+                        "No text found in the screenshot.",
+                    )]))
+                } else {
+                    Ok(CallToolResult::success(vec![Content::text(ocr_response)]))
                 }
-
-                let content = result
-                    .get("content")
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("No text found");
-
-                Ok(CallToolResult::success(vec![Content::text(content)]))
             }
-            None => Err(McpError::internal_error(
+            Err(_) => Err(McpError::internal_error(
                 "tool_not_found",
                 Some(json!({ "tool": "ocr_screenshot" })),
+            )),
+        }
+    }
+
+    // List all tools available to the user.
+    pub fn list_tools(&self, enabled_only: bool) -> Vec<llm::model::Tool> {
+        let local_tools = sql::queries::get_all_tools_by_server("_local".to_string()).unwrap();
+
+        let mut tools: Vec<llm::model::Tool> = self
+            .tool_router
+            .list_all()
+            .into_iter()
+            .map(|tool| llm::model::Tool {
+                _type: "function".to_string(),
+                function: llm::model::Function {
+                    name: tool.name.to_string(),
+                    description: tool.description.unwrap_or_default().to_string(),
+                    parameters: Value::Object((*tool.input_schema).clone()),
+                },
+            })
+            .collect();
+
+        if enabled_only {
+            tools = tools
+                .into_iter()
+                .filter(|tool| {
+                    let db_tool = local_tools.iter().find(|t| t.name == tool.function.name);
+                    db_tool.map_or(false, |t| t.enabled)
+                })
+                .collect();
+        }
+        tools
+    }
+
+    pub fn list_tool_names(&self) -> Vec<String> {
+        let tools = self
+            .tool_router
+            .list_all()
+            .into_iter()
+            .map(|tool| tool.name.to_string())
+            .collect();
+
+        tools
+    }
+
+    pub fn merge_with_tools(
+        &self,
+        mcp_tools: Option<Vec<llm::model::Tool>>,
+    ) -> Option<Vec<llm::model::Tool>> {
+        let mut combined = self.list_tools(true); // enabled_only
+        let mut known_names: HashSet<String> = combined
+            .iter()
+            .map(|tool| tool.function.name.clone())
+            .collect();
+
+        if let Some(mcp_tools) = mcp_tools {
+            for tool in mcp_tools {
+                if known_names.insert(tool.function.name.clone()) {
+                    combined.push(tool);
+                }
+            }
+        }
+
+        Some(combined)
+    }
+
+    pub async fn call_tool(
+        &self,
+        tool_name: &str,
+        args: JsonObject,
+    ) -> Result<CallToolResult, McpError> {
+        let incoming = serde_json::Value::Object(args);
+
+        match tool_name {
+            "get_user_context" => {
+                // Deserialize into the typed args struct
+                let params: UserContextArgs = serde_json::from_value(incoming).map_err(|e| {
+                    McpError::internal_error(
+                        "invalid_parameters",
+                        Some(json!({ "tool": tool_name, "error": e.to_string() })),
+                    )
+                })?;
+                // wrap into Parameters<> and call the tool
+                self.get_user_context(Parameters(params)).await
+            }
+
+            "semantic_search_screenshots" => {
+                let params: SemanticSearchArgs = serde_json::from_value(incoming).map_err(|e| {
+                    McpError::internal_error(
+                        "invalid_parameters",
+                        Some(json!({ "tool": tool_name, "error": e.to_string() })),
+                    )
+                })?;
+                self.semantic_search_screenshots(Parameters(params)).await
+            }
+
+            "ocr_screenshot" => {
+                let params: OcrArgs = serde_json::from_value(incoming).map_err(|e| {
+                    McpError::internal_error(
+                        "invalid_parameters",
+                        Some(json!({ "tool": tool_name, "error": e.to_string() })),
+                    )
+                })?;
+                self.ocr_screenshot(Parameters(params)).await
+            }
+
+            other => Err(McpError::internal_error(
+                "tool_not_found",
+                Some(json!({ "tool": other })),
             )),
         }
     }
@@ -285,8 +403,6 @@ impl LoycaServer {
 #[tool_handler]
 impl ServerHandler for LoycaServer {
     fn get_info(&self) -> ServerInfo {
-        let local_tools = LocalToolRegistry::tools();
-
         ServerInfo {
             protocol_version: ProtocolVersion::V_2024_11_05,
             capabilities: ServerCapabilities::builder()
@@ -301,8 +417,8 @@ impl ServerHandler for LoycaServer {
                 icons: None,
             },
             instructions: Some(format!(
-                "Loyca MCP Server provides semantic search and OCR capabilities for activity history. Available tools: {}. Use semantic_search_screenshots for visual content, and ocr_screenshot for text extraction.",
-                local_tools.iter().map(|t| t.function.name.as_str()).collect::<Vec<_>>().join(", ")
+                "Loyca MCP Server provides semantic search and OCR capabilities for activity history. Available tools: {}",
+                &self.list_tool_names().join(", ")
             )),
         }
     }
@@ -345,14 +461,15 @@ impl ServerHandler for LoycaServer {
                 })
             }
             "loyca://tools" => {
-                let local_tools = LocalToolRegistry::tools();
-                let tools_info = local_tools
+                let tools_info = &self
+                    .tool_router
+                    .list_all()
                     .iter()
                     .map(|t| {
                         json!({
-                            "name": t.function.name,
-                            "description": t.function.description,
-                            "parameters": t.function.parameters
+                            "name": t.name,
+                            "description": t.description,
+                            "parameters": t.input_schema
                         })
                     })
                     .collect::<Vec<_>>();

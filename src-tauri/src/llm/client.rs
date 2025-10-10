@@ -1,8 +1,8 @@
 use crate::{
     helpers::emit_error,
     llm::{
-        local_tools::LocalToolRegistry,
         mcp_client::McpClientManager,
+        mcp_server::LoycaServer,
         model::{ApiResponse, CompletionRequest, Message, StreamChunk, Tool},
     },
     sql::model::GlobalConfig,
@@ -60,12 +60,8 @@ impl LLMClient {
         temperature: f32,
         use_vision: bool,
     ) -> Self {
-        // Enable tools only if streaming is enabled
-        let merged_tools = if stream {
-            LocalToolRegistry::merge_with_mcp(tools)
-        } else {
-            vec![]
-        };
+        // tools are enabled only in streaming mode
+        let current_tools = if stream { tools } else { None };
 
         if use_vision {
             Self {
@@ -75,7 +71,7 @@ impl LLMClient {
                 api_key: config.vision_api_key,
                 base_url: config.vision_base_url,
                 temperature,
-                tools: Some(merged_tools),
+                tools: current_tools,
             }
         } else {
             Self {
@@ -85,7 +81,7 @@ impl LLMClient {
                 api_key: config.chat_api_key,
                 base_url: config.chat_base_url,
                 temperature,
-                tools: Some(merged_tools),
+                tools: current_tools,
             }
         }
     }
@@ -376,6 +372,7 @@ impl LLMClient {
         let mut final_content = String::new();
         let mut was_interrupted = false;
         let mcp_manager = app_handle.state::<McpClientManager>();
+        let loyca_server = LoycaServer::new(app_handle.clone());
 
         // Create cancellation token only for streaming case
         let cancellation_token = if self.stream {
@@ -449,36 +446,30 @@ impl LLMClient {
                                 println!("Arguments: {:?}", tool_args);
                             }
 
-                            // Try async local tools first
-                            if let Some(async_response) = LocalToolRegistry::try_call_async(
-                                tool_name,
-                                Some(&tool_args),
-                                app_handle,
-                            )
-                            .await
-                            {
-                                delay_wipe_tool(&app_handle);
-                                let response_content = async_response.to_string();
+                            if loyca_server.list_tool_names().contains(&tool_name) {
+                                match loyca_server.call_tool(tool_name, tool_args.clone()).await {
+                                    Ok(tool_response) => {
+                                        let content = tool_response
+                                            .content
+                                            .iter()
+                                            .filter_map(|s| s.as_text())
+                                            .map(|s| s.text.clone())
+                                            .collect::<Vec<String>>()
+                                            .join("\n");
 
-                                #[cfg(debug_assertions)]
-                                println!("tool response: {}", response_content);
+                                        #[cfg(debug_assertions)]
+                                        println!("Loyca tool response: {}", content.clone());
 
-                                messages.push(Message::tool(response_content, tool_id.clone()));
-                                continue;
-                            }
-
-                            // Call the tool (sync local tools)
-                            if let Some(local_response) =
-                                LocalToolRegistry::try_call(tool_name, Some(&tool_args))
-                            {
-                                delay_wipe_tool(&app_handle);
-                                let response_content = local_response.to_string();
-
-                                #[cfg(debug_assertions)]
-                                println!("tool response: {}", response_content);
-
-                                messages.push(Message::tool(response_content, tool_id.clone()));
-                                continue;
+                                        delay_wipe_tool(&app_handle);
+                                        messages.push(Message::tool(content, tool_id.clone()));
+                                        continue;
+                                    }
+                                    Err(e) => {
+                                        let error_content = format!("Error calling tool: {}", e);
+                                        messages
+                                            .push(Message::tool(error_content, tool_id.clone()));
+                                    }
+                                }
                             }
 
                             match mcp_manager.call_tool(tool_name, Some(tool_args)).await {

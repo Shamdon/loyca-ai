@@ -1,12 +1,11 @@
 use contextual_bandit::{manager as cb_manager, notifications};
 use embedding::service::EmbeddingManager;
-use llm::{mcp_client, mcp_server};
+use llm::{mcp_client, mcp_server, LoycaServer};
 use ocr::OcrManager;
 use screenshots::Screen;
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 
-use crate::llm::local_tools::LocalToolRegistry;
 mod background_tasks;
 mod constants;
 mod contextual_bandit;
@@ -207,7 +206,8 @@ pub fn run() {
             });
 
             // Update Local Tools
-            sql::queries::update_local_tools(LocalToolRegistry::tools())?;
+            let loyca_server = LoycaServer::new(app.handle().clone());
+            sql::queries::update_local_tools(loyca_server.list_tools(false))?;
 
             Ok(())
         })

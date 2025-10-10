@@ -8,3 +8,5 @@ pub mod model;
 pub mod suggestions;
 pub mod system_prompts;
 pub mod user_intention;
+
+pub use mcp_server::LoycaServer;
