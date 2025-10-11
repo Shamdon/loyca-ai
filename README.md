@@ -178,5 +178,8 @@ loyca-ai/
 
 ### 🖥️ Backend
 
+- [ ] Handle all possible MCP tool responses in [LLM Client](./src-tauri/src/llm/client.rs) (actually it supports only text responses, and is not using the output schema).
+- [ ] Create a way to standardize a app title. For example, "Releases - Vokturz/loyca-ai" and "loyca-ai/README.md - Vokturz/loyca-ai" should be both part of the same app.
 - [ ] Add a memory system, so the assistant can remember user interactions and preferences.
 - [ ] Implement the Avatar Customization component
+- [ ] Create custom errors for each module
