@@ -153,7 +153,9 @@
                                     <div
                                         class="relative p-2 bg-gray-50 rounded border flex items-start justify-between gap-2"
                                     >
-                                        <div class="flex-1">
+                                        <div
+                                            class={`flex-1 ${isToolEnabled ? "" : "opacity-50"}`}
+                                        >
                                             <p
                                                 class={`text-sm font-medium ${isToolEnabled ? "" : "line-through"}`}
                                             >
