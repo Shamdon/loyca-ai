@@ -319,7 +319,7 @@ impl LLMClient {
                             }
                             Err(e) => {
                                 // Log parsing errors but don't crash. Some lines might be malformed.
-                                eprintln!("Failed to parse stream JSON chunk: {}, data: '{}'", e, data);
+                                tracing::error!("Failed to parse stream JSON chunk: {}, data: '{}'", e, data);
                                 emit_error(app_handle, format!("Failed to parse stream JSON chunk: {}, data: {}", e, data).as_str())?;
                             }
                         }
@@ -370,7 +370,7 @@ impl LLMClient {
         mut messages: Vec<Message>,
     ) -> Result<(String, bool), String> {
         let mut final_content = String::new();
-        let mut was_interrupted = false;
+        let mut was_interrupted: bool;
         let mcp_manager = app_handle.state::<McpClientManager>();
         let loyca_server = LoycaServer::new(app_handle.clone());
 
@@ -440,11 +440,8 @@ impl LLMClient {
                                     }
                                 };
 
-                            #[cfg(debug_assertions)]
-                            {
-                                println!("Calling tool: {}", tool_name);
-                                println!("Arguments: {:?}", tool_args);
-                            }
+                            tracing::debug!("Calling tool: {}", tool_name);
+                            tracing::debug!("Arguments: {:?}", tool_args);
 
                             if loyca_server.list_tool_names().contains(&tool_name) {
                                 match loyca_server.call_tool(tool_name, tool_args.clone()).await {
@@ -457,8 +454,7 @@ impl LLMClient {
                                             .collect::<Vec<String>>()
                                             .join("\n");
 
-                                        #[cfg(debug_assertions)]
-                                        println!("Loyca tool response: {}", content.clone());
+                                        tracing::debug!("Loyca tool response: {}", content.clone());
 
                                         delay_wipe_tool(&app_handle);
                                         messages.push(Message::tool(content, tool_id.clone()));
@@ -483,8 +479,8 @@ impl LLMClient {
                                         .map(|s| s.text.clone())
                                         .collect::<Vec<String>>()
                                         .join("\n");
-                                    #[cfg(debug_assertions)]
-                                    println!("tool response: {}", content.clone());
+
+                                    tracing::debug!("tool response: {}", content.clone());
 
                                     delay_wipe_tool(&app_handle);
 

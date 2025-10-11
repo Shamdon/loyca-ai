@@ -89,7 +89,7 @@ pub async fn call_model(
             Some(converted_tools)
         }
         Err(e) => {
-            eprintln!("Failed to get MCP tools: {}", e);
+            tracing::error!("Failed to get MCP tools: {}", e);
             None
         }
     };
@@ -122,7 +122,7 @@ pub async fn call_model(
                         created_at: chrono::Utc::now(),
                     }) {
                         emit_error(&app_handle_clone, e.to_string().as_str()).ok();
-                        eprintln!("Failed to insert user message: {}", e);
+                        tracing::error!("Failed to insert user message: {}", e);
                     }
                     // assistant message
                     if let Err(e) = sql::queries::insert_message(MessageData {
@@ -133,13 +133,13 @@ pub async fn call_model(
                         created_at: chrono::Utc::now(),
                     }) {
                         emit_error(&app_handle_clone, e.to_string().as_str()).ok();
-                        eprintln!("Failed to insert assistant message: {}", e);
+                        tracing::error!("Failed to insert assistant message: {}", e);
                     }
                 }
             }
             Err(err) => {
                 emit_error(&app_handle_clone, err.to_string().as_str()).ok();
-                eprintln!("LLM completion failed: {}", err);
+                tracing::error!("LLM completion failed: {}", err);
             }
         }
     });
@@ -165,7 +165,7 @@ pub async fn validate_connection(use_vision: bool) -> Result<bool, String> {
     match llm_client.validate_connection().await {
         Ok(result) => Ok(result),
         Err(err) => {
-            eprintln!("LLM connection validation failed: {}", err);
+            tracing::error!("LLM connection validation failed: {}", err);
             Err(err.to_string())
         }
     }

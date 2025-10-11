@@ -271,7 +271,7 @@ impl McpClientManager {
         for (name, entry) in config_file.mcp_servers {
             let server_config = entry.to_config(&name);
             if let Err(e) = self.add_server_without_saving(server_config).await {
-                eprintln!("Failed to load MCP server '{}': {}", name, e);
+                tracing::error!("Failed to load MCP server '{}': {}", name, e);
             }
 
             // Update DB reference
@@ -281,7 +281,7 @@ impl McpClientManager {
                         sql::queries::insert_tools(name.to_string(), tools)?;
                     }
                     Err(e) => {
-                        eprintln!("Failed to list tools for MCP server '{}': {}", name, e);
+                        tracing::error!("Failed to list tools for MCP server '{}': {}", name, e);
                     }
                 }
             } else {
