@@ -1,6 +1,11 @@
 # Loyca.ai 🐦
 > *Atestiguo que la Lloica tiene el pecho manchado por obra de una buena acción. Y en premio de ella, ..., desde hoy en adelante tendrá sobre su noble pecho un escudo escarlata.* — Marta Brunet
 
+![Loyca.ai Logo](./static/favicon.png) | Loyca.ai |
+| -- | -- |
+> *The long-tailed meadowlark (Leistes loyca) is a passerine bird of southern South America*
+
+
 **A desktop AI assistant with contextual awareness and adaptive behavior**
 
 ![Avatar Window](./static/avatar_window.png)
