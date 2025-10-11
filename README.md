@@ -32,6 +32,8 @@ The application has been successfully tested in the following environments:
 
 You can visit [Releases](https://github.com/Vokturz/loyca-ai/releases) to download the latest version, or follow [Development](#Development) to build it from source.
 
+To enable the assistant, you must first set the model to use. We recommend to use [`qwen/qwen2.5-vl-7b`](https://huggingface.co/Qwen/Qwen2.5-VL-7B-Instruct) as vision model and [`openai/gpt-oss-20b`](openai/gpt-oss-20b) as chat model. However, you can just use one model if you want (it must have vision capabilities). Also, note that for using tools the model must accept them.
+
 ## What can Loyca.ai do?
 
 Well, the main goal is to provide intelligent suggestions based on user context and screen analysis. For that, Loyca.ai uses a Vision Language Model (VLM) to understand the actual focused application window. After analyzing the screen for a while, a request to determine the user's intent and state is sent. This information, combined with other features, is used as input for a Contextual Bandit, which will decide whether to provide assistance or not. The following diagram illustrates the main logic of Loyca.ai:
