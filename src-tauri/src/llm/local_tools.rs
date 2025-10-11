@@ -22,8 +22,7 @@ pub async fn semantic_search_user_intention(
                 .map_err(|err| format!("Error searching user intentions: {}", err))
         }
         Err(err) => {
-            #[cfg(debug_assertions)]
-            println!(
+            tracing::error!(
                 "Error creating embedding for user intention search: {}",
                 err
             );
@@ -44,8 +43,7 @@ pub async fn semantic_search_screenshots(
         }
 
         Err(err) => {
-            #[cfg(debug_assertions)]
-            println!("Error creating embedding for window info search: {}", err);
+            tracing::error!("Error creating embedding for window info search: {}", err);
             Err(err.to_string())
         }
     }
@@ -78,8 +76,7 @@ pub async fn semantic_search_window_info(
                 .map_err(|err| format!("Error searching user intentions: {}", err))
         }
         Err(err) => {
-            #[cfg(debug_assertions)]
-            println!(
+            tracing::error!(
                 "Error creating embedding for user intention search: {}",
                 err
             );
