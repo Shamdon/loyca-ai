@@ -138,7 +138,9 @@
         </Card.Content>
     </Card.Root>
 
-    <Card.Root class="pt-0 lg:pt-4">
+    <Card.Root
+        class={`pt-0 lg:pt-4 ${canUseAssistant ? "" : "border-amber-500"}`}
+    >
         <div
             class="w-full flex flex-col items-center justify-between p-4 bg-white gap-y-4"
         >
@@ -244,9 +246,14 @@
                     <!-- Feature Extractor Status -->
                     <div>
                         <div class="flex justify-between items-center">
-                            <span class="text-sm font-medium"
-                                >Feature Extractor</span
-                            >
+                            <span
+                                class="flex items-center gap-2 text-sm font-medium"
+                                >Feature Extractor
+                                <InfoTooltip
+                                    content="Used for semantic search and to use text embeddings as features in the Contextual Bandit"
+                                />
+                            </span>
+
                             {#if featureExtractorInfo.is_ready}
                                 <div class="flex items-center gap-2">
                                     <div
@@ -283,7 +290,14 @@
                     <!-- OCR Status -->
                     <div>
                         <div class="flex justify-between items-center">
-                            <span class="text-sm font-medium">OCR</span>
+                            <span
+                                class="flex items-center gap-2 text-sm font-medium"
+                            >
+                                OCR
+                                <InfoTooltip
+                                    content="Used as a tool for OCR"
+                                /></span
+                            >
                             {#if ocrInfo.is_ready}
                                 <div class="flex items-center gap-2">
                                     <div

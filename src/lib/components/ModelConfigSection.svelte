@@ -79,7 +79,7 @@
             isValid = false;
             console.error(error);
             connectionError =
-                "No valid connection, check your API URL and/or API key";
+                "No valid connection, check your API key and/or URL";
         }
     }
 
@@ -124,7 +124,7 @@
                 );
                 onConfigChange();
             }}
-            class="w-full"
+            class={`w-full ${connectionError ? "border-red-500" : ""}`}
         />
     </div>
 
@@ -170,7 +170,7 @@
                     );
                     onConfigChange();
                 }}
-                class="pl-16"
+                class={`pl-16 ${connectionError ? "border-red-500" : ""}`}
             />
         </div>
         <div class="flex flex-row gap-x-2 text-xs underline">

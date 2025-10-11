@@ -2,8 +2,7 @@
     import { invoke } from "@tauri-apps/api/core";
     import { onMount } from "svelte";
     import Button from "$lib/components/ui/button/button.svelte";
-    import { Play, Square, Info, Copy } from "lucide-svelte";
-    import * as Tooltip from "$lib/components/ui/tooltip/index.js";
+    import { Play, Square, Copy } from "lucide-svelte";
     import Check from "@lucide/svelte/icons/check";
     import { fade } from "svelte/transition";
     import InfoTooltip from "./InfoTooltip.svelte";
@@ -98,8 +97,7 @@
                 <div class="flex items-center gap-3">
                     <h4 class="font-medium">As MCP Server</h4>
                     <InfoTooltip
-                        content="Start a Streamable HTTP server that exposes Loyca tools
-                        connected to the database to external MCP clients."
+                        content="Start a Streamable HTTP server that exposes Loyca tools."
                     />
                     {#if mcpServerStatus}
                         <div

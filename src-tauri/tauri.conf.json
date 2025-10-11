@@ -54,7 +54,14 @@
                 }
               ]
             },
-            "opener:allow-open-path",
+            {
+              "identifier": "opener:allow-open-path",
+              "allow": [
+                {
+                  "path": "$APPDATA"
+                }
+              ]
+            },
             "opener:default"
           ]
         }
