@@ -1,4 +1,5 @@
 # Loyca.ai 🐦
+> *Atestiguo que la Lloica tiene el pecho manchado por obra de una buena acción. Y en premio de ella, ..., desde hoy en adelante tendrá sobre su noble pecho un escudo escarlata.* — Marta Brunet
 
 **A desktop AI assistant with contextual awareness and adaptive behavior**
 
@@ -6,10 +7,14 @@
 
 Loyca.ai is a desktop application that "sees" the user's screen. It is designed to provide intelligent assistance by leveraging advanced AI capabilities and intelligent screen analysis. It has been built with Tauri 2.0, using SvelteKit as frontend.
 
+The idea was originated from thinking about Clippy — that classic, intrusive office assistant. Loyca.ai takes the concept and flips it: instead of randomly popping up, it quietly observes your screen, figures out what you need, and decides when to help. Smart, contextual, and actually useful.
+
 The project is focused on local inference and privacy. It supports any OpenAI-API compatible endpoint, such as [LM-Studio](https://lmstudio.ai/) or [Ollama](https://ollama.com/). If total privacy is not a concern, then you can even use [OpenRouter](https://openrouter.ai/). All the data is stored locally using SQLite with [rusqlite](https://github.com/rusqlite/rusqlite) and [sqlite-vec](https://github.com/asg017/sqlite-vec) for vector storage.
 
 ![Configuration Window](./static/config_window.png)
 > *Configuration Window that you can see once the application starts*
+
+## Installation
 
 The application has been successfully tested in the following environments:
 - ✅ Windows 11 64-bit
@@ -20,9 +25,11 @@ The application has been successfully tested in the following environments:
 
 > *\*\* Wayland is a very strict protocol and the avatar won't be displayed always in the same position.*
 
-## Overview
+You can visit [Releases](https://github.com/Vokturz/loyca-ai/releases) to download the latest version, or follow [Development](#Development) to build it from source.
 
-What can Loyca.ai do? Well, the main goal is to provide intelligent suggestions based on user context and screen analysis. For that, Loyca.ai uses a Vision Language Model (VLM) to understand the actual focused application window. After analyzing the screen for a while, a request to determine the user's intent and state is sent. This information, combined with other features, is used as input for a Contextual Bandit, which will decide whether to provide assistance or not. The following diagram illustrates the main logic of Loyca.ai:
+## What can Loyca.ai do?
+
+Well, the main goal is to provide intelligent suggestions based on user context and screen analysis. For that, Loyca.ai uses a Vision Language Model (VLM) to understand the actual focused application window. After analyzing the screen for a while, a request to determine the user's intent and state is sent. This information, combined with other features, is used as input for a Contextual Bandit, which will decide whether to provide assistance or not. The following diagram illustrates the main logic of Loyca.ai:
 
 ![](./static/main_logic.jpg)
 
@@ -35,7 +42,7 @@ If you don't want to use it as an AI chatbot or assistant, you can still start a
   - Actual focused app
   - Latest user's intent and state
 - `semantic-search-screenshots`: Perform semantic search on screenshot descriptions to find relevant visual content. For each screenshot found, it returns a description, category and id.
-- `ocr_screenshot`: Perform OCR on a screenshot using its ID. Currently, it uses the [ocrs](https://github.com/robertknight/ocrs) crates for that. Still thinking about using the VLM instead.
+- `ocr_screenshot`: Perform OCR on a screenshot using its ID. Currently, it uses the [ocrs](https://github.com/robertknight/ocrs) crates for that (still thinking about using the VLM instead).
 
 You can see the implementation in [src-tauri/src/llm/mcp_server.rs](./src-tauri/src/llm/mcp_server.rs).
 
@@ -155,3 +162,16 @@ loyca-ai/
 │   └── tauri.conf.json          # Tauri configuration
 └── static/                      # Static assets and icons
 ```
+
+## To Do
+
+### 👨‍💻 Frontend
+
+- [ ] Implement the Chat Session component and support going back to older conversations
+- [ ] Implement the Avatar Customization component, so users can personalize their experience.
+- [ ] Add zoom in/out functionality for the text in the avatar window.
+
+### 🖥️ Backend
+
+- [ ] Add a memory system, so the assistant can remember user interactions and preferences.
+- [ ] Implement the Avatar Customization component
